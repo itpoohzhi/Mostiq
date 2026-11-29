@@ -1,0 +1,167 @@
+// Мок IPC-моста Core для UI-тестов: детерминированные данные, журнал вызовов.
+import type {
+  CoreEvent,
+  ExplainResult,
+  MmBridge,
+  MuteRule,
+  NotificationItem,
+  Passport,
+  ReplayResult,
+  RequestOptions,
+  SearchHit,
+  ThreadMessage,
+  ThreadSummary,
+} from '../api';
+
+export interface MockCall {
+  path: string;
+  method: string;
+  body: Record<string, unknown> | null;
+}
+
+export interface MockState {
+  threads: ThreadSummary[];
+  messages: ThreadMessage[];
+  passport: Passport;
+  hits: SearchHit[];
+  rules: MuteRule[];
+  explain: ExplainResult;
+  replay: ReplayResult;
+  notifications: NotificationItem[];
+}
+
+const BASE_TS = Date.UTC(2025, 0, 15, 10, 0, 0);
+
+export function createInitialState(): MockState {
+  return {
+    threads: [
+      { id: 't1', title: 'Релиз SDK 2.0', channel_name: 'sdk-dev', is_dm: false, unread: 4, status: 'needs_reply' },
+      { id: 't2', title: 'Анна Петрова', resolved_display_name: 'Анна Петрова', is_dm: true, unread: 1, status: 'active' },
+    ],
+    messages: [
+      { id: 'm1', author: 'Иван', text: 'Сборка упала', ts: BASE_TS },
+      { id: 'm2', author: 'Иван', text: 'Логи тут', ts: BASE_TS + 15000 },
+      { id: 'm3', author: 'Иван', text: 'Откатил коммит', ts: BASE_TS + 30000 },
+      { id: 'm4', author: 'Иван', text: 'Проверьте стенд', ts: BASE_TS + 45000 },
+      { id: 'm5', author: 'Анна', text: 'Стенд свободен, запускаю', ts: BASE_TS + 600000 },
+    ],
+    passport: {
+      thread_id: 't1',
+      title: 'Релиз SDK 2.0',
+      title_locked: 0,
+      title_source: 'auto',
+      gist: 'Обсуждают сроки релиза SDK 2.0',
+      pains: ['Нет стенда', 'Flaky тесты'],
+      status: 'needs_reply',
+      channel_name: 'sdk-dev',
+      is_dm: false,
+      enriched_at: null,
+    },
+    hits: [
+      { thread_id: 't1', thread_title: 'Релиз SDK 2.0', message_id: 'h1', snippet: 'релиз завтра', ts: BASE_TS },
+      { thread_id: 't1', thread_title: 'Релиз SDK 2.0', message_id: 'h2', snippet: 'релиз блокирован стендом', ts: BASE_TS + 1000 },
+      { thread_id: 't2', thread_title: 'Анна Петрова', message_id: 'h3', snippet: 'релиз переносим?', ts: BASE_TS + 2000 },
+    ],
+    rules: [],
+    explain: {
+      thread_id: 't1',
+      decision: 'muted',
+      reason: 'Сработало правило канала sdk-dev',
+      audit_id: 'audit-1',
+      trace: [
+        { step: 'scope:channel', scope: 'channel', matched: true, detail: 'sdk-dev' },
+        { step: 'unmute_override', matched: false, detail: 'нет @упоминаний' },
+      ],
+    },
+    replay: {
+      dry_run: true,
+      affected: 7,
+      muted: 5,
+      restored: 2,
+      samples: [{ thread_id: 't1', title: 'Релиз SDK 2.0', decision: 'muted' }],
+    },
+    notifications: [],
+  };
+}
+
+function routeThread(call: MockCall, state: MockState): unknown {
+  const match = /^\/threads\/([^/?]+)(\/[a-z/]+)?/.exec(call.path);
+  const suffix = match?.[2] ?? '';
+  if (suffix === '/passport/enrich') {
+    state.passport = {
+      ...state.passport,
+      gist: 'LLM: релиз сдвинут на пятницу',
+      pains: [...state.passport.pains, 'Нет владельца релиза'],
+      enriched_at: '2025-01-15T10:05:00Z',
+    };
+    return state.passport;
+  }
+  if (suffix === '/passport' && call.method === 'PATCH') {
+    state.passport = { ...state.passport, ...(call.body ?? {}) } as Passport;
+    return state.passport;
+  }
+  if (suffix === '/passport') return state.passport;
+  if (suffix === '/explain') return state.explain;
+  if (suffix === '/triage') return { ok: true, action: call.body?.action ?? 'done' };
+  return { id: match?.[1] ?? 't1', messages: state.messages, passport: state.passport };
+}
+
+function routeMute(call: MockCall, state: MockState): unknown {
+  if (call.path.startsWith('/mute-rules/replay')) return state.replay;
+  if (call.path.startsWith('/mute-rules/undo/')) {
+    state.rules = [];
+    return { ok: true, restored: 1, audit_id: call.path.split('/').pop() };
+  }
+  if (call.method === 'POST') {
+    const rule = { id: 'r1', ...(call.body ?? {}) } as MuteRule;
+    state.rules = [...state.rules, rule];
+    return { rule, audit_id: 'audit-1' };
+  }
+  return { rules: state.rules };
+}
+
+function route(call: MockCall, state: MockState): unknown {
+  if (call.path.startsWith('/health')) return { ok: true, port: 8787, data_dir: '/tmp/mostiq-test' };
+  if (call.path.startsWith('/inbox')) return { threads: state.threads };
+  if (call.path.startsWith('/search')) return { hits: state.hits };
+  if (call.path.startsWith('/notifications')) return { notifications: state.notifications };
+  if (call.path.startsWith('/mute-rules')) return routeMute(call, state);
+  if (call.path.startsWith('/threads/')) return routeThread(call, state);
+  throw new Error(`Неизвестный путь мок-Core: ${call.path}`);
+}
+
+export function installMockBridge() {
+  const state = createInitialState();
+  const calls: MockCall[] = [];
+  const listeners: ((event: CoreEvent) => void)[] = [];
+
+  const bridge: MmBridge = {
+    async request<T>(path: string, init?: RequestOptions): Promise<T> {
+      const call: MockCall = {
+        path,
+        method: init?.method ?? 'GET',
+        body: (init?.body ?? null) as Record<string, unknown> | null,
+      };
+      calls.push(call);
+      return route(call, state) as T;
+    },
+    async status() {
+      return { state: 'ready', port: 8787, pid: 4242, dataDir: '/tmp/mostiq-test', restarts: 0 };
+    },
+    onEvent(callback) {
+      listeners.push(callback);
+      return () => {
+        const index = listeners.indexOf(callback);
+        if (index >= 0) listeners.splice(index, 1);
+      };
+    },
+    async toast() {},
+  };
+
+  window.mmApi = bridge;
+  return {
+    calls,
+    state,
+    emit: (event: CoreEvent) => listeners.forEach((listener) => listener(event)),
+  };
+}

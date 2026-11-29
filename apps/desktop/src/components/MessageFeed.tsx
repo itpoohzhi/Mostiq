@@ -1,0 +1,199 @@
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { observeElementRect as defaultObserveElementRect, useVirtualizer } from '@tanstack/react-virtual';
+import type { ThreadMessage } from '../api';
+
+export interface BurstItem {
+  kind: 'burst';
+  id: string;
+  author: string;
+  messages: ThreadMessage[];
+  startTs: number;
+  endTs: number;
+}
+
+export interface SingleItem {
+  kind: 'message';
+  id: string;
+  message: ThreadMessage;
+}
+
+export type FeedItem = BurstItem | SingleItem;
+
+export function plural(count: number, forms: [string, string, string]): string {
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 === 1 && mod100 !== 11) return forms[0];
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return forms[1];
+  return forms[2];
+}
+
+// Burst Coalescing: подряд идущие сообщения одного автора в окне 2 минуты.
+export function coalesceBursts(messages: ThreadMessage[], windowMs = 120000, minSize = 3): FeedItem[] {
+  const groups: ThreadMessage[][] = [];
+  for (const message of messages) {
+    const last = groups[groups.length - 1];
+    const prev = last ? last[last.length - 1] : null;
+    if (prev && prev.author === message.author && Math.abs(message.ts - prev.ts) <= windowMs) {
+      last.push(message);
+    } else {
+      groups.push([message]);
+    }
+  }
+  return groups.flatMap((group): FeedItem[] => {
+    if (group.length >= minSize) {
+      return [{
+        kind: 'burst' as const,
+        id: `burst-${group[0].id}`,
+        author: group[0].author,
+        messages: group,
+        startTs: group[0].ts,
+        endTs: group[group.length - 1].ts,
+      }];
+    }
+    return group.map((message) => ({ kind: 'message' as const, id: message.id, message }));
+  });
+}
+
+function formatTime(ts: number): string {
+  return new Date(ts).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+}
+
+function isOwnMessage(message: ThreadMessage): boolean {
+  return Boolean(message.is_me) || message.user_id === 'me';
+}
+
+const MessageRow = memo(function MessageRow({ message }: { message: ThreadMessage }) {
+  const mine = isOwnMessage(message);
+  return (
+    <article className={mine ? 'message message-mine' : 'message message-other'}>
+      <header>
+        {mine ? <span className="me-pill">Вы ✓✓</span> : null}
+        <strong>{message.author}</strong>
+        <span className="muted-text">{formatTime(message.ts)}</span>
+      </header>
+      <p>{message.text}</p>
+    </article>
+  );
+});
+
+export interface MessageFeedProps {
+  messages: ThreadMessage[];
+  threadId?: string | null;
+  totalPosts?: number;
+  hasMoreBefore?: boolean;
+  loadingMore?: boolean;
+  onLoadMore?: () => void;
+}
+
+export default function MessageFeed({
+  messages,
+  threadId = null,
+  totalPosts,
+  hasMoreBefore = false,
+  loadingMore = false,
+  onLoadMore,
+}: MessageFeedProps) {
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const items = useMemo(() => coalesceBursts(messages), [messages]);
+  const lastScrolledThreadRef = useRef<string | null>(null);
+
+  const virtualizer = useVirtualizer({
+    count: items.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => 92,
+    overscan: 8,
+    initialRect: { width: 820, height: 640 },
+    observeElementRect: (instance, cb) => {
+      if (typeof ResizeObserver === 'undefined') {
+        cb({ width: 820, height: 640 });
+        return () => {};
+      }
+      return defaultObserveElementRect(instance, cb);
+    },
+    getItemKey: (index) => items[index]?.id ?? index,
+  });
+
+  useEffect(() => {
+    setExpanded({});
+  }, [threadId]);
+
+  useEffect(() => {
+    if (!threadId || items.length === 0) return;
+    if (lastScrolledThreadRef.current === threadId) return;
+    lastScrolledThreadRef.current = threadId;
+    try {
+      virtualizer.scrollToIndex(items.length - 1, { align: 'end' });
+    } catch {
+      // JSDOM не реализует scrollTo
+    }
+  }, [threadId, items.length, virtualizer]);
+
+  const virtualRows = virtualizer.getVirtualItems();
+
+  return (
+    <div ref={scrollRef} className="feed-scroll" aria-label="Лента сообщений" data-testid="message-feed-scroll">
+      {hasMoreBefore && onLoadMore && (
+        <div className="feed-load-more">
+          <button type="button" onClick={onLoadMore} disabled={loadingMore}>
+            {loadingMore
+              ? 'Загрузка…'
+              : `Загрузить предыдущие (показано ${messages.length}${totalPosts ? ` из ${totalPosts}` : ''})`}
+          </button>
+        </div>
+      )}
+      {items.length === 0 && <p className="empty">Сообщений нет</p>}
+      {items.length > 0 && (
+        <div
+          className="feed-virtual-canvas"
+          style={{ height: `${virtualizer.getTotalSize()}px`, position: 'relative', width: '100%' }}
+        >
+          {virtualRows.map((vRow) => {
+            const item = items[vRow.index];
+            if (!item) return null;
+            return (
+              <div
+                key={vRow.key}
+                data-index={vRow.index}
+                ref={virtualizer.measureElement}
+                className="feed-row"
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
+                  width: '100%',
+                  transform: `translateY(${vRow.start}px)`,
+                }}
+              >
+                {item.kind === 'message' ? (
+                  <MessageRow message={item.message} />
+                ) : (() => {
+                  const open = Boolean(expanded[item.id]);
+                  const label = `${item.messages.length} ${plural(item.messages.length, ['сообщение', 'сообщения', 'сообщений'])}`;
+                  const burstMine = item.messages[0] ? isOwnMessage(item.messages[0]) : false;
+                  return (
+                    <div className={burstMine ? 'burst burst-mine' : 'burst burst-other'} data-testid="burst">
+                      <button
+                        type="button"
+                        className="burst-toggle"
+                        data-testid="burst-toggle"
+                        aria-expanded={open}
+                        onClick={() => setExpanded((prev) => ({ ...prev, [item.id]: !prev[item.id] }))}
+                      >
+                        {open ? 'Свернуть' : 'Развернуть'} · {burstMine ? '✓ Вы · ' : ''}{label} от {item.author}
+                      </button>
+                      <span className="muted-text">
+                        {formatTime(item.startTs)}–{formatTime(item.endTs)}
+                      </span>
+                      {open && item.messages.map((message) => <MessageRow key={message.id} message={message} />)}
+                    </div>
+                  );
+                })()}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

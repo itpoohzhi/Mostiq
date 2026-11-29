@@ -1,0 +1,171 @@
+// Inbox / просмотр треда / explain: свёрнутые бурсты, triage, DecisionTrace.
+import { decide, listMuteRules, replay } from './anti-noise.js';
+import { burstSummaries } from './bursts.js';
+import { getMeta } from './db.js';
+import { getPassport } from './passport.js';
+import { getTriage } from './triage.js';
+import { mapEvent } from './notifications.js';
+import { userDisplayName } from './normalize.js';
+import { str, num, parseJson, preview, clampInt } from './util.js';
+
+export function mapThread(t) {
+  return {
+    id: t.id, channel_id: t.channel_id, root_post_id: t.root_post_id, author_id: t.author_id,
+    title: str(t.title), reply_count: num(t.reply_count), participants: parseJson(t.participants_json, []),
+    first_post_at: num(t.first_post_at), last_post_at: num(t.last_post_at),
+    unread_count: num(t.unread_count), mentions_count: num(t.mentions_count), is_following: num(t.is_following),
+  };
+}
+
+export function mapPost(p, meId = '') {
+  const uid = str(p.user_id);
+  return {
+    seq: num(p.seq), id: p.id, thread_id: p.thread_id, channel_id: p.channel_id, user_id: uid,
+    is_me: uid === 'me' || (!!meId && uid === meId),
+    author: p.author_name ? str(p.author_name) : uid,
+    create_at: num(p.create_at), update_at: num(p.update_at), message: str(p.message), type: str(p.type),
+    props: parseJson(p.props_json, {}), file_ids: parseJson(p.file_ids_json, []),
+    is_burst: num(p.is_burst), burst_id: p.burst_id || null,
+  };
+}
+
+export function collapsePosts(posts, expandBursts = false, meId = '') {
+  const items = [];
+  for (const p of posts) {
+    const last = items[items.length - 1];
+    if (p.burst_id && last && last.type === 'burst' && last.burst_id === p.burst_id) {
+      last.count += 1;
+      last.last_at = num(p.create_at);
+      last.all_posts.push(mapPost(p, meId));
+      continue;
+    }
+    if (p.burst_id) {
+      items.push({ type: 'burst', burst_id: p.burst_id, user_id: p.user_id, count: 1,
+        first_at: num(p.create_at), last_at: num(p.create_at), preview: preview(p.message, 120),
+        expandable: true, all_posts: [mapPost(p, meId)] });
+    } else {
+      items.push({ type: 'post', post: mapPost(p, meId) });
+    }
+  }
+  return items.map((item) => {
+    if (item.type !== 'burst') return item;
+    const { all_posts, ...rest } = item;
+    return { ...rest, expanded: !!expandBursts, posts: expandBursts ? all_posts : [all_posts[0]] };
+  });
+}
+
+function inboxItem(db, t, decision, triage, meId = '', includeBursts = false) {
+  const channel = db.prepare('SELECT resolved_display_name, type FROM channels WHERE id = ?').get(t.channel_id);
+  const passport = getPassport(db, t.id);
+  const last = db.prepare('SELECT message, user_id FROM posts WHERE thread_id = ? ORDER BY create_at DESC, seq DESC LIMIT 1').get(t.id);
+  const author = db.prepare('SELECT * FROM users WHERE id = ?').get(t.author_id);
+  const lastUid = last ? str(last.user_id) : '';
+  return {
+    thread_id: t.id, channel_id: t.channel_id,
+    channel_name: channel ? str(channel.resolved_display_name) : t.channel_id,
+    channel_type: channel ? str(channel.type) : '',
+    author_id: str(t.author_id), author_name: userDisplayName(author),
+    title: str(passport && passport.title) || str(t.title) || preview(last && last.message, 80),
+    title_source: passport ? passport.title_source : 'auto',
+    title_locked: passport ? passport.title_locked : 0,
+    status: passport ? passport.status : 'new',
+    triage_status: (triage.status && triage.status !== 'inbox') ? triage.status : (passport?.status || triage.status),
+    snooze_until: triage.snooze_until, pinned: triage.pinned,
+    reply_count: num(t.reply_count), unread_count: num(t.unread_count), mentions_count: num(t.mentions_count),
+    participants: [],
+    first_post_at: num(t.first_post_at), last_post_at: num(t.last_post_at),
+    last_user_id: lastUid,
+    last_is_me: Boolean(lastUid && (lastUid === 'me' || (meId && lastUid === meId))),
+    preview: preview(last && last.message, 160),
+    bursts: includeBursts ? burstSummaries(db, t.id) : [],
+    hidden: decision.hidden, decision,
+  };
+}
+
+export function buildInbox(db, { now = Date.now(), includeHidden = false, includeDone = false, limit = 50 } = {}) {
+  const max = clampInt(limit, 1, 500, 50);
+  const meId = str(getMeta(db, 'me_user_id'));
+  const totalThreads = num(db.prepare('SELECT COUNT(*) AS c FROM threads').get()?.c);
+  const includeBursts = totalThreads <= 500;
+  const rows = db.prepare('SELECT * FROM threads ORDER BY last_post_at DESC, id DESC LIMIT ?').all(max * 4);
+  const rules = listMuteRules(db);
+  const hasRules = rules.length > 0;
+  const items = [];
+  const counters = { hidden: 0, snoozed: 0, done: 0 };
+  for (const t of rows) {
+    const decision = hasRules
+      ? replay(rules, { threadId: t.id, channelId: t.channel_id, userId: t.author_id }, { now })
+      : { hidden: false, reason: 'no_rules', candidates: [] };
+    const triage = getTriage(db, t.id);
+    if (decision.hidden) { counters.hidden += 1; if (!includeHidden) continue; }
+    if (['done', 'archived'].includes(triage.status)) { counters.done += 1; if (!includeDone) continue; }
+    if (triage.status === 'snoozed' && triage.snooze_until > now) { counters.snoozed += 1; if (!includeDone) continue; }
+    items.push(inboxItem(db, t, decision, triage, meId, includeBursts));
+    if (items.length >= max) break;
+  }
+  return { items, total: items.length, counters, include_hidden: !!includeHidden, generated_at: now };
+}
+
+export function threadView(db, threadId, { now = Date.now(), expandBursts = false, limit = 200, beforeSeq = null } = {}) {
+  const t = db.prepare('SELECT * FROM threads WHERE id = ?').get(str(threadId));
+  if (!t) return null;
+  const meId = str(getMeta(db, 'me_user_id'));
+  const channel = db.prepare('SELECT * FROM channels WHERE id = ?').get(t.channel_id);
+  const totalPosts = num(db.prepare('SELECT COUNT(*) AS c FROM posts WHERE thread_id = ?').get(t.id)?.c);
+  const minSeqRow = db.prepare('SELECT MIN(seq) AS min_seq FROM posts WHERE thread_id = ?').get(t.id);
+  const minSeq = minSeqRow && minSeqRow.min_seq != null ? num(minSeqRow.min_seq) : null;
+  const maxRows = limit > 0 ? clampInt(limit, 1, 1000, 200) : 100000;
+  const descRows = beforeSeq != null
+    ? db.prepare(`SELECT p.seq, p.id, p.thread_id, p.channel_id, p.user_id, p.create_at, p.update_at, p.message, p.type,
+        p.props_json, p.file_ids_json, p.is_burst, p.burst_id,
+        COALESCE(NULLIF(TRIM(u.first_name || ' ' || u.last_name), ''), NULLIF(TRIM(u.display_name), ''), NULLIF(TRIM(u.nickname), ''), u.username, p.user_id) AS author_name
+        FROM posts p LEFT JOIN users u ON u.id = p.user_id
+        WHERE p.thread_id = ? AND p.seq < ? ORDER BY p.create_at DESC, p.seq DESC LIMIT ?`).all(t.id, num(beforeSeq), maxRows)
+    : db.prepare(`SELECT p.seq, p.id, p.thread_id, p.channel_id, p.user_id, p.create_at, p.update_at, p.message, p.type,
+        p.props_json, p.file_ids_json, p.is_burst, p.burst_id,
+        COALESCE(NULLIF(TRIM(u.first_name || ' ' || u.last_name), ''), NULLIF(TRIM(u.display_name), ''), NULLIF(TRIM(u.nickname), ''), u.username, p.user_id) AS author_name
+        FROM posts p LEFT JOIN users u ON u.id = p.user_id
+        WHERE p.thread_id = ? ORDER BY p.create_at DESC, p.seq DESC LIMIT ?`).all(t.id, maxRows);
+  const posts = descRows.reverse();
+  const oldestSeq = posts.length ? num(posts[0].seq) : null;
+  const hasMoreBefore = oldestSeq !== null && minSeq !== null && oldestSeq > minSeq;
+  const decision = decide(db, { threadId: t.id, channelId: t.channel_id, userId: t.author_id }, { now });
+  return {
+    thread: mapThread(t),
+    channel: channel ? { id: channel.id, type: channel.type, name: channel.name, resolved_display_name: channel.resolved_display_name } : null,
+    passport: getPassport(db, t.id),
+    triage: getTriage(db, t.id),
+    decision,
+    items: collapsePosts(posts, expandBursts, meId),
+    posts_count: totalPosts,
+    window_count: posts.length,
+    oldest_seq: oldestSeq,
+    has_more_before: hasMoreBefore,
+    me_user_id: meId,
+    bursts: totalPosts <= 400 ? burstSummaries(db, t.id) : [],
+  };
+}
+
+export function explainThread(db, threadId, { now = Date.now() } = {}) {
+  const view = threadView(db, threadId, { now });
+  if (!view) return null;
+  const notifications = db.prepare('SELECT * FROM notification_events WHERE thread_id = ? ORDER BY created_at DESC LIMIT 20')
+    .all(str(threadId)).map(mapEvent);
+  const audit = db.prepare('SELECT * FROM rule_audit_log ORDER BY created_at DESC, rowid DESC LIMIT 20').all()
+    .map((r) => ({ id: r.id, action: r.action, rule_id: r.rule_id, before: parseJson(r.before_json, null),
+      after: parseJson(r.after_json, null), actor: r.actor, created_at: num(r.created_at), undone: num(r.undone) }));
+  return {
+    thread_id: view.thread.id,
+    why_hidden: view.decision.reason,
+    decision: view.decision,
+    matched_rules: view.decision.candidates,
+    all_rules: listMuteRules(db),
+    bursts: view.bursts,
+    notifications,
+    rule_audit: audit,
+    title: { value: str(view.passport && view.passport.title) || view.thread.title,
+      source: view.passport ? view.passport.title_source : 'auto',
+      locked: view.passport ? view.passport.title_locked : 0 },
+    triage: view.triage,
+  };
+}

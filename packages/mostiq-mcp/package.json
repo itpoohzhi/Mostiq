@@ -1,0 +1,24 @@
+{
+  "name": "mostiq-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Experimental stdio MCP-сервер (JSON-RPC 2.0) поверх HTTP API локального mm-core",
+  "bin": {
+    "mostiq-mcp": "src/mcp.js"
+  },
+  "exports": {
+    ".": "./src/mcp.js",
+    "./tools": "./src/tools.js"
+  },
+  "files": [
+    "src"
+  ],
+  "engines": {
+    "node": ">=26.0.0"
+  },
+  "scripts": {
+    "start": "node src/mcp.js"
+  },
+  "license": "UNLICENSED"
+}

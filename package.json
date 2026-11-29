@@ -1,0 +1,23 @@
+{
+  "name": "mostiq",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Mostiq («Мостик»): AI-native desktop клиент Mattermost с локальным ядром mostiq-core",
+  "engines": {
+    "node": ">=26.0.0"
+  },
+  "workspaces": [
+    "packages/mostiq-core",
+    "packages/mostiq-cli",
+    "packages/mostiq-mcp",
+    "apps/desktop"
+  ],
+  "scripts": {
+    "test": "npm run test:core",
+    "test:core": "node --test packages/mostiq-core/test/*.test.js",
+    "test:core:watch": "node --test --watch packages/mostiq-core/test/*.test.js"
+  },
+  "dependencies": {},
+  "devDependencies": {}
+}
