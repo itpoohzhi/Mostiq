@@ -91,3 +91,10 @@ test('enrichment is incremental and search assist falls back', { skip: !Database
   assert.equal(fallback.llm_status, 'fallback');
   assert.deepEqual(fallback.results, [{ id: 1 }]);
 });
+
+test('egress policy handles IPv4-mapped IPv6 hex and dotted forms', () => {
+  assert.equal(assertSafeLlmUrl('http://[::ffff:7f00:1]:1234/v1').hostname, '[::ffff:7f00:1]');
+  assert.throws(() => assertSafeLlmUrl('https://[::ffff:a9fe:a9fe]/v1'), /LLM_BLOCKED_HOST/);
+  assert.throws(() => assertSafeLlmUrl('https://[::ffff:169.254.169.254]/v1'), /LLM_BLOCKED_HOST/);
+  assert.throws(() => assertSafeLlmUrl('https://[::ffff:0a00:0001]/v1'), /LLM_BLOCKED_HOST/);
+});

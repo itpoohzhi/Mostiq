@@ -7,6 +7,7 @@ import {
   openDatabase, setMeta, createMuteRule,
   decideNotification, emitNotification, detectAlertChannels, startServer,
 } from '../src/index.js';
+import { isTextMention } from '../src/notifications.js';
 import { createClient as createCliClient } from '../../mostiq-cli/src/client.js';
 import { createClient as createMcpClient } from '../../mostiq-mcp/src/client.js';
 import { callTool } from '../../mostiq-mcp/src/tools.js';
@@ -181,5 +182,9 @@ describe('Wave 1 Notifications Engine & HTTP/CLI/MCP API', () => {
     assert.equal(chThreads.status, 200);
     assert.equal(chThreads.data.items.length, 1);
     assert.equal(chThreads.data.items[0].thread_id, 'th-normal');
+
+    assert.equal(isTextMention('Привет @alice.', 'alice'), true);
+    assert.equal(isTextMention('Привет @alice-', 'alice'), true);
+    assert.equal(isTextMention('Привет @alice.smith', 'alice'), false);
   });
 });

@@ -16,9 +16,24 @@ function ipv4Parts(address) {
   return parts.length === 4 && parts.every((n) => Number.isInteger(n)) ? parts : null;
 }
 
+function extractMappedIpv4(value) {
+  if (!value.startsWith('::ffff:')) return null;
+  const tail = value.slice('::ffff:'.length);
+  if (isIP(tail) === 4) return tail;
+  const hex = tail.split(':');
+  if (hex.length === 2 && hex.every((p) => /^[0-9a-f]{1,4}$/.test(p))) {
+    const hi = Number.parseInt(hex[0], 16);
+    const lo = Number.parseInt(hex[1], 16);
+    return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+  }
+  return null;
+}
+
 function isLoopbackAddress(address) {
   const value = hostName(address);
   if (LOOPBACK_HOSTS.has(value)) return true;
+  const mapped = extractMappedIpv4(value);
+  if (mapped) return isLoopbackAddress(mapped);
   const parts = ipv4Parts(value);
   return !!parts && parts[0] === 127;
 }
@@ -40,7 +55,8 @@ function isBlockedAddress(address) {
   if (isIP(value) !== 6) return false;
   if (value === '::') return true;
   if (value.startsWith('::ffff:')) {
-    const mapped = value.slice('::ffff:'.length);
+    const mapped = extractMappedIpv4(value);
+    if (!mapped) return true;
     return !isLoopbackAddress(mapped) || isBlockedAddress(mapped);
   }
   const first = Number.parseInt(value.split(':')[0] || '0', 16);
@@ -117,6 +133,8 @@ export async function resolveAndCheckHost(hostname, { lookupImpl = dns.lookup } 
   return { hostname: host, addresses };
 }
 
+const MAX_LLM_RESPONSE_BYTES = 10 * 1024 * 1024;
+
 function pinnedFetch(url, pinnedIp, init, signal) {
   const transport = url.protocol === 'https:' ? https : http;
   const family = isIP(pinnedIp) === 6 ? 6 : 4;
@@ -134,12 +152,20 @@ function pinnedFetch(url, pinnedIp, init, signal) {
       lookup: pinnedLookup,
       signal,
     }, (res) => {
-      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+      if (res.statusCode >= 300 && res.statusCode < 400) {
         res.resume();
         return reject(fail(400, 'LLM_REDIRECT_BLOCKED', 'Редиректы для LLM запрещены'));
       }
       const chunks = [];
-      res.on('data', (c) => chunks.push(c));
+      let total = 0;
+      res.on('data', (c) => {
+        total += c.length;
+        if (total > MAX_LLM_RESPONSE_BYTES) {
+          req.destroy(fail(502, 'LLM_RESPONSE_TOO_LARGE', 'Ответ LLM превышает лимит 10 МБ'));
+          return;
+        }
+        chunks.push(c);
+      });
       res.on('end', () => {
         const buf = Buffer.concat(chunks);
         resolve(new Response(buf, { status: res.statusCode || 500, headers: res.headers }));
