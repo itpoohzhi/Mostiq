@@ -16,9 +16,9 @@
 ## 2. Стек-профиль и проектные политики
 
 - **Скиллы разработки (`ai-sdlc`):**
-  - Универсальный контур ролей: `~/Мой диск/skils/ai-sdlc/SKILL.md`.
-  - Фронтенд-профиль (`apps/desktop`): `~/Мой диск/skils/ai-sdlc/typescript/aisdlc-frontend/SKILL.md` (адаптер **React**).
-  - Ядро и Electron (`packages/*`, `apps/desktop/electron`): универсальный слой `ai-sdlc/universal/` + правила этого `./AGENTS.md` и `./HANDOFF.md`.
+  - Универсальный контур ролей: `~/Мой диск/skils/ai-sdlc/SKILL.md` и `~/Мой диск/skils/ai-sdlc/universal/`.
+  - Стек-профиль проекта (`typescript-electron-node`): `~/Мой диск/skils/ai-sdlc/typescript/aisdlc-electron-node/SKILL.md` (единый профиль для Electron 39, React 19 + Vite 6 + `@tanstack/react-virtual` и Node.js 26 `node:sqlite` + CLI + `stdio` MCP; справочники `references/{electron-security,node26-sqlite-mcp,react19-vite-ui,testing-gates}.md`).
+  - Манифест стеков, маршрутизации путей и гейтов (SSOT): `./.ai-sdlc.json` (`ai-sdlc-project/v1`, инстансы `node-core` для `packages/**` и `desktop-app` для `apps/desktop/**`).
 - **Удалённые фичефлаги (`GigaRC` / `dynamic_config` / `FEATURE_FLAG_PROVIDER`): `N/A`** — локальное десктопное приложение `Mostiq` не использует GigaRC и удалённые фичефлаги; соответствующая проверка в разработке и ревью не применяется.
 - **Корпоративные контуры (`Jira EYE-*`, `Outline doc.eye.salute.ru`, Python-стек `aisdlc-gcge` / `ruff` / `basedpyright` / `pytest`): `N/A`** для кода `Mostiq`.
 
@@ -26,10 +26,13 @@
 
 Все проверки перед ревью, коммитом и MR прогонять полностью:
 
-- **Тесты ядра:** `node --test packages/*/test/*.test.js`
-- **Тесты Desktop UI и security/IPC:** `npm --prefix apps/desktop run test` (`vitest run`)
-- **Типизация и сборка UI:** `npm --prefix apps/desktop run build` (`tsc --noEmit && vite build`)
-- **Аудит зависимостей:** `npm audit --omit=dev` (после появления `package-lock.json`)
+- **Резолвер харнесса:** `python3 "$HOME/Мой диск/skils/ai-sdlc/universal/scripts/stack_resolver.py" --repo . --resolve --format json`
+- **Синтаксис JS/ESM:** `node --check` (и `node_check_runner.py` → `node-check-json`)
+- **Тесты ядра (Node.js 26):** `node --test --test-reporter=tap packages/*/test/*.test.js` (`node-test-tap`)
+- **Тесты Desktop UI и security/IPC:** `npm --prefix apps/desktop run test` (`vitest run --reporter=json`)
+- **Типизация и сборка UI:** `npm --prefix apps/desktop run build` (`tsc --noEmit --listFiles && vite build`)
+- **Гидратация и аудит зависимостей (`OPEN-09(S)`):** установка строго с `--ignore-scripts` (`npm ci --ignore-scripts`), smoke-проверка `npm ls --json` (без `node -e`), аудит `npm audit --ignore-scripts --omit=dev --json` (после появления `package-lock.json`)
+- **Границы кода:** `file-loc-only` (`head_loc <= 300`, маркер `PASS(DEGRADED: NO_AST)`) и `T-ISO-I1` (`mutation_ast: "N/A"`).
 - **Песочница и ветки:** базовая ветка `main` (при инициализации песочницы на GitHub-репо без `origin/dev` использовать `--allow-non-dev-base`); рабочие ветки — `<type>/no-ticket-<kebab>`; прямые коммиты в `main` запрещены.
 - **Стиль:** идентификаторы/API/типы — на английском; комментарии, документация и описания коммитов — на русском (`[agent]`/`[assisted]`/`[manual]` + Conventional Commits).
 
