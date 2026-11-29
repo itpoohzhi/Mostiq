@@ -9,6 +9,7 @@ import {
   type ThreadSummary,
 } from './api';
 import { Tabs, ThreadList } from './components/Navigation';
+import ChannelBrowser from './components/ChannelBrowser';
 import MessageFeed from './components/MessageFeed';
 import StickyPassport, { type ExtendedPassport } from './components/StickyPassport';
 import SidePanel, { type SidePanelTab } from './components/SidePanel';
@@ -24,6 +25,7 @@ function mergePassport(baseP: ExtendedPassport | null, data: ExtendedPassport | 
 
 export default function App() {
   const [tab, setTab] = useState<TabKey>('needs_reply');
+  const [navMode, setNavMode] = useState<'inbox' | 'channels'>('inbox');
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<ThreadDetail | null>(null);
@@ -223,9 +225,7 @@ export default function App() {
   const isMuted = Boolean(
     (channelCfg && !channelCfg.notify_enabled) || passport?.is_muted || (selectedThread as { muted?: boolean } | undefined)?.muted,
   );
-  const meName = (status as (CoreStatus & { me?: { username?: string }; username?: string }) | null)?.me?.username
-    ?? (status as (CoreStatus & { username?: string }) | null)?.username
-    ?? 'me';
+  const meName = (status as (CoreStatus & { me?: { username?: string }; username?: string }) | null)?.me?.username ?? 'me';
 
   return (
     <div className="app">
@@ -235,6 +235,9 @@ export default function App() {
           {status ? `core: ${status.state} · 127.0.0.1:${status.port} · ${status.dataDir}` : 'core: unknown'}
         </span>
         <span className="me-indicator" data-testid="me-indicator">@{meName}</span>
+        <button type="button" data-testid="toggle-channels-btn" onClick={() => setNavMode((m) => (m === 'inbox' ? 'channels' : 'inbox'))}>
+          {navMode === 'channels' ? 'Триаж' : 'Каналы'}
+        </button>
         <button type="button" onClick={openSearch}>Поиск ⌘K</button>
         <button type="button" aria-expanded={sidePanelOpen} onClick={() => setSidePanelOpen((v) => !v)}>
           {sidePanelOpen ? 'Скрыть панель' : 'Боковая панель'}
@@ -252,12 +255,13 @@ export default function App() {
         </section>
       )}
       <div className="layout">
-        <ThreadList threads={threads} selectedId={selectedId} onSelect={setSelectedId} />
+        {navMode === 'channels'
+          ? <ChannelBrowser selectedThreadId={selectedId} onSelectThread={setSelectedId} />
+          : <ThreadList threads={threads} selectedId={selectedId} onSelect={setSelectedId} />}
         <main className="thread-pane">
           <StickyPassport
-            passport={passport}
-            isAlert={isAlert}
-            isMuted={isMuted}
+            passport={passport} isAlert={isAlert} isMuted={isMuted}
+            enriching={enriching} onSummarize={enrich}
             onOpenPassport={() => { setSidePanelOpen(true); setSideTab('passport'); }}
           />
           {error && <p role="alert" className="error">{error}</p>}

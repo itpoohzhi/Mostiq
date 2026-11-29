@@ -1,5 +1,6 @@
 import { apiFetch } from './client';
 import type {
+  ChannelSummary,
   ExplainResult,
   MeInfo,
   Passport,
@@ -203,4 +204,14 @@ export async function explainThread(id: string): Promise<ExplainResult> {
 
 export function fetchMe(): Promise<MeInfo> {
   return apiFetch<MeInfo>('/me');
+}
+
+export async function fetchChannels(): Promise<{ channels: ChannelSummary[] }> {
+  const raw = await apiFetch<unknown>('/channels');
+  return { channels: list<ChannelSummary>(raw, ['channels', 'items']) };
+}
+
+export async function fetchChannelThreads(channelId: string): Promise<{ threads: ThreadSummary[] }> {
+  const raw = await apiFetch<unknown>(`/channels/${enc(channelId)}/threads`);
+  return { threads: list<Record<string, unknown>>(raw, ['items', 'threads']).map(normalizeSummary) };
 }

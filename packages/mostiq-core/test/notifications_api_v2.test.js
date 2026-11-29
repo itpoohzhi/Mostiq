@@ -173,5 +173,13 @@ describe('Wave 1 Notifications Engine & HTTP/CLI/MCP API', () => {
     assert.equal((await cli.me()).me_id, 'u-me');
     assert.equal((await callTool(mcp, 'mostiq_llm_settings', { action: 'get' })).has_token, true);
     assert.equal((await callTool(mcp, 'mostiq_detect_alerts', { apply: false })).matched.length, 2);
+
+    const chList = await api('/api/v1/channels');
+    assert.equal(chList.status, 200);
+    assert.equal(chList.data.channels.length, 4);
+    const chThreads = await api('/api/v1/channels/ch-normal/threads');
+    assert.equal(chThreads.status, 200);
+    assert.equal(chThreads.data.items.length, 1);
+    assert.equal(chThreads.data.items[0].thread_id, 'th-normal');
   });
 });

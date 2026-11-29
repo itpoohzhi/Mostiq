@@ -162,6 +162,40 @@ export function buildInbox(db, { now = Date.now(), includeHidden = false, includ
   return { items, total: items.length, counters, include_hidden: !!includeHidden, me_user_id: meId, generated_at: now };
 }
 
+export function listChannels(db, { limit = 500 } = {}) {
+  ensureChannelNotifyColumns(db);
+  const max = clampInt(limit, 1, 2000, 500);
+  const rows = db.prepare(`SELECT c.id, c.type, c.name, c.display_name, c.resolved_display_name,
+      c.notify_enabled, c.sound_enabled, c.is_alert,
+      COUNT(t.id) AS threads_count, COALESCE(SUM(t.unread_count), 0) AS unread_count,
+      COALESCE(MAX(t.last_post_at), 0) AS last_post_at
+    FROM channels c LEFT JOIN threads t ON t.channel_id = c.id
+    GROUP BY c.id ORDER BY last_post_at DESC, c.id ASC LIMIT ?`).all(max);
+  const channels = rows.map((r) => ({
+    id: r.id, type: str(r.type), name: str(r.name),
+    display_name: str(r.resolved_display_name || r.display_name || r.name || r.id),
+    notify_enabled: num(r.notify_enabled, 1), sound_enabled: num(r.sound_enabled, 0), is_alert: num(r.is_alert, 0),
+    threads_count: num(r.threads_count, 0), unread_count: num(r.unread_count, 0), last_post_at: num(r.last_post_at, 0),
+  }));
+  return { channels, total: channels.length };
+}
+
+export function listChannelThreads(db, channelId, { now = Date.now(), limit = 200 } = {}) {
+  ensureChannelNotifyColumns(db);
+  const id = str(channelId);
+  const ch = db.prepare('SELECT * FROM channels WHERE id = ?').get(id);
+  if (!ch) throw fail(404, 'CHANNEL_NOT_FOUND', `Канал ${id} не найден`);
+  const max = clampInt(limit, 1, 500, 200);
+  const meId = str(getMeta(db, 'me_user_id'));
+  const rows = db.prepare('SELECT * FROM threads WHERE channel_id = ? ORDER BY last_post_at DESC, id DESC LIMIT ?').all(id, max);
+  const rules = listMuteRules(db);
+  const items = rows.map((t) => {
+    const decision = rules.length ? replay(rules, { threadId: t.id, channelId: t.channel_id, userId: t.author_id }, { now }) : { hidden: false, reason: 'no_rules', candidates: [] };
+    return inboxItem(db, t, decision, getTriage(db, t.id), meId, false);
+  });
+  return { channel: { id: ch.id, name: str(ch.name), display_name: str(ch.resolved_display_name || ch.display_name || ch.name) }, items, total: items.length };
+}
+
 export function threadView(db, threadId, { now = Date.now(), expandBursts = false, limit = 200, beforeSeq = null } = {}) {
   ensureChannelNotifyColumns(db);
   const t = db.prepare('SELECT * FROM threads WHERE id = ?').get(str(threadId));

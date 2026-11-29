@@ -1,7 +1,7 @@
 // Обработчики локального HTTP API. Все записи — только в локальную БД и dataDir внутри MM_CLIENT_DATA_DIR.
 import fs from 'node:fs';
 import path from 'node:path';
-import { buildInbox, threadView, explainThread, getMeInfo, listSearchVisited, markSearchVisited, clearSearchVisited, enrichSearchResult } from './inbox.js';
+import { buildInbox, threadView, explainThread, getMeInfo, listSearchVisited, markSearchVisited, clearSearchVisited, enrichSearchResult, listChannels, listChannelThreads } from './inbox.js';
 import { search } from './search.js';
 import { getPassport, updatePassport } from './passport.js';
 import { setTriage } from './triage.js';
@@ -29,6 +29,8 @@ export const ROUTES = [
   { method: 'POST', pattern: /^\/api\/v1\/threads\/([^/]+)\/passport\/enrich$/, name: 'enrich' },
   { method: 'POST', pattern: /^\/api\/v1\/threads\/([^/]+)\/triage$/, name: 'triage' },
   { method: 'GET', pattern: /^\/api\/v1\/threads\/([^/]+)\/explain$/, name: 'explain' },
+  { method: 'GET', pattern: /^\/api\/v1\/channels$/, name: 'channels' },
+  { method: 'GET', pattern: /^\/api\/v1\/channels\/([^/]+)\/threads$/, name: 'channelThreads' },
   { method: 'PATCH', pattern: /^\/api\/v1\/channels\/([^/]+)\/notifications$/, name: 'channelNotifications' },
   { method: 'POST', pattern: /^\/api\/v1\/channels\/detect-alerts$/, name: 'detectAlerts' },
   { method: 'GET', pattern: /^\/api\/v1\/settings\/notifications$/, name: 'getNotificationSettings' },
@@ -200,6 +202,8 @@ export function createHandlers(deps) {
       if (!explanation) throw fail(404, 'THREAD_NOT_FOUND', `Тред ${params[0]} не найден`);
       return ok(explanation);
     },
+    channels: ({ query }) => ok(listChannels(db, { limit: intParam(query, 'limit', 500, 1, 2000) })),
+    channelThreads: ({ params, query }) => ok(listChannelThreads(db, params[0], { now: now(), limit: intParam(query, 'limit', 200, 1, 500) })),
     channelNotifications: ({ params, body }) => {
       const channel = updateChannelNotifications(db, params[0], body);
       emit('settings.updated', { scope: 'channel_notifications', channel_id: channel.id, channel });

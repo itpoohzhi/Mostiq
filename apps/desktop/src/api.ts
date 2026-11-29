@@ -8,6 +8,8 @@ import { apiFetch, getCoreConfig } from './api/client';
 import {
   enrichThreadPassport,
   explainThread,
+  fetchChannelThreads,
+  fetchChannels,
   fetchInbox,
   fetchPassport,
   fetchThread,
@@ -45,6 +47,8 @@ export const api = {
   health: () => apiFetch<{ ok: boolean }>('/health'),
   status: getCoreConfig,
   inbox: fetchInbox,
+  channels: fetchChannels,
+  channelThreads: fetchChannelThreads,
   thread: fetchThread,
   search: searchMessages,
   passport: fetchPassport,

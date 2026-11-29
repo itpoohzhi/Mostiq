@@ -39,6 +39,9 @@ describe('Sticky Passport & Панель Паспорта', () => {
     expect(sticky.className).toContain('sticky-passport');
     await waitFor(() => expect(screen.getByTestId('sticky-passport-title').textContent).toBe('Релиз SDK 2.0'));
 
+    fireEvent.click(within(sticky).getByTestId('summarize-thread-btn'));
+    await waitFor(() => expect(mock.calls.some((call) => call.method === 'POST' && call.path === '/threads/t1/passport/enrich')).toBe(true));
+
     fireEvent.click(within(sticky).getByRole('button', { name: 'Паспорт треда' }));
     const panel = await screen.findByTestId('passport-panel');
     const title = within(panel).getByLabelText('Заголовок треда') as HTMLInputElement;
@@ -62,6 +65,19 @@ describe('Sticky Passport & Панель Паспорта', () => {
     await screen.findByText('LLM: релиз сдвинут на пятницу');
     expect(mock.calls.some((call) => call.method === 'POST' && call.path === '/threads/t1/passport/enrich')).toBe(true);
     expect((within(panel).getByLabelText('Заголовок треда') as HTMLInputElement).value).toBe('Мой релиз SDK');
+  });
+
+  it('показывает список всех каналов и список топиков выбранного канала', async () => {
+    renderApp();
+    await screen.findByTestId('sticky-passport');
+    fireEvent.click(screen.getByTestId('toggle-channels-btn'));
+    const browser = await screen.findByTestId('channel-browser');
+    const chBtn = await within(browser).findByTestId('channel-item-ch-1');
+    fireEvent.click(chBtn);
+    await within(browser).findByTestId('active-channel-title');
+    const topicBtn = await within(browser).findByTestId('channel-topic-t1');
+    fireEvent.click(topicBtn);
+    expect(within(browser).getByTestId('channels-back-btn')).toBeTruthy();
   });
 
   it('для DM показывает resolved_display_name', async () => {

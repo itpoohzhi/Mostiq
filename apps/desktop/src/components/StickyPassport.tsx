@@ -14,10 +14,12 @@ interface Props {
   passport: ExtendedPassport | null;
   isAlert?: boolean;
   isMuted?: boolean;
+  enriching?: boolean;
+  onSummarize?: () => void;
   onOpenPassport: () => void;
 }
 
-export default function StickyPassport({ passport, isAlert, isMuted, onOpenPassport }: Props) {
+export default function StickyPassport({ passport, isAlert, isMuted, enriching, onSummarize, onOpenPassport }: Props) {
   if (!passport) {
     return (
       <section
@@ -61,6 +63,11 @@ export default function StickyPassport({ passport, isAlert, isMuted, onOpenPassp
         )}
         {isMuted && (
           <span className="badge badge-muted" data-testid="sticky-mute-badge">MUTE</span>
+        )}
+        {onSummarize && (
+          <button type="button" data-testid="summarize-thread-btn" disabled={enriching} onClick={onSummarize}>
+            {enriching ? 'Саммаризация…' : 'Саммаризировать'}
+          </button>
         )}
         <button type="button" onClick={onOpenPassport}>
           Паспорт треда

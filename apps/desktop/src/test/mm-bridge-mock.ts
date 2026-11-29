@@ -130,6 +130,12 @@ function route(call: MockCall, state: MockState): unknown {
   if (call.path.startsWith('/settings/llm/test')) return { ok: true, status: 200 };
   if (call.path.startsWith('/settings/llm')) return { base_url: 'https://litellm.eye.salute.ru/v1', model: 'gpt-4o-mini', has_token: false };
   if (call.path.startsWith('/settings/notifications')) return { settings: { default_silent: true, mention_override: true, mention_sound_enabled: true } };
+  if (call.path.startsWith('/channels/') && call.path.endsWith('/threads')) {
+    return { items: state.threads };
+  }
+  if (call.path === '/channels') {
+    return { channels: [{ id: 'ch-1', type: 'O', name: 'sdk-dev', display_name: 'sdk-dev', notify_enabled: 1, sound_enabled: 0, is_alert: 0, threads_count: state.threads.length, unread_count: 1 }] };
+  }
   if (call.path.startsWith('/channels/')) return { ok: true, channel: call.body ?? {} };
   if (call.path.startsWith('/mute-rules')) return routeMute(call, state);
   if (call.path.startsWith('/threads/')) return routeThread(call, state);

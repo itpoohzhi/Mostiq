@@ -36,6 +36,19 @@ export interface MmBridge {
   toast?(payload: { title: string; body: string }): Promise<void> | void;
 }
 
+export interface ChannelSummary {
+  id: string;
+  type: string;
+  name: string;
+  display_name: string;
+  notify_enabled?: number;
+  sound_enabled?: number;
+  is_alert?: number;
+  threads_count: number;
+  unread_count: number;
+  last_post_at?: number;
+}
+
 export interface ThreadSummary {
   id: string;
   title: string;
