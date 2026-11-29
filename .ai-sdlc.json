@@ -1,0 +1,69 @@
+{
+  "schema": "ai-sdlc-project/v1",
+  "default_branch": "main",
+  "shared_globs": [
+    {
+      "glob": "package.json",
+      "owners": [
+        "node-core",
+        "desktop-app"
+      ]
+    },
+    {
+      "glob": "package-lock.json",
+      "owners": [
+        "node-core",
+        "desktop-app"
+      ]
+    },
+    {
+      "glob": "AGENTS.md",
+      "owners": [
+        "node-core",
+        "desktop-app"
+      ]
+    },
+    {
+      "glob": ".ai-sdlc.json",
+      "owners": [
+        "node-core",
+        "desktop-app"
+      ]
+    }
+  ],
+  "stacks": [
+    {
+      "id": "typescript-electron-node",
+      "instance_id": "node-core",
+      "root": "packages",
+      "path_rules": [
+        "packages/**"
+      ],
+      "gate_presets": {
+        "lint": "node-check-syntax",
+        "test": "node-test-tap",
+        "audit": "npm-audit-prod"
+      }
+    },
+    {
+      "id": "typescript-electron-node",
+      "instance_id": "desktop-app",
+      "root": "apps/desktop",
+      "path_rules": [
+        "apps/desktop/**"
+      ],
+      "gate_presets": {
+        "lint": "node-check-syntax",
+        "typecheck": "tsc-listfiles",
+        "test": "vitest-json",
+        "audit": "npm-audit-prod"
+      }
+    }
+  ],
+  "overlays": {
+    "remote_feature_flags": "none",
+    "issue_tracker": "none",
+    "wiki": "none",
+    "product_evidence": "none"
+  }
+}
