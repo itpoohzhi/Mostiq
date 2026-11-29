@@ -41,15 +41,21 @@ export function coreBaseUrl(port = DEFAULT_CORE_PORT) {
 }
 
 export function isLoopbackHost(host) {
-  return LOOPBACK_HOSTS.has(String(host || '').toLowerCase());
+  const h = String(host || '').toLowerCase().replace(/^\[/, '').replace(/\]$/, '');
+  if (LOOPBACK_HOSTS.has(h)) return true;
+  if (h.startsWith('::ffff:')) return isLoopbackHost(h.slice('::ffff:'.length));
+  const parts = h.split('.');
+  if (parts.length === 4 && parts[0] === '127') {
+    return parts.every((p) => /^\d+$/.test(p) && Number(p) >= 0 && Number(p) <= 255);
+  }
+  return false;
 }
 
 // Единственный критерий разрешённого сетевого запроса рендерера: разбор через new URL().
 export function isLoopbackUrl(raw) {
   try {
     const url = new URL(String(raw));
-    return LOOPBACK_HOSTS.has(url.hostname.toLowerCase())
-      && LOOPBACK_PROTOCOLS.has(url.protocol);
+    return isLoopbackHost(url.hostname) && LOOPBACK_PROTOCOLS.has(url.protocol);
   } catch {
     return false;
   }
@@ -77,7 +83,8 @@ export function parseSafeExternalUrl(raw) {
 export function isCorporateWrite(raw, method = 'GET') {
   try {
     const url = new URL(String(raw));
-    return /(^|\.)mm\.sberdevices\.ru$/i.test(url.hostname)
+    const host = url.hostname.replace(/\.+$/, '');
+    return /(^|\.)mm\.sberdevices\.ru$/i.test(host)
       && String(method).toUpperCase() !== 'GET';
   } catch {
     return false;

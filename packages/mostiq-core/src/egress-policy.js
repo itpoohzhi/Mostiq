@@ -1,4 +1,6 @@
 import * as dns from 'node:dns';
+import http from 'node:http';
+import https from 'node:https';
 import { isIP } from 'node:net';
 import { fail, str, num } from './util.js';
 
@@ -25,19 +27,24 @@ function isBlockedAddress(address) {
   const value = hostName(address);
   const v4 = ipv4Parts(value);
   if (v4) {
-    if (v4[0] === 0) return true;
-    if (v4[0] === 169 && v4[1] === 254) return true;
-    if (v4[0] === 169 && v4[1] === 254 && v4[2] === 169 && v4[3] === 254) return true;
+    const [a, b] = v4;
+    if (a === 0) return true;
+    if (a === 10) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a >= 224) return true;
     return false;
   }
   if (isIP(value) !== 6) return false;
   if (value === '::') return true;
   if (value.startsWith('::ffff:')) {
     const mapped = value.slice('::ffff:'.length);
-    return !isLoopbackAddress(mapped);
+    return !isLoopbackAddress(mapped) || isBlockedAddress(mapped);
   }
   const first = Number.parseInt(value.split(':')[0] || '0', 16);
-  return (first & 0xffc0) === 0xfe80;
+  return (first & 0xffc0) === 0xfe80 || (first & 0xfe00) === 0xfc00 || (first & 0xff00) === 0xff00;
 }
 
 export function assertSafeLlmUrl(raw) {
@@ -110,6 +117,40 @@ export async function resolveAndCheckHost(hostname, { lookupImpl = dns.lookup } 
   return { hostname: host, addresses };
 }
 
+function pinnedFetch(url, pinnedIp, init, signal) {
+  const transport = url.protocol === 'https:' ? https : http;
+  const family = isIP(pinnedIp) === 6 ? 6 : 4;
+  const pinnedLookup = (_host, opts, cb) => {
+    const callback = typeof opts === 'function' ? opts : cb;
+    if (opts && typeof opts === 'object' && opts.all) {
+      return callback(null, [{ address: pinnedIp, family }]);
+    }
+    return callback(null, pinnedIp, family);
+  };
+  return new Promise((resolve, reject) => {
+    const req = transport.request(url, {
+      method: init.method || 'GET',
+      headers: init.headers || {},
+      lookup: pinnedLookup,
+      signal,
+    }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        res.resume();
+        return reject(fail(400, 'LLM_REDIRECT_BLOCKED', 'Редиректы для LLM запрещены'));
+      }
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => {
+        const buf = Buffer.concat(chunks);
+        resolve(new Response(buf, { status: res.statusCode || 500, headers: res.headers }));
+      });
+    });
+    req.on('error', reject);
+    if (init.body !== undefined && init.body !== null) req.write(init.body);
+    req.end();
+  });
+}
+
 export async function safeLlmFetch(
   rawUrl,
   init = {},
@@ -120,12 +161,16 @@ export async function safeLlmFetch(
       || (init.agent && init.agent.rejectUnauthorized === false)) {
     throw fail(400, 'LLM_TLS_INSECURE', 'Отключение проверки TLS запрещено');
   }
-  await resolveAndCheckHost(url.hostname, { lookupImpl });
+  const { addresses } = await resolveAndCheckHost(url.hostname, { lookupImpl });
+  const pinnedIp = addresses[0];
   if (typeof fetchImpl !== 'function') throw fail(500, 'LLM_NO_FETCH', 'Нет доступного fetch');
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), num(timeoutMs, 20000));
   try {
+    if (fetchImpl === globalThis.fetch) {
+      return await pinnedFetch(url, pinnedIp, init, controller.signal);
+    }
     return await fetchImpl(url.toString(), {
       ...init,
       redirect: 'error',
