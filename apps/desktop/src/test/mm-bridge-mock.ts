@@ -122,9 +122,15 @@ function routeMute(call: MockCall, state: MockState): unknown {
 
 function route(call: MockCall, state: MockState): unknown {
   if (call.path.startsWith('/health')) return { ok: true, port: 8787, data_dir: '/tmp/mostiq-test' };
+  if (call.path.startsWith('/me')) return { me_id: 'u-me', username: 'me' };
   if (call.path.startsWith('/inbox')) return { threads: state.threads };
+  if (call.path.startsWith('/search/visited')) return { ok: true, visited: [] };
   if (call.path.startsWith('/search')) return { hits: state.hits };
   if (call.path.startsWith('/notifications')) return { notifications: state.notifications };
+  if (call.path.startsWith('/settings/llm/test')) return { ok: true, status: 200 };
+  if (call.path.startsWith('/settings/llm')) return { base_url: 'https://litellm.eye.salute.ru/v1', model: 'gpt-4o-mini', has_token: false };
+  if (call.path.startsWith('/settings/notifications')) return { settings: { default_silent: true, mention_override: true, mention_sound_enabled: true } };
+  if (call.path.startsWith('/channels/')) return { ok: true, channel: call.body ?? {} };
   if (call.path.startsWith('/mute-rules')) return routeMute(call, state);
   if (call.path.startsWith('/threads/')) return routeThread(call, state);
   throw new Error(`Неизвестный путь мок-Core: ${call.path}`);

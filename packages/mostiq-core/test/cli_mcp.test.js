@@ -141,12 +141,15 @@ test('mcp: initialize возвращает protocolVersion и serverInfo', async
   }
 });
 
-test('mcp: tools/list содержит все 6 инструментов со схемами', async () => withMcp(stub, async (mcp) => {
+test('mcp: tools/list содержит все 12 инструментов со схемами', async () => withMcp(stub, async (mcp) => {
   const res = await mcp.request('tools/list', {});
   const names = res.result.tools.map((t) => t.name).sort();
   assert.deepEqual(names, [
     'mm_enrich_passport', 'mm_explain_thread', 'mm_get_thread',
     'mm_inbox', 'mm_replay_rules', 'mm_search',
+    'mostiq_channel_notifications', 'mostiq_detect_alerts',
+    'mostiq_enrich_thread', 'mostiq_llm_settings',
+    'mostiq_mark_visited', 'mostiq_me',
   ]);
   for (const tool of res.result.tools) assert.equal(tool.inputSchema.type, 'object');
 }));

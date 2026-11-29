@@ -87,14 +87,14 @@ test('уведомления: без звука, дебаунс и подавл�
   assert.equal(first.event.sound, 0);
   const second = emitNotification(ctx.db, input, { now: NOW + 1000 });
   assert.equal(second.suppressed, true);
-  assert.match(second.reason, /Дебаунс/);
+  assert.match(second.reason, /Дебаунс|debounced/i);
   const later = emitNotification(ctx.db, input, { now: NOW + DEBOUNCE_WINDOW_MS + 1 });
   assert.equal(later.suppressed, false);
   createMuteRule(ctx.db, { scope: 'thread', threadId: 'p1' }, { now: NOW });
   const muted = emitNotification(ctx.db, input, { now: NOW + 500_000 });
   assert.equal(muted.suppressed, true);
-  assert.match(muted.reason, /Скрыто/);
+  assert.match(muted.reason, /Скрыто|muted:/i);
   assert.equal(muted.decision.hidden, true);
-  assert.ok(listNotifications(ctx.db).every((n) => n.sound === 0));
+  assert.ok(listNotifications(ctx.db).filter((n) => n.kind !== 'mention').every((n) => n.sound === 0));
   assert.equal(listNotifications(ctx.db, { includeSuppressed: true }).length, before + 4);
 });

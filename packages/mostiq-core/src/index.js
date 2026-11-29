@@ -1,4 +1,4 @@
-// Публичная поверхность ядра mm-core.
+// Публичная поверхность ядра mostiq-core.
 export { SCHEMA_SQL, SCHEMA_VERSION, migrate } from './schema.js';
 export { openDatabase, openMemoryDatabase, openReadOnlySnapshot, withTransaction, getMeta, setMeta } from './db.js';
 export { resolveDataDir, resolveIndexPath, ensureDataDir, ensureServerToken, assertWritablePath, isDrivePath } from './paths.js';
@@ -8,12 +8,15 @@ export { ingestBundle, ingestFromIndex, ingestFromSnapshot, ingestSnapshotFast, 
 export { computeBursts, groupSeries, expandBurst, burstSummaries, BURST_WINDOW_MS } from './bursts.js';
 export {
   createMuteRule, undoByAuditId, listMuteRules, getRule, matchRule, replay, decide,
-  threadDecision, normalizeReplayRule, normalizeRuleInput, rowToRule, SCOPE_RANK, SCOPES, SCOPE_ORDER,
+  matchMuteScope, threadDecision, normalizeReplayRule, normalizeRuleInput, rowToRule,
+  SCOPE_RANK, SCOPES, SCOPE_ORDER,
 } from './anti-noise.js';
 export { getTriage, setTriage, TRIAGE_STATUSES } from './triage.js';
 export {
-  emitNotification, generateNotifications, listNotifications, actOnNotification,
-  debounceKey, mapEvent, DEBOUNCE_WINDOW_MS, NOTIFICATION_ACTIONS,
+  decideNotification, emitNotification, generateNotifications, listNotifications, actOnNotification,
+  getNotificationSettings, updateNotificationSettings, detectAlertChannels, updateChannelNotifications,
+  matchMask, isTextMention, getAppSetting, setAppSetting, debounceKey, mapEvent,
+  DEFAULT_NOTIFICATION_SETTINGS, DEBOUNCE_WINDOW_MS, NOTIFICATION_ACTIONS,
 } from './notifications.js';
 export {
   getPassport, ensurePassport, updatePassport, setManualTitle, applyLlmSuggestion,
@@ -21,10 +24,13 @@ export {
 } from './passport.js';
 export { search } from './search.js';
 export { createLlmClient, assertLoopback, enrichThread, parseSuggestion, buildEnrichMessages, DEFAULT_LLM_BASE_URL } from './llm.js';
-export { buildInbox, threadView, explainThread, collapsePosts, mapPost, mapThread } from './inbox.js';
+export {
+  buildInbox, threadView, explainThread, collapsePosts, mapPost, mapThread,
+  getMeInfo, listSearchVisited, markSearchVisited, clearSearchVisited, enrichSearchResult,
+} from './inbox.js';
 export { mmGet, assertReadOnlyMm, MM_BASE_URL, ALLOWED_MM_METHODS } from './mm-ro.js';
 export { createHandlers, matchRoute, ROUTES } from './api.js';
-export { createCoreServer, startServer, isAuthorized, sendJson, writeEvent } from './server.js';
+export { createCoreServer, startServer, isAuthorized, sendJson, writeEvent, SSE_EVENT_TYPES } from './server.js';
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -32,6 +38,7 @@ import { pathToFileURL } from 'node:url';
 import { openDatabase } from './db.js';
 import { createLlmClient } from './llm.js';
 import { ingestBundle, ingestFromIndex, ingestFromSnapshot } from './ingest.js';
+import { decideNotification, emitNotification } from './notifications.js';
 import { startServer } from './server.js';
 
 // Фасад для CLI/MCP/desktop: одна БД, один LLM-клиент, один HTTP-сервер.
@@ -46,6 +53,8 @@ export function createCore({ dataDir, env = process.env, filename } = {}) {
     ingest: (bundle, opts) => ingestBundle(db, bundle, opts),
     ingestIndex: (opts = {}) => ingestFromIndex(db, { env, ...opts }),
     ingestSnapshot: (snapshotFile, opts = {}) => ingestFromSnapshot(db, snapshotFile, opts),
+    decideNotification: (input, opts) => decideNotification(db, input, opts),
+    emitNotification: (input, opts) => emitNotification(db, input, opts),
     start: (opts = {}) => startServer({ db, dataDir: dir, env, llmClient, ...opts }),
     close: () => db.close(),
   };

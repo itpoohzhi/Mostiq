@@ -10,6 +10,19 @@ const SSE_PATHS = new Set(['/events/stream', '/api/v1/events/stream']);
 const MAX_BODY_BYTES = 1024 * 1024;
 const LOOPBACK_HOSTS = ['127.0.0.1', 'localhost', '::1'];
 
+export const SSE_EVENT_TYPES = [
+  'hello',
+  'search.visited',
+  'passport.updated',
+  'passport.enriched',
+  'triage.updated',
+  'mute.created',
+  'mute.undone',
+  'settings.updated',
+  'notification.created',
+  'notification.action',
+];
+
 export function isAuthorized(req, token) {
   const match = /^Bearer\s+(.+)$/i.exec(str(req.headers.authorization));
   if (!match) return false;
@@ -92,12 +105,12 @@ async function handleRequest(req, res, { handlers, token, clients, deps }) {
   const match = matchRoute(pathname, req.method);
   if (!match) return sendJson(res, 404, { error: 'NOT_FOUND', path: pathname });
   if (match.methodMismatch) return sendJson(res, 405, { error: 'METHOD_NOT_ALLOWED', path: url.pathname });
-  const body = ['POST', 'PUT', 'PATCH'].includes(req.method) ? await readJsonBody(req) : {};
+  const body = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) ? await readJsonBody(req) : {};
   const out = await handlers[match.route.name]({ params: match.params, query: url.searchParams, body, req });
   return sendJson(res, (out && out.status) || 200, out ? out.body : null);
 }
 
-export function createCoreServer({ db, dataDir, token, llmClient = null, env = process.env, now = Date.now }) {
+export function createCoreServer({ db, dataDir, token, llmClient = null, hasCustomLlmClient = false, env = process.env, now = Date.now }) {
   if (!db) throw fail(400, 'DB_REQUIRED', 'Нужна рабочая БД');
   if (!str(token)) throw fail(400, 'TOKEN_REQUIRED', 'Нужен Bearer-токен');
   const clients = new Set();
@@ -106,7 +119,12 @@ export function createCoreServer({ db, dataDir, token, llmClient = null, env = p
       try { writeEvent(client.res, type, payload); } catch { clients.delete(client); }
     }
   };
-  const deps = { db, dataDir, token, llmClient, env, now, emit };
+  const emitNotificationCreated = (result) => {
+    if (result && !result.suppressed) {
+      emit('notification.created', { event: result.event, reason: result.reason, play_sound: Boolean(result.playSound) });
+    }
+  };
+  const deps = { db, dataDir, token, llmClient, hasCustomLlmClient, env, now, emit, emitNotificationCreated };
   const handlers = createHandlers(deps);
   const server = http.createServer((req, res) => {
     handleRequest(req, res, { handlers, token, clients, deps }).catch((err) => {
@@ -118,22 +136,25 @@ export function createCoreServer({ db, dataDir, token, llmClient = null, env = p
     for (const client of clients) { try { client.res.end(); } catch { /* сокет уже закрыт */ } }
     clients.clear();
   });
-  return { server, emit, clients, deps };
+  return { server, emit, emitNotificationCreated, clients, deps };
 }
 
 export async function startServer({ db, dataDir, port = 0, host = '127.0.0.1', token, env = process.env, llmClient = null, now = Date.now } = {}) {
   if (!LOOPBACK_HOSTS.includes(str(host))) throw fail(400, 'SERVER_NON_LOOPBACK', 'Сервер слушает только loopback');
   const dir = dataDir || ensureDataDir(env);
   const resolvedToken = str(token || ensureServerToken(dir, env).token);
+  const hasCustomLlmClient = Boolean(llmClient);
   const client = llmClient || createLlmClient({ env });
-  const { server, emit, clients } = createCoreServer({ db, dataDir: dir, token: resolvedToken, llmClient: client, env, now });
+  const { server, emit, emitNotificationCreated, clients } = createCoreServer({
+    db, dataDir: dir, token: resolvedToken, llmClient: client, hasCustomLlmClient, env, now,
+  });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(num(port, 0), '127.0.0.1', resolve);
   });
   const actualPort = server.address().port;
   return {
-    server, emit, clients, token: resolvedToken, dataDir: dir, port: actualPort,
+    server, emit, emitNotificationCreated, clients, token: resolvedToken, dataDir: dir, port: actualPort,
     url: `http://127.0.0.1:${actualPort}`,
     async close() {
       for (const c of clients) { try { c.res.end(); } catch { /* уже закрыт */ } }

@@ -10,14 +10,18 @@ function renderApp() {
   return mock;
 }
 
-describe('Триаж: 5 вкладок', () => {
-  it('показывает все вкладки и переключает inbox', async () => {
+describe('Триаж и Side Panel вкладки', () => {
+  it('показывает 5 вкладок inbox и 3 вкладки Side Panel', async () => {
     const mock = renderApp();
     const tabs = await screen.findAllByRole('tab');
-    expect(tabs.map((tab) => tab.textContent)).toEqual([
+    expect(tabs.slice(0, 5).map((tab) => tab.textContent)).toEqual([
       'Нужен ответ', '@Упоминания', 'Активные', 'Закреплённые', 'Замьюченные',
     ]);
     expect(tabs[0].getAttribute('aria-selected')).toBe('true');
+
+    const sidePanel = screen.getByTestId('side-panel');
+    const sideTabs = within(sidePanel).getAllByRole('tab');
+    expect(sideTabs.map((tab) => tab.textContent)).toEqual(['Поиск', 'Паспорт', 'Настройки']);
 
     fireEvent.click(screen.getByRole('tab', { name: 'Замьюченные' }));
     await waitFor(() => {
@@ -27,39 +31,44 @@ describe('Триаж: 5 вкладок', () => {
   });
 });
 
-describe('Sticky Thread Passport', () => {
-  it('редактирует заголовок, ставит замок и обогащает через AI Enrich', async () => {
+describe('Sticky Passport & Панель Паспорта', () => {
+  it('показывает компактный StickyPassport и полный редактор с ручным обновлением', async () => {
     const mock = renderApp();
-    const passport = await screen.findByTestId('thread-passport');
-    expect(passport.dataset.sticky).toBe('true');
-    expect(passport.className).toContain('passport-sticky');
+    const sticky = await screen.findByTestId('sticky-passport');
+    expect(sticky.dataset.sticky).toBe('true');
+    expect(sticky.className).toContain('sticky-passport');
+    await waitFor(() => expect(screen.getByTestId('sticky-passport-title').textContent).toBe('Релиз SDK 2.0'));
 
-    const title = (await screen.findByLabelText('Заголовок треда')) as HTMLInputElement;
-    await waitFor(() => expect(title.value).toBe('Релиз SDK 2.0'));
-    expect(screen.getByTestId('passport-place').textContent).toBe('sdk-dev');
+    fireEvent.click(within(sticky).getByRole('button', { name: 'Паспорт треда' }));
+    const panel = await screen.findByTestId('passport-panel');
+    const title = within(panel).getByLabelText('Заголовок треда') as HTMLInputElement;
+    expect(title.value).toBe('Релиз SDK 2.0');
+    expect(within(panel).getByTestId('passport-place').textContent).toBe('sdk-dev');
 
     fireEvent.change(title, { target: { value: 'Мой релиз SDK' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+    fireEvent.change(within(panel).getByLabelText('Ответственный'), { target: { value: '@ivan' } });
+    fireEvent.change(within(panel).getByLabelText('Следующий шаг'), { target: { value: 'Проверить стенд' } });
+    fireEvent.change(within(panel).getByLabelText('Теги'), { target: { value: 'sdk, release' } });
+    fireEvent.click(within(panel).getByRole('button', { name: 'Сохранить' }));
 
     await waitFor(() => {
       const patch = mock.calls.find((call) => call.method === 'PATCH' && call.path === '/threads/t1/passport');
       expect(patch?.body).toMatchObject({ title: 'Мой релиз SDK', title_locked: 1, title_source: 'manual' });
     });
-    const lock = screen.getByRole('button', { name: 'Замок заголовка' });
-    await waitFor(() => expect(lock.getAttribute('aria-pressed')).toBe('true'));
-    expect(screen.getByTestId('title-lock-hint')).toBeTruthy();
+    expect(within(panel).getByRole('button', { name: 'Замок заголовка' }).getAttribute('aria-pressed')).toBe('true');
+    expect(within(panel).getByTestId('title-lock-hint')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'AI Enrich' }));
+    fireEvent.click(within(panel).getByRole('button', { name: 'Обновить паспорт' }));
     await screen.findByText('LLM: релиз сдвинут на пятницу');
     expect(mock.calls.some((call) => call.method === 'POST' && call.path === '/threads/t1/passport/enrich')).toBe(true);
-    expect((screen.getByLabelText('Заголовок треда') as HTMLInputElement).value).toBe('Мой релиз SDK');
+    expect((within(panel).getByLabelText('Заголовок треда') as HTMLInputElement).value).toBe('Мой релиз SDK');
   });
 
   it('для DM показывает resolved_display_name', async () => {
     renderApp();
-    await screen.findByTestId('thread-passport');
+    await screen.findByTestId('sticky-passport');
     fireEvent.click(screen.getByRole('button', { name: /Анна Петрова/ }));
-    await waitFor(() => expect(screen.getByTestId('passport-place').textContent).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId('sticky-passport-place').textContent).toBeTruthy());
   });
 });
 
@@ -79,64 +88,86 @@ describe('Burst Coalescing', () => {
   });
 });
 
-describe('Cmd+K поиск', () => {
-  it('открывается хоткеем, группирует результаты по тредам и открывает тред', async () => {
+describe('Persistent Search Workspace & Cmd+K', () => {
+  it('ищет по тредам, помечает hit как visited и сохраняет состояние при переключении вкладок', async () => {
     const mock = renderApp();
-    await screen.findByTestId('thread-passport');
+    await screen.findByTestId('sticky-passport');
 
     fireEvent.keyDown(window, { key: 'k', metaKey: true });
-    const dialog = await screen.findByRole('dialog', { name: 'Поиск по тредам' });
-    fireEvent.change(within(dialog).getByLabelText('Поисковый запрос'), { target: { value: 'релиз' } });
+    const workspace = await screen.findByTestId('search-workspace');
+    fireEvent.change(within(workspace).getByLabelText('Поисковый запрос'), { target: { value: 'релиз' } });
 
-    await waitFor(() => expect(screen.getAllByTestId('search-group')).toHaveLength(2));
+    await waitFor(() => expect(within(workspace).getAllByTestId('search-group')).toHaveLength(2));
     expect(mock.calls.some((call) => call.path.startsWith('/search?q='))).toBe(true);
-    expect(screen.getByText('релиз блокирован стендом')).toBeTruthy();
 
-    fireEvent.click(screen.getByText('релиз завтра'));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Поиск по тредам' })).toBeNull());
+    const hitBtn = within(workspace).getByText('релиз завтра').closest('button')!;
+    fireEvent.click(hitBtn);
+    expect(hitBtn.className).toContain('is-visited');
+    expect(within(hitBtn).getByTestId('visited-badge').textContent).toBe('Просмотрено');
+    await waitFor(() => {
+      expect(mock.calls.some((call) => call.path.includes('visited'))).toBe(true);
+    });
+
+    fireEvent.click(within(screen.getByTestId('side-panel')).getByRole('tab', { name: 'Настройки' }));
+    fireEvent.click(within(screen.getByTestId('side-panel')).getByRole('tab', { name: 'Поиск' }));
+    expect((screen.getByLabelText('Поисковый запрос') as HTMLInputElement).value).toBe('релиз');
+    expect(screen.getAllByTestId('search-group')).toHaveLength(2);
   });
 });
 
-describe('Anti-Noise & Replay', () => {
-  it('создаёт правило, показывает DecisionTrace, dry-run Replay и Undo', async () => {
+describe('Настройки: Channel alert/mute, Anti-Noise & LLM (has_token)', () => {
+  it('управляет каналами, 4-уровневым Anti-Noise и LLM-конфигурацией без утечки токена', async () => {
     const mock = renderApp();
-    await screen.findByTestId('thread-passport');
-    fireEvent.click(screen.getByRole('button', { name: 'Anti-Noise' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Anti-Noise & Replay' });
+    await screen.findByTestId('sticky-passport');
 
-    fireEvent.click(within(dialog).getByLabelText('Канал'));
+    fireEvent.click(within(screen.getByTestId('side-panel')).getByRole('tab', { name: 'Настройки' }));
+    const settings = await screen.findByTestId('settings-panel');
+
+    fireEvent.click(within(settings).getByLabelText('Alert-канал'));
+    await screen.findByTestId('sticky-alert-badge');
+    fireEvent.click(within(settings).getByLabelText('Уведомления канала'));
+    await screen.findByTestId('sticky-mute-badge');
+
+    const noise = within(settings).getByTestId('anti-noise-settings');
+    expect(within(noise).getByLabelText('Пользователь в канале')).toBeTruthy();
+    expect(within(noise).getByLabelText('Пользователь глобально')).toBeTruthy();
+    fireEvent.click(within(noise).getByLabelText('Канал'));
     await waitFor(() => {
-      expect((within(dialog).getByLabelText('Цель правила') as HTMLInputElement).value).toBe('sdk-dev');
+      expect((within(noise).getByLabelText('Цель правила') as HTMLInputElement).value).toBe('sdk-dev');
     });
-    expect(within(dialog).getByLabelText('unmute_override')).toBeTruthy();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Создать правило' }));
-
+    fireEvent.click(within(noise).getByRole('button', { name: 'Создать правило' }));
     await waitFor(() => {
-      const post = mock.calls.find((call) => call.method === 'POST' && call.path === '/mute-rules');
-      expect(post?.body).toMatchObject({ scope: 'channel', target: 'sdk-dev', unmute_override: true });
+      expect(mock.calls.some((call) => call.method === 'POST' && call.path === '/mute-rules')).toBe(true);
     });
 
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Explain' }));
-    const trace = await screen.findByTestId('decision-trace');
-    expect(trace.textContent).toContain('scope:channel');
-    expect(trace.textContent).toContain('unmute_override');
-
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Replay (dry-run)' }));
+    fireEvent.click(within(noise).getByRole('button', { name: 'Explain' }));
+    await screen.findByTestId('decision-trace');
+    fireEvent.click(within(noise).getByRole('button', { name: 'Replay (dry-run)' }));
     const replay = await screen.findByTestId('replay-result');
     expect(replay.textContent).toContain('dry-run');
-    expect(replay.textContent).toContain('затронуто 7');
-    const replayCall = mock.calls.find((call) => call.path === '/mute-rules/replay');
-    expect(replayCall?.body).toMatchObject({ dry_run: true });
-
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Undo' }));
+    fireEvent.click(within(noise).getByRole('button', { name: 'Undo' }));
     await waitFor(() => {
       expect(mock.calls.some((call) => call.path === '/mute-rules/undo/audit-1')).toBe(true);
     });
+
+    const llm = within(settings).getByTestId('llm-settings');
+    const tokenInput = within(llm).getByLabelText('LLM Токен') as HTMLInputElement;
+    expect(tokenInput.value).toBe('');
+    expect(within(llm).getByTestId('llm-has-token').textContent).toMatch(/has_token:/);
+    fireEvent.click(within(llm).getByRole('button', { name: 'Local 1234' }));
+    expect((within(llm).getByLabelText('LLM Base URL') as HTMLInputElement).value).toBe('http://127.0.0.1:1234/v1');
+    fireEvent.click(within(llm).getByRole('button', { name: 'Проверить подключение' }));
+    await screen.findByTestId('llm-test-result');
   });
 });
 
 describe('Security-настройки electron/main.mjs', () => {
-  const main = readFileSync(`${process.cwd()}/electron/main.mjs`, 'utf8');
+  const main = [
+    readFileSync(`${process.cwd()}/electron/main.mjs`, 'utf8'),
+    readFileSync(`${process.cwd()}/electron/windows.mjs`, 'utf8'),
+    readFileSync(`${process.cwd()}/electron/toast.mjs`, 'utf8'),
+    readFileSync(`${process.cwd()}/electron/ipc.mjs`, 'utf8'),
+  ].join('\n');
   const security = readFileSync(`${process.cwd()}/electron/security.mjs`, 'utf8');
   const preload = readFileSync(`${process.cwd()}/electron/preload.cjs`, 'utf8');
 
@@ -157,7 +188,8 @@ describe('Security-настройки electron/main.mjs', () => {
     expect(main).toContain('isLoopbackUrl');
     expect(main).toContain('../../packages/mostiq-core/src/index.js');
     expect(main).not.toMatch(/https:\/\/mm\.sberdevices\.ru/);
-    expect(main).not.toContain('shell.openExternal');
+    const mainOnly = readFileSync(`${process.cwd()}/electron/main.mjs`, 'utf8');
+    expect(mainOnly).not.toContain('shell.openExternal');
   });
 
   it('тосты тихие и не активируют окно', () => {

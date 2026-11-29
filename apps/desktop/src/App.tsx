@@ -4,32 +4,50 @@ import {
   getBridge,
   type CoreStatus,
   type NotificationItem,
-  type Passport,
   type TabKey,
   type ThreadDetail,
   type ThreadSummary,
 } from './api';
 import { Tabs, ThreadList } from './components/Navigation';
-import ThreadPassport from './components/ThreadPassport';
 import MessageFeed from './components/MessageFeed';
-import SearchDialog from './components/SearchDialog';
-import AntiNoiseModal from './components/AntiNoiseModal';
+import StickyPassport, { type ExtendedPassport } from './components/StickyPassport';
+import SidePanel, { type SidePanelTab } from './components/SidePanel';
+import type { SearchHitItem } from './components/SearchWorkspace';
+import type { ChannelSettings } from './components/SettingsPanel';
+
+type ApiDynamic = Record<string, ((...args: unknown[]) => Promise<unknown>) | undefined>;
+
+function mergePassport(baseP: ExtendedPassport | null, data: ExtendedPassport | null): ExtendedPassport | null {
+  if (!data) return baseP;
+  return { ...baseP, ...data, channel_name: data.channel_name ?? baseP?.channel_name, resolved_display_name: data.resolved_display_name ?? baseP?.resolved_display_name, is_dm: data.is_dm ?? baseP?.is_dm, pains: data.pains?.length ? data.pains : (baseP?.pains ?? []) };
+}
 
 export default function App() {
   const [tab, setTab] = useState<TabKey>('needs_reply');
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<ThreadDetail | null>(null);
-  const [passport, setPassport] = useState<Passport | null>(null);
+  const [passport, setPassport] = useState<ExtendedPassport | null>(null);
   const [status, setStatus] = useState<CoreStatus | null>(null);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [enriching, setEnriching] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [noiseOpen, setNoiseOpen] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+
+  const [sidePanelOpen, setSidePanelOpen] = useState(true);
+  const [sideTab, setSideTab] = useState<SidePanelTab>('search');
+  const [focusSignal, setFocusSignal] = useState(0);
+  const [channelOverrides, setChannelOverrides] = useState<Record<string, ChannelSettings>>({});
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchLlm, setSearchLlm] = useState(false);
+  const [searchHits, setSearchHits] = useState<SearchHitItem[]>([]);
+  const [searchLlmAnswer, setSearchLlmAnswer] = useState<string | null>(null);
+  const [visitedIds, setVisitedIds] = useState<Record<string, boolean>>({});
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -58,15 +76,7 @@ export default function App() {
       .then(([threadData, passportData]) => {
         if (!alive) return;
         setDetail(threadData);
-        const baseP = threadData.passport;
-        setPassport(passportData ? {
-          ...baseP,
-          ...passportData,
-          channel_name: passportData.channel_name ?? baseP?.channel_name,
-          resolved_display_name: passportData.resolved_display_name ?? baseP?.resolved_display_name,
-          is_dm: passportData.is_dm ?? baseP?.is_dm,
-          pains: passportData.pains?.length ? passportData.pains : (baseP?.pains ?? []),
-        } : baseP);
+        setPassport(mergePassport(threadData.passport as ExtendedPassport, passportData as ExtendedPassport));
       })
       .catch((err) => { if (alive) setError(String(err)); });
     return () => { alive = false; };
@@ -75,9 +85,7 @@ export default function App() {
   useEffect(() => {
     let alive = true;
     api.status().then((value) => { if (alive) setStatus(value); }).catch(() => {});
-    api.notifications()
-      .then((result) => { if (alive) setNotifications(result.notifications); })
-      .catch(() => {});
+    api.notifications().then((result) => { if (alive) setNotifications(result.notifications); }).catch(() => {});
     return () => { alive = false; };
   }, [reloadKey]);
 
@@ -88,21 +96,56 @@ export default function App() {
     setReloadKey((key) => key + 1);
   }), []);
 
+  const openSearch = useCallback(() => {
+    setSidePanelOpen(true);
+    setSideTab('search');
+    setFocusSignal((n) => n + 1);
+  }, []);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        setSearchOpen(true);
+        openSearch();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [openSearch]);
 
-  const savePassport = useCallback(async (patch: Partial<Passport>) => {
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (trimmed.length < 2) {
+      setSearchHits([]);
+      setSearchLlmAnswer(null);
+      setSearchLoading(false);
+      return;
+    }
+    let alive = true;
+    setSearchLoading(true);
+    const timer = setTimeout(() => {
+      const apiMap = api as unknown as ApiDynamic;
+      const call = searchLlm && apiMap.search
+        ? apiMap.search(trimmed, { llm: true })
+        : api.search(trimmed);
+      call
+        .then((res) => {
+          if (!alive) return;
+          const data = res as { hits?: SearchHitItem[]; llm_answer?: string; answer?: string };
+          setSearchHits(data.hits ?? []);
+          setSearchLlmAnswer(data.llm_answer ?? data.answer ?? null);
+          setSearchError(null);
+        })
+        .catch((err) => { if (alive) setSearchError(String(err)); })
+        .finally(() => { if (alive) setSearchLoading(false); });
+    }, 120);
+    return () => { alive = false; clearTimeout(timer); };
+  }, [searchQuery, searchLlm]);
+
+  const savePassport = useCallback(async (patch: Record<string, unknown>) => {
     if (!selectedId) return;
     try {
-      setPassport(await api.savePassport(selectedId, patch));
+      setPassport((await api.savePassport(selectedId, patch as never)) as ExtendedPassport);
     } catch (err) {
       setError(String(err));
     }
@@ -112,13 +155,29 @@ export default function App() {
     if (!selectedId) return;
     setEnriching(true);
     try {
-      setPassport(await api.enrich(selectedId));
+      const apiMap = api as unknown as ApiDynamic;
+      const fn = apiMap.enrichThreadPassport ?? apiMap.enrich;
+      const updated = fn ? await fn(selectedId) : await api.enrich(selectedId);
+      setPassport(updated as ExtendedPassport);
     } catch (err) {
       setError(String(err));
     } finally {
       setEnriching(false);
     }
   }, [selectedId]);
+
+  const handleSelectHit = useCallback((hit: SearchHitItem) => {
+    setVisitedIds((prev) => ({ ...prev, [hit.message_id]: true }));
+    setSelectedId(hit.thread_id);
+    const apiMap = api as unknown as ApiDynamic;
+    const payload = { query: searchQuery.trim(), message_id: hit.message_id, thread_id: hit.thread_id };
+    if (typeof apiMap.markSearchVisited === 'function') {
+      void apiMap.markSearchVisited(payload).catch(() => {});
+    } else {
+      const bridge = getBridge() as unknown as { request?: (m: string, p: string, b?: unknown) => Promise<unknown> };
+      void bridge.request?.('POST', '/search/visited', payload)?.catch(() => {});
+    }
+  }, [searchQuery]);
 
   const triage = useCallback(async (action: string) => {
     if (!selectedId) return;
@@ -146,15 +205,9 @@ export default function App() {
       const older = await api.thread(selectedId, { limit: 200, beforeSeq: detail.oldest_seq });
       setDetail((prev) => {
         if (!prev || prev.id !== selectedId) return prev;
-        // Bounded sliding window в памяти (не более 1500 сообщений в состоянии рендерера)
         const merged = [...older.messages, ...prev.messages];
         const capped = merged.length > 1500 ? merged.slice(0, 1500) : merged;
-        return {
-          ...prev,
-          messages: capped,
-          has_more_before: older.has_more_before,
-          oldest_seq: older.oldest_seq,
-        };
+        return { ...prev, messages: capped, has_more_before: older.has_more_before, oldest_seq: older.oldest_seq };
       });
     } catch (err) {
       setError(String(err));
@@ -163,8 +216,16 @@ export default function App() {
     }
   }, [selectedId, detail?.has_more_before, detail?.oldest_seq, loadingMore]);
 
-  const closeSearch = useCallback(() => setSearchOpen(false), []);
-  const closeNoise = useCallback(() => setNoiseOpen(false), []);
+  const channelKey = passport?.channel_id || passport?.channel_name || '';
+  const channelCfg = channelKey ? channelOverrides[channelKey] : undefined;
+  const selectedThread = threads.find((item) => item.id === selectedId);
+  const isAlert = Boolean(channelCfg?.is_alert ?? passport?.is_alert ?? /^(alert|inc)/i.test(passport?.channel_name ?? ''));
+  const isMuted = Boolean(
+    (channelCfg && !channelCfg.notify_enabled) || passport?.is_muted || (selectedThread as { muted?: boolean } | undefined)?.muted,
+  );
+  const meName = (status as (CoreStatus & { me?: { username?: string }; username?: string }) | null)?.me?.username
+    ?? (status as (CoreStatus & { username?: string }) | null)?.username
+    ?? 'me';
 
   return (
     <div className="app">
@@ -173,8 +234,11 @@ export default function App() {
         <span className="core-status" data-testid="core-status">
           {status ? `core: ${status.state} · 127.0.0.1:${status.port} · ${status.dataDir}` : 'core: unknown'}
         </span>
-        <button type="button" onClick={() => setSearchOpen(true)}>Поиск ⌘K</button>
-        <button type="button" onClick={() => setNoiseOpen(true)}>Anti-Noise</button>
+        <span className="me-indicator" data-testid="me-indicator">@{meName}</span>
+        <button type="button" onClick={openSearch}>Поиск ⌘K</button>
+        <button type="button" aria-expanded={sidePanelOpen} onClick={() => setSidePanelOpen((v) => !v)}>
+          {sidePanelOpen ? 'Скрыть панель' : 'Боковая панель'}
+        </button>
       </header>
       <Tabs value={tab} onChange={setTab} />
       {notifications.filter((item) => item.title || item.body).length > 0 && (
@@ -190,12 +254,11 @@ export default function App() {
       <div className="layout">
         <ThreadList threads={threads} selectedId={selectedId} onSelect={setSelectedId} />
         <main className="thread-pane">
-          <ThreadPassport
+          <StickyPassport
             passport={passport}
-            busy={enriching}
-            onSave={savePassport}
-            onEnrich={enrich}
-            onExplain={() => setNoiseOpen(true)}
+            isAlert={isAlert}
+            isMuted={isMuted}
+            onOpenPassport={() => { setSidePanelOpen(true); setSideTab('passport'); }}
           />
           {error && <p role="alert" className="error">{error}</p>}
           {notice && <p role="status" className="notice">{notice}</p>}
@@ -212,18 +275,21 @@ export default function App() {
             onLoadMore={loadMoreMessages}
           />
         </main>
+        {sidePanelOpen && (
+          <SidePanel
+            activeTab={sideTab} onTabChange={setSideTab} searchQuery={searchQuery} searchLlm={searchLlm}
+            searchHits={searchHits} searchLlmAnswer={searchLlmAnswer} visitedIds={visitedIds}
+            searchLoading={searchLoading} searchError={searchError} focusSignal={focusSignal}
+            onSearchQueryChange={setSearchQuery} onSearchLlmChange={setSearchLlm} onSelectHit={handleSelectHit}
+            passport={passport} enriching={enriching} onSavePassport={savePassport} onEnrichPassport={enrich}
+            threadId={selectedId}
+            onChannelUpdated={(cfg) => {
+              const key = cfg.channel_id || cfg.channel_name;
+              if (key) setChannelOverrides((prev) => ({ ...prev, [key]: cfg }));
+            }}
+          />
+        )}
       </div>
-      <SearchDialog
-        open={searchOpen}
-        onClose={closeSearch}
-        onOpenThread={(id) => { setSelectedId(id); setSearchOpen(false); }}
-      />
-      <AntiNoiseModal
-        open={noiseOpen}
-        onClose={closeNoise}
-        threadId={selectedId}
-        channelName={passport?.channel_name ?? ''}
-      />
     </div>
   );
 }

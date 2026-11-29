@@ -1,10 +1,16 @@
-// Единственный мост в рендерер: узкий API, никакого сырого ipcRenderer/Node.
+// Единственный мост в рендерер: узкий типизированный API, никакого сырого ipcRenderer/Node/токенов.
 const { contextBridge, ipcRenderer } = require('electron');
 
-const REQUEST_CHANNEL = 'mm:request';
-const STATUS_CHANNEL = 'mm:status';
-const TOAST_CHANNEL = 'mm:toast';
-const EVENT_CHANNEL = 'mm:event';
+const CH = Object.freeze({
+  request: 'mm:request',
+  status: 'mm:status',
+  toast: 'mm:toast',
+  event: 'mm:event',
+  config: 'mm:core-config',
+  external: 'mm:open-external',
+  info: 'mm:app-info',
+  notifyTest: 'mm:notify-test',
+});
 
 function normalizeInit(init) {
   const source = init && typeof init === 'object' ? init : {};
@@ -14,25 +20,49 @@ function normalizeInit(init) {
   };
 }
 
+function subscribe(callback) {
+  if (typeof callback !== 'function') return () => {};
+  // Обёртка скрывает IpcRendererEvent (и sender) от кода рендерера.
+  const listener = (_event, payload) => callback(payload);
+  ipcRenderer.on(CH.event, listener);
+  return () => ipcRenderer.removeListener(CH.event, listener);
+}
+
+function safeToast(payload) {
+  return {
+    title: String((payload && payload.title) || 'Mostiq').slice(0, 120),
+    body: String((payload && payload.body) || '').slice(0, 400),
+  };
+}
+
+// Новый API: window.mostiq.
+contextBridge.exposeInMainWorld('mostiq', {
+  getCoreConfig() {
+    return ipcRenderer.invoke(CH.config); // baseUrl/port/track — без токена
+  },
+  openExternalSafe(url) {
+    return ipcRenderer.invoke(CH.external, { url: String(url || '').slice(0, 2048) });
+  },
+  getAppInfo() {
+    return ipcRenderer.invoke(CH.info);
+  },
+  notifyTest(options) {
+    const playSound = Boolean(options && options.playSound === true);
+    return ipcRenderer.invoke(CH.notifyTest, { playSound });
+  },
+  onCoreEvent: subscribe,
+});
+
+// Обратная совместимость с текущим рендерером: window.mmApi (прокси запросов идёт через main).
 contextBridge.exposeInMainWorld('mmApi', {
   request(path, init) {
-    const payload = { path: String(path || ''), ...normalizeInit(init) };
-    return ipcRenderer.invoke(REQUEST_CHANNEL, payload);
+    return ipcRenderer.invoke(CH.request, { path: String(path || ''), ...normalizeInit(init) });
   },
   status() {
-    return ipcRenderer.invoke(STATUS_CHANNEL);
+    return ipcRenderer.invoke(CH.status);
   },
   toast(payload) {
-    const safe = {
-      title: String((payload && payload.title) || 'Mostiq'),
-      body: String((payload && payload.body) || ''),
-    };
-    return ipcRenderer.invoke(TOAST_CHANNEL, safe);
+    return ipcRenderer.invoke(CH.toast, safeToast(payload));
   },
-  onEvent(callback) {
-    if (typeof callback !== 'function') return () => {};
-    const listener = (_event, payload) => callback(payload);
-    ipcRenderer.on(EVENT_CHANNEL, listener);
-    return () => ipcRenderer.removeListener(EVENT_CHANNEL, listener);
-  },
+  onEvent: subscribe,
 });

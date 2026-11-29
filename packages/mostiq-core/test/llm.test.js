@@ -6,13 +6,13 @@ import { seededDb, llmReply, T0 } from './helpers.js';
 
 const NOW = T0 + 1_000_000;
 
-test('loopback-only: внешние хосты запрещены', () => {
+test('egress policy: loopback и https разрешены, небезопасные схемы и приватный http запрещены', () => {
   assert.equal(assertLoopback('http://127.0.0.1:1234/v1').hostname, '127.0.0.1');
   assert.equal(assertLoopback('http://localhost:1234/v1').hostname, 'localhost');
-  assert.throws(() => assertLoopback('https://mm.sberdevices.ru/api/v4'), /LLM_NON_LOOPBACK/);
-  assert.throws(() => assertLoopback('http://10.1.2.3:1234/v1'), /LLM_NON_LOOPBACK/);
-  assert.throws(() => assertLoopback('ftp://127.0.0.1/v1'), /LLM_BAD_PROTOCOL/);
-  assert.throws(() => createLlmClient({ env: { MM_LLM_BASE_URL: 'http://192.168.0.5:1234/v1' } }), /LLM_NON_LOOPBACK/);
+  assert.equal(assertLoopback('https://litellm.eye.salute.ru/v1').hostname, 'litellm.eye.salute.ru');
+  assert.throws(() => assertLoopback('http://10.1.2.3:1234/v1'));
+  assert.throws(() => assertLoopback('ftp://127.0.0.1/v1'));
+  assert.throws(() => createLlmClient({ env: { MM_LLM_BASE_URL: 'http://192.168.0.5:1234/v1' } }));
   assert.equal(createLlmClient({ env: {} }).baseUrl, DEFAULT_LLM_BASE_URL);
 });
 

@@ -6,10 +6,10 @@ import { fileURLToPath } from 'node:url';
 
 export const CORE_HOST = '127.0.0.1';
 export const DEFAULT_CORE_PORT = 8787;
-export const DEFAULT_LLM_BASE_URL = 'http://127.0.0.1:1234/v1';
 export const API_PREFIX = '/api/v1';
 export const ALLOWED_METHODS = ['GET', 'POST', 'PATCH', 'DELETE'];
 export const TOKEN_FILES = ['api-token', 'api.token'];
+export const REQUEST_FILTER_URLS = ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'];
 
 export const WEB_PREFERENCES = {
   contextIsolation: true,
@@ -24,6 +24,7 @@ export const WEB_PREFERENCES = {
 };
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+const LOOPBACK_PROTOCOLS = new Set(['http:', 'https:', 'ws:', 'wss:']);
 const CLOUD_PATTERNS = [
   /мой\s*диск/iu,
   /my\s*drive/iu,
@@ -43,13 +44,32 @@ export function isLoopbackHost(host) {
   return LOOPBACK_HOSTS.has(String(host || '').toLowerCase());
 }
 
+// Единственный критерий разрешённого сетевого запроса рендерера: разбор через new URL().
 export function isLoopbackUrl(raw) {
   try {
     const url = new URL(String(raw));
     return LOOPBACK_HOSTS.has(url.hostname.toLowerCase())
-      && ['http:', 'https:', 'ws:', 'wss:'].includes(url.protocol);
+      && LOOPBACK_PROTOCOLS.has(url.protocol);
   } catch {
     return false;
+  }
+}
+
+// Обработчик session.webRequest.onBeforeRequest: всё, кроме loopback, отменяется.
+export function createBeforeRequestHandler() {
+  return (details, callback) => callback({ cancel: !isLoopbackUrl(details && details.url) });
+}
+
+// Внешние ссылки из рендерера: только https, без учётных данных в URL.
+export function parseSafeExternalUrl(raw) {
+  const value = typeof raw === 'string' ? raw.trim() : '';
+  if (!value || value.length > 2048) return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || !url.hostname || url.username || url.password) return null;
+    return url.href;
+  } catch {
+    return null;
   }
 }
 
@@ -87,6 +107,8 @@ export function assertLocalDataDir(dir) {
   return value;
 }
 
+// Конфигурация LLM живёт в mostiq-core (SQLite + секреты 0600), egress-политику
+// обеспечивает сам Core, поэтому здесь LLM-адрес больше не ограничивается и не передаётся.
 export function buildCoreEnv(options = {}) {
   const {
     dataDir,
@@ -94,12 +116,8 @@ export function buildCoreEnv(options = {}) {
     track = 'mostiq',
     baseEnv = process.env,
     token = '',
-    llmBaseUrl = DEFAULT_LLM_BASE_URL,
   } = options;
   const safeDir = assertLocalDataDir(dataDir);
-  if (!isLoopbackUrl(llmBaseUrl)) {
-    throw new Error('Локальный LLM обязан слушать loopback (127.0.0.1/localhost)');
-  }
   const env = {
     ...baseEnv,
     MM_CLIENT_DATA_DIR: safeDir,
@@ -110,7 +128,6 @@ export function buildCoreEnv(options = {}) {
     MM_CORE_PORT: String(port),
     MM_MM_READONLY: '1',
     MM_DISABLE_DRIVE_WRITE: '1',
-    MM_LLM_BASE_URL: llmBaseUrl,
   };
   if (token) env.MM_CORE_API_TOKEN = token;
   return env;
@@ -155,7 +172,8 @@ export function isAllowedNavigation(raw, { devServerUrl = '', appRoot = '' } = {
   if (value.startsWith('file://') && appRoot) {
     try {
       const filePath = fileURLToPath(value);
-      return filePath.startsWith(path.join(appRoot, 'dist'));
+      const distDir = path.join(appRoot, 'dist');
+      return filePath === distDir || filePath.startsWith(distDir + path.sep);
     } catch {
       return false;
     }

@@ -51,8 +51,7 @@ describe('security.mjs: жёсткие инварианты', () => {
     expect(env.MM_CORE_PORT).toBe('9000');
     expect(env.MM_MM_READONLY).toBe('1');
     expect(env.MM_CORE_API_TOKEN).toBe('secret');
-    expect(isLoopbackUrl(env.MM_LLM_BASE_URL)).toBe(true);
-    expect(() => buildCoreEnv({ dataDir: '/tmp/mm-x', llmBaseUrl: 'http://10.0.0.5:1234/v1' })).toThrow(/loopback/);
+    expect(env.MM_LLM_BASE_URL).toBeUndefined();
   });
 
   it('читает токен из api-token или api.token', () => {

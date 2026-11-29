@@ -1,12 +1,65 @@
-// Inbox / просмотр треда / explain: свёрнутые бурсты, triage, DecisionTrace.
+// Inbox / просмотр треда / explain / visited-история / профиль me.
 import { decide, listMuteRules, replay } from './anti-noise.js';
 import { burstSummaries } from './bursts.js';
 import { getMeta } from './db.js';
 import { getPassport } from './passport.js';
 import { getTriage } from './triage.js';
-import { mapEvent } from './notifications.js';
+import { decideNotification, ensureChannelNotifyColumns, mapEvent } from './notifications.js';
 import { userDisplayName } from './normalize.js';
-import { str, num, parseJson, preview, clampInt } from './util.js';
+import { str, num, parseJson, preview, clampInt, fail } from './util.js';
+
+import { markVisited, listVisited, clearVisited } from './visited.js';
+
+export function listSearchVisited(db, { limit = 100 } = {}) {
+  return listVisited(db, { limit });
+}
+
+export function markSearchVisited(db, body = {}, { now = Date.now() } = {}) {
+  const threadId = str(body.thread_id ?? body.threadId ?? body.post_id ?? body.postId ?? body.id);
+  if (!threadId) throw fail(400, 'THREAD_ID_REQUIRED', 'Обязателен thread_id');
+  const query = str(body.query ?? body.last_query ?? body.q);
+  const targetType = body.target_type === 'post' ? 'post' : 'thread';
+  const targetId = str(body.target_id, threadId);
+  const row = markVisited(db, { target_type: targetType, target_id: targetId, thread_id: threadId, last_query: query, now });
+  return { visited: true, ...row, query: row.last_query };
+}
+
+export function clearSearchVisited(db, threadId = '') {
+  const id = str(threadId);
+  const res = clearVisited(db, id ? { target_type: 'thread', target_id: id } : {});
+  return { ok: true, ...res, thread_id: id || null };
+}
+
+export function enrichSearchResult(db, result, { useLlm = false } = {}) {
+  const visitedSet = new Set(listSearchVisited(db, { limit: 500 }).map((v) => v.thread_id));
+  const mapEntry = (item) => {
+    const tid = str(item.thread_id || item.threadId || item.id);
+    const passport = tid ? getPassport(db, tid) : null;
+    const llmStatus = item.llm_status
+      ?? (passport && (passport.title_source === 'llm' || str(passport.summary)) ? 'enriched' : (useLlm ? 'pending' : 'none'));
+    return { ...item, visited: item.visited !== undefined ? Boolean(item.visited) : visitedSet.has(tid), llm_status: llmStatus };
+  };
+  if (Array.isArray(result)) return result.map(mapEntry);
+  if (Array.isArray(result?.groups)) {
+    const groups = result.groups.map(mapEntry);
+    return { ...result, groups, items: Array.isArray(result.items) ? result.items.map(mapEntry) : groups };
+  }
+  if (Array.isArray(result?.items)) return { ...result, items: result.items.map(mapEntry) };
+  if (Array.isArray(result?.results)) return { ...result, results: result.results.map(mapEntry) };
+  return result;
+}
+
+export function getMeInfo(db) {
+  const meId = str(getMeta(db, 'me_user_id'));
+  const user = meId ? db.prepare('SELECT * FROM users WHERE id = ?').get(meId) : db.prepare("SELECT * FROM users WHERE id = 'me'").get();
+  return {
+    me_id: meId || (user ? str(user.id) : null),
+    user: user ? {
+      id: str(user.id), username: str(user.username), display_name: userDisplayName(user),
+      first_name: str(user.first_name), last_name: str(user.last_name), nickname: str(user.nickname), email: str(user.email),
+    } : null,
+  };
+}
 
 export function mapThread(t) {
   return {
@@ -40,9 +93,11 @@ export function collapsePosts(posts, expandBursts = false, meId = '') {
       continue;
     }
     if (p.burst_id) {
-      items.push({ type: 'burst', burst_id: p.burst_id, user_id: p.user_id, count: 1,
+      items.push({
+        type: 'burst', burst_id: p.burst_id, user_id: p.user_id, count: 1,
         first_at: num(p.create_at), last_at: num(p.create_at), preview: preview(p.message, 120),
-        expandable: true, all_posts: [mapPost(p, meId)] });
+        expandable: true, all_posts: [mapPost(p, meId)],
+      });
     } else {
       items.push({ type: 'post', post: mapPost(p, meId) });
     }
@@ -55,15 +110,18 @@ export function collapsePosts(posts, expandBursts = false, meId = '') {
 }
 
 function inboxItem(db, t, decision, triage, meId = '', includeBursts = false) {
-  const channel = db.prepare('SELECT resolved_display_name, type FROM channels WHERE id = ?').get(t.channel_id);
+  const channel = db.prepare('SELECT * FROM channels WHERE id = ?').get(t.channel_id);
   const passport = getPassport(db, t.id);
   const last = db.prepare('SELECT message, user_id FROM posts WHERE thread_id = ? ORDER BY create_at DESC, seq DESC LIMIT 1').get(t.id);
   const author = db.prepare('SELECT * FROM users WHERE id = ?').get(t.author_id);
   const lastUid = last ? str(last.user_id) : '';
   return {
     thread_id: t.id, channel_id: t.channel_id,
-    channel_name: channel ? str(channel.resolved_display_name) : t.channel_id,
+    channel_name: channel ? str(channel.resolved_display_name || channel.name) : t.channel_id,
     channel_type: channel ? str(channel.type) : '',
+    channel_notify_enabled: channel ? num(channel.notify_enabled, 1) : 1,
+    channel_sound_enabled: channel ? num(channel.sound_enabled, 0) : 0,
+    channel_is_alert: channel ? num(channel.is_alert, 0) : 0,
     author_id: str(t.author_id), author_name: userDisplayName(author),
     title: str(passport && passport.title) || str(t.title) || preview(last && last.message, 80),
     title_source: passport ? passport.title_source : 'auto',
@@ -72,41 +130,40 @@ function inboxItem(db, t, decision, triage, meId = '', includeBursts = false) {
     triage_status: (triage.status && triage.status !== 'inbox') ? triage.status : (passport?.status || triage.status),
     snooze_until: triage.snooze_until, pinned: triage.pinned,
     reply_count: num(t.reply_count), unread_count: num(t.unread_count), mentions_count: num(t.mentions_count),
-    participants: [],
-    first_post_at: num(t.first_post_at), last_post_at: num(t.last_post_at),
-    last_user_id: lastUid,
-    last_is_me: Boolean(lastUid && (lastUid === 'me' || (meId && lastUid === meId))),
+    participants: [], first_post_at: num(t.first_post_at), last_post_at: num(t.last_post_at),
+    last_user_id: lastUid, last_is_me: Boolean(lastUid && (lastUid === 'me' || (meId && lastUid === meId))),
     preview: preview(last && last.message, 160),
     bursts: includeBursts ? burstSummaries(db, t.id) : [],
     hidden: decision.hidden, decision,
   };
 }
 
-export function buildInbox(db, { now = Date.now(), includeHidden = false, includeDone = false, limit = 50 } = {}) {
+export function buildInbox(db, { now = Date.now(), includeHidden = false, includeDone = false, tab = 'all', limit = 50 } = {}) {
+  ensureChannelNotifyColumns(db);
   const max = clampInt(limit, 1, 500, 50);
   const meId = str(getMeta(db, 'me_user_id'));
-  const totalThreads = num(db.prepare('SELECT COUNT(*) AS c FROM threads').get()?.c);
-  const includeBursts = totalThreads <= 500;
+  const includeBursts = num(db.prepare('SELECT COUNT(*) AS c FROM threads').get()?.c) <= 500;
   const rows = db.prepare('SELECT * FROM threads ORDER BY last_post_at DESC, id DESC LIMIT ?').all(max * 4);
   const rules = listMuteRules(db);
-  const hasRules = rules.length > 0;
   const items = [];
   const counters = { hidden: 0, snoozed: 0, done: 0 };
   for (const t of rows) {
-    const decision = hasRules
-      ? replay(rules, { threadId: t.id, channelId: t.channel_id, userId: t.author_id }, { now })
-      : { hidden: false, reason: 'no_rules', candidates: [] };
+    const decision = rules.length ? replay(rules, { threadId: t.id, channelId: t.channel_id, userId: t.author_id }, { now }) : { hidden: false, reason: 'no_rules', candidates: [] };
     const triage = getTriage(db, t.id);
-    if (decision.hidden) { counters.hidden += 1; if (!includeHidden) continue; }
+    if (decision.hidden) { counters.hidden += 1; if (!includeHidden && tab !== 'muted') continue; }
+    if (tab === 'muted' && !decision.hidden) continue;
+    if (tab === 'mentions' && num(t.mentions_count) <= 0) continue;
+    if (tab === 'unread' && num(t.unread_count) <= 0) continue;
     if (['done', 'archived'].includes(triage.status)) { counters.done += 1; if (!includeDone) continue; }
     if (triage.status === 'snoozed' && triage.snooze_until > now) { counters.snoozed += 1; if (!includeDone) continue; }
     items.push(inboxItem(db, t, decision, triage, meId, includeBursts));
     if (items.length >= max) break;
   }
-  return { items, total: items.length, counters, include_hidden: !!includeHidden, generated_at: now };
+  return { items, total: items.length, counters, include_hidden: !!includeHidden, me_user_id: meId, generated_at: now };
 }
 
 export function threadView(db, threadId, { now = Date.now(), expandBursts = false, limit = 200, beforeSeq = null } = {}) {
+  ensureChannelNotifyColumns(db);
   const t = db.prepare('SELECT * FROM threads WHERE id = ?').get(str(threadId));
   if (!t) return null;
   const meId = str(getMeta(db, 'me_user_id'));
@@ -128,21 +185,14 @@ export function threadView(db, threadId, { now = Date.now(), expandBursts = fals
         WHERE p.thread_id = ? ORDER BY p.create_at DESC, p.seq DESC LIMIT ?`).all(t.id, maxRows);
   const posts = descRows.reverse();
   const oldestSeq = posts.length ? num(posts[0].seq) : null;
-  const hasMoreBefore = oldestSeq !== null && minSeq !== null && oldestSeq > minSeq;
   const decision = decide(db, { threadId: t.id, channelId: t.channel_id, userId: t.author_id }, { now });
   return {
     thread: mapThread(t),
-    channel: channel ? { id: channel.id, type: channel.type, name: channel.name, resolved_display_name: channel.resolved_display_name } : null,
-    passport: getPassport(db, t.id),
-    triage: getTriage(db, t.id),
-    decision,
-    items: collapsePosts(posts, expandBursts, meId),
-    posts_count: totalPosts,
-    window_count: posts.length,
-    oldest_seq: oldestSeq,
-    has_more_before: hasMoreBefore,
-    me_user_id: meId,
-    bursts: totalPosts <= 400 ? burstSummaries(db, t.id) : [],
+    channel: channel ? { id: channel.id, type: channel.type, name: channel.name, resolved_display_name: channel.resolved_display_name, notify_enabled: num(channel.notify_enabled, 1), sound_enabled: num(channel.sound_enabled, 0), is_alert: num(channel.is_alert, 0) } : null,
+    passport: getPassport(db, t.id), triage: getTriage(db, t.id), decision,
+    items: collapsePosts(posts, expandBursts, meId), posts_count: totalPosts, window_count: posts.length,
+    oldest_seq: oldestSeq, has_more_before: oldestSeq !== null && minSeq !== null && oldestSeq > minSeq,
+    me_user_id: meId, bursts: totalPosts <= 400 ? burstSummaries(db, t.id) : [],
   };
 }
 
@@ -154,18 +204,15 @@ export function explainThread(db, threadId, { now = Date.now() } = {}) {
   const audit = db.prepare('SELECT * FROM rule_audit_log ORDER BY created_at DESC, rowid DESC LIMIT 20').all()
     .map((r) => ({ id: r.id, action: r.action, rule_id: r.rule_id, before: parseJson(r.before_json, null),
       after: parseJson(r.after_json, null), actor: r.actor, created_at: num(r.created_at), undone: num(r.undone) }));
+  const notificationDecision = decideNotification(db, {
+    threadId: view.thread.id, channelId: view.thread.channel_id, userId: view.thread.author_id, isMentioned: num(view.thread.mentions_count) > 0,
+  }, { now });
   return {
-    thread_id: view.thread.id,
-    why_hidden: view.decision.reason,
-    decision: view.decision,
-    matched_rules: view.decision.candidates,
-    all_rules: listMuteRules(db),
-    bursts: view.bursts,
-    notifications,
-    rule_audit: audit,
+    thread_id: view.thread.id, why_hidden: view.decision.reason, decision: view.decision,
+    notification_decision: notificationDecision, matched_rules: view.decision.candidates,
+    all_rules: listMuteRules(db), bursts: view.bursts, notifications, rule_audit: audit,
     title: { value: str(view.passport && view.passport.title) || view.thread.title,
-      source: view.passport ? view.passport.title_source : 'auto',
-      locked: view.passport ? view.passport.title_locked : 0 },
+      source: view.passport ? view.passport.title_source : 'auto', locked: view.passport ? view.passport.title_locked : 0 },
     triage: view.triage,
   };
 }

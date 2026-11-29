@@ -38,7 +38,7 @@ test('ensureDataDir + токен 0600, БД внутри каталога дан
     assert.ok(first.token.length >= 32);
     const { db, file } = openDatabase({ dataDir: dir });
     assert.ok(file.startsWith(dir));
-    assert.equal(db.prepare('SELECT value FROM meta WHERE key=?').get('schema_version').value, '1');
+    assert.equal(db.prepare('SELECT value FROM meta WHERE key=?').get('schema_version').value, '2');
     db.close();
   } finally {
     cleanup(path.dirname(dir));

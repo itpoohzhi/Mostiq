@@ -1,5 +1,8 @@
 // DDL локальной рабочей БД (Node.js v26, node:sqlite). Внешних зависимостей нет.
-export const SCHEMA_VERSION = '1';
+// SCHEMA_SQL — базовый DDL (v1); колонки и таблицы v2 добавляет migrations.js (идемпотентно).
+import { migrateV1ToV2 } from './migrations.js';
+
+export const SCHEMA_VERSION = '2';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS meta (
@@ -150,7 +153,6 @@ CREATE INDEX IF NOT EXISTS rule_audit_time ON rule_audit_log(created_at DESC);
 
 export function migrate(db) {
   db.exec(SCHEMA_SQL);
-  db.prepare('INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value')
-    .run('schema_version', SCHEMA_VERSION);
+  migrateV1ToV2(db, SCHEMA_VERSION);
   return SCHEMA_VERSION;
 }

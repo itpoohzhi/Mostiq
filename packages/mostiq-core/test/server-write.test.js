@@ -61,7 +61,8 @@ test('notifications: список без звука и действие', async 
   assert.equal(list.status, 200);
   assert.equal(list.body.sound_enabled, false);
   assert.ok(list.body.notifications.length >= 2);
-  assert.ok(list.body.notifications.every((n) => n.sound === 0));
+  const nonMention = list.body.notifications.filter((n) => n.kind !== 'mention');
+  assert.ok(nonMention.every((n) => n.sound === 0));
   const dm = list.body.notifications.find((n) => n.kind === 'dm');
   assert.equal(dm.thread_id, 'p6');
   const acted = await api(srv.url, srv.token, `/api/v1/notifications/${dm.id}/action`, { method: 'POST', body: { action: 'snooze', snooze_minutes: 30 } });

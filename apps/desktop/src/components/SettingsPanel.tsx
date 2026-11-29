@@ -1,0 +1,248 @@
+import { useEffect, useState } from 'react';
+import {
+  api,
+  type ExplainResult,
+  type MuteRule,
+  type ReplayResult,
+} from '../api';
+import {
+  callApi,
+  ChannelSection,
+  LlmSection,
+  PolicySection,
+  type ChannelSettings,
+  type LlmConfig,
+  type PolicySettings,
+} from './SettingsSections';
+
+export type { ChannelSettings };
+
+interface Props {
+  threadId: string | null;
+  channelId: string | null;
+  channelName: string;
+  onChannelUpdated?: (settings: ChannelSettings) => void;
+}
+
+type NoiseScope = 'thread' | 'user_in_channel' | 'user_global' | 'channel';
+
+const SCOPES: { key: NoiseScope; label: string }[] = [
+  { key: 'thread', label: 'Тред' },
+  { key: 'user_in_channel', label: 'Пользователь в канале' },
+  { key: 'user_global', label: 'Пользователь глобально' },
+  { key: 'channel', label: 'Канал' },
+];
+
+export default function SettingsPanel({ threadId, channelId, channelName, onChannelUpdated }: Props) {
+  const [channel, setChannel] = useState<ChannelSettings>({
+    channel_id: channelId ?? '',
+    channel_name: channelName,
+    notify_enabled: true,
+    sound_enabled: false,
+    is_alert: /^(alert|inc)/i.test(channelName),
+  });
+  const [policy, setPolicy] = useState<PolicySettings>({
+    silent_toasts: true,
+    mention_override: true,
+    mention_sound: true,
+    alert_auto_detect: true,
+  });
+  const [llm, setLlm] = useState<LlmConfig>({
+    base_url: 'https://litellm.eye.salute.ru/v1',
+    model: 'gpt-4o-mini',
+    has_token: false,
+    auto_enrich_enabled: false,
+    auto_enrich_interval_min: 15,
+    search_assist_enabled: true,
+  });
+  const [tokenDraft, setTokenDraft] = useState('');
+  const [testResult, setTestResult] = useState<string | null>(null);
+  const [scope, setScope] = useState<NoiseScope>('thread');
+  const [target, setTarget] = useState('');
+  const [override, setOverride] = useState(true);
+  const [rules, setRules] = useState<MuteRule[]>([]);
+  const [explain, setExplain] = useState<ExplainResult | null>(null);
+  const [replay, setReplay] = useState<ReplayResult | null>(null);
+  const [auditId, setAuditId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setChannel((prev) => ({ ...prev, channel_id: channelId ?? '', channel_name: channelName }));
+  }, [channelId, channelName]);
+
+  useEffect(() => {
+    if (scope === 'thread') setTarget(threadId ?? '');
+    else if (scope === 'channel') setTarget(channelName);
+    else setTarget('');
+  }, [scope, threadId, channelName]);
+
+  useEffect(() => {
+    let alive = true;
+    api.muteRules().then((res) => { if (alive) setRules(res.rules); }).catch(() => {});
+    callApi(['getLlmSettings', 'llmSettings'], 'GET', '/settings/llm')
+      .then((res) => {
+        if (!alive || !res || typeof res !== 'object') return;
+        const data = res as Partial<LlmConfig>;
+        setLlm((prev) => ({
+          base_url: data.base_url ?? prev.base_url,
+          model: data.model ?? prev.model,
+          has_token: Boolean(data.has_token),
+          auto_enrich_enabled: data.auto_enrich_enabled ?? prev.auto_enrich_enabled,
+          auto_enrich_interval_min: data.auto_enrich_interval_min ?? prev.auto_enrich_interval_min,
+          search_assist_enabled: data.search_assist_enabled ?? prev.search_assist_enabled,
+        }));
+      })
+      .catch(() => {});
+    callApi(['getNotificationPolicy', 'notificationPolicy'], 'GET', '/settings/notifications')
+      .then((res) => {
+        if (!alive || !res || typeof res !== 'object') return;
+        setPolicy((prev) => ({ ...prev, ...(res as Partial<PolicySettings>) }));
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
+
+  const run = async (fn: () => Promise<void>) => {
+    try {
+      await fn();
+      setError(null);
+    } catch (err) {
+      setError(String(err));
+    }
+  };
+
+  const updateChannel = (patch: Partial<ChannelSettings>) => {
+    const next = { ...channel, ...patch };
+    setChannel(next);
+    onChannelUpdated?.(next);
+    const id = next.channel_id || next.channel_name || 'default';
+    void run(async () => {
+      await callApi(['saveChannelSettings', 'updateChannelSettings'], 'PATCH', `/channels/${id}/settings`, next, [id, next]);
+    });
+  };
+
+  const detectAlerts = () => run(async () => {
+    await callApi(['detectAlertChannels'], 'POST', '/channels/detect-alerts', {});
+    if (/^(alert|inc)/i.test(channel.channel_name)) updateChannel({ is_alert: true });
+  });
+
+  const updatePolicy = (patch: Partial<PolicySettings>) => {
+    const next = { ...policy, ...patch };
+    setPolicy(next);
+    void run(async () => {
+      await callApi(['saveNotificationPolicy', 'updateNotificationPolicy'], 'PATCH', '/settings/notifications', next, [next]);
+    });
+  };
+
+  const saveLlm = () => run(async () => {
+    const payload = tokenDraft.trim() ? { ...llm, token: tokenDraft.trim() } : { ...llm };
+    const saved = await callApi(['saveLlmSettings', 'updateLlmSettings'], 'PATCH', '/settings/llm', payload, [payload]);
+    const hasToken = Boolean((saved as Partial<LlmConfig>)?.has_token || tokenDraft.trim() || llm.has_token);
+    setLlm((prev) => ({ ...prev, has_token: hasToken }));
+    setTokenDraft('');
+  });
+
+  const testLlm = () => run(async () => {
+    const res = await callApi(['testLlmSettings'], 'POST', '/settings/llm/test', llm, [llm]);
+    const ok = (res as { ok?: boolean })?.ok !== false;
+    setTestResult(ok ? 'Подключение успешно' : 'Ошибка подключения');
+  });
+
+  return (
+    <div className="settings-panel" data-testid="settings-panel">
+      {error && <p role="alert" className="error">{error}</p>}
+      <ChannelSection channel={channel} onToggle={updateChannel} onDetectAlerts={detectAlerts} />
+      <PolicySection policy={policy} onChange={updatePolicy} />
+      <section className="settings-section" data-testid="anti-noise-settings">
+        <h3>Anti-Noise &amp; Replay</h3>
+        <fieldset className="scopes">
+          <legend>Скоуп правила</legend>
+          {SCOPES.map((item) => (
+            <label key={item.key}>
+              <input type="radio" name="mute-scope" checked={scope === item.key} onChange={() => setScope(item.key)} />
+              {item.label}
+            </label>
+          ))}
+        </fieldset>
+        <label className="field">
+          Цель правила
+          <input aria-label="Цель правила" value={target} onChange={(e) => setTarget(e.target.value)} />
+        </label>
+        <label className="field-inline">
+          <input type="checkbox" aria-label="unmute_override" checked={override} onChange={(e) => setOverride(e.target.checked)} />
+          unmute_override
+        </label>
+        <div className="noise-actions">
+          <button
+            type="button"
+            disabled={!target}
+            onClick={() => run(async () => {
+              const res = await api.createMuteRule({ scope: scope as never, target, unmute_override: override });
+              setRules((prev) => [...prev, res.rule]);
+              setAuditId(res.audit_id);
+            })}
+          >
+            Создать правило
+          </button>
+          <button
+            type="button"
+            disabled={!threadId}
+            onClick={() => run(async () => {
+              const res = await api.explain(threadId ?? '');
+              setExplain(res);
+              if (res.audit_id) setAuditId(res.audit_id);
+            })}
+          >
+            Explain
+          </button>
+          <button type="button" onClick={() => run(async () => setReplay(await api.replay({ scope: scope as never, target })))}>
+            Replay (dry-run)
+          </button>
+          <button
+            type="button"
+            disabled={!auditId}
+            onClick={() => run(async () => {
+              await api.undo(auditId ?? '');
+              setAuditId(null);
+              setReplay(null);
+              setRules([]);
+            })}
+          >
+            Undo
+          </button>
+        </div>
+        {explain && (
+          <div className="trace" data-testid="decision-trace">
+            <strong>DecisionTrace · {explain.decision}</strong>
+            <p>{explain.reason}</p>
+            <ol>
+              {explain.trace.map((step, idx) => (
+                <li key={`${step.step}-${idx}`}>{step.step} · {step.matched ? 'match' : 'skip'}</li>
+              ))}
+            </ol>
+          </div>
+        )}
+        {replay && (
+          <div className="replay" data-testid="replay-result">
+            <strong>Replay dry-run</strong>
+            <p>dry-run · затронуто {replay.affected} · замьючено {replay.muted} · возвращено {replay.restored}</p>
+          </div>
+        )}
+        <ul className="rules" data-testid="mute-rules">
+          {rules.map((rule) => (
+            <li key={rule.id}>{rule.scope}: {rule.target}</li>
+          ))}
+        </ul>
+      </section>
+      <LlmSection
+        llm={llm}
+        tokenDraft={tokenDraft}
+        testResult={testResult}
+        onChange={(patch) => setLlm((prev) => ({ ...prev, ...patch }))}
+        onTokenChange={setTokenDraft}
+        onSave={saveLlm}
+        onTest={testLlm}
+      />
+    </div>
+  );
+}

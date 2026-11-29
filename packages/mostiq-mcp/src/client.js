@@ -1,4 +1,4 @@
-// Клиент локального mm-core для MCP: только loopback, только чтение конфигурации.
+// Клиент локального mostiq-core для MCP: только loopback, только чтение конфигурации.
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -21,7 +21,8 @@ export class TransportError extends Error {
 }
 
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1']);
-const ALLOWED_METHODS = new Set(['GET', 'POST']);
+const ALLOWED_METHODS = new Set(['GET', 'POST', 'PATCH', 'DELETE']);
+const enc = (id) => encodeURIComponent(String(id));
 
 function readText(file) {
   try {
@@ -41,11 +42,7 @@ function urlFromServerJson(dir) {
   const text = readText(path.join(dir, 'server.json'));
   if (!text) return null;
   let info;
-  try {
-    info = JSON.parse(text);
-  } catch {
-    throw new ConfigError(`Некорректный server.json в ${dir}`);
-  }
+  try { info = JSON.parse(text); } catch { throw new ConfigError(`Некорректный server.json в ${dir}`); }
   if (info?.url) return String(info.url);
   if (info?.baseUrl) return String(info.baseUrl);
   if (info?.port) return `http://${info.host || '127.0.0.1'}:${info.port}`;
@@ -57,15 +54,9 @@ export function normalizeBaseUrl(raw) {
   if (!value) throw new ConfigError('Пустой URL mm-core');
   if (/^:?\d+$/.test(value)) value = `http://127.0.0.1:${value.replace(':', '')}`;
   let url;
-  try {
-    url = new URL(value);
-  } catch {
-    throw new ConfigError(`Некорректный URL mm-core: ${raw}`);
-  }
+  try { url = new URL(value); } catch { throw new ConfigError(`Некорректный URL mm-core: ${raw}`); }
   const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  if (!LOOPBACK.has(host)) {
-    throw new ConfigError(`mm-core должен быть на loopback (127.0.0.1/localhost), получено: ${url.hostname}`);
-  }
+  if (!LOOPBACK.has(host)) throw new ConfigError(`mm-core должен быть на loopback (127.0.0.1/localhost), получено: ${url.hostname}`);
   url.search = '';
   url.hash = '';
   return url.toString().replace(/\/+$/, '');
@@ -101,16 +92,13 @@ async function request(config, method, route, { body, query } = {}) {
   if (body !== undefined) headers['content-type'] = 'application/json';
   try {
     const res = await fetch(url, {
-      method,
-      headers,
+      method, headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(config.timeoutMs),
     });
     const text = await res.text();
     let data = null;
-    if (text) {
-      try { data = JSON.parse(text); } catch { data = { text }; }
-    }
+    if (text) { try { data = JSON.parse(text); } catch { data = { text }; } }
     return { status: res.status, data };
   } catch (err) {
     throw new TransportError(`Не удалось обратиться к mm-core по ${url.origin}: ${err.message}`);
@@ -129,5 +117,21 @@ export function createClient(config) {
     const status = last?.status ?? 404;
     throw new ApiError(errorMessage(last?.data, status), status, last?.data);
   }
-  return { call, config };
+  return {
+    call,
+    config,
+    me: () => call('GET', ['/api/v1/me', '/api/me']),
+    search: (q, { limit, llm } = {}) => call('GET', ['/api/v1/search', '/api/search', '/search'], { query: { q, limit, llm: llm ? 1 : undefined } }),
+    listVisited: (limit) => call('GET', ['/api/v1/search/visited'], { query: { limit } }),
+    markVisited: (body) => call('POST', ['/api/v1/search/visited'], { body }),
+    clearVisited: (query) => call('DELETE', ['/api/v1/search/visited'], { query }),
+    enrichThread: (id) => call('POST', [`/api/v1/threads/${enc(id)}/passport/enrich`, `/api/threads/${enc(id)}/passport/enrich`], { body: { threadId: id } }),
+    setChannelNotifications: (id, body) => call('PATCH', [`/api/v1/channels/${enc(id)}/notifications`], { body }),
+    detectAlerts: (body = {}) => call('POST', ['/api/v1/channels/detect-alerts'], { body }),
+    getNotificationSettings: () => call('GET', ['/api/v1/settings/notifications']),
+    updateNotificationSettings: (body) => call('PATCH', ['/api/v1/settings/notifications'], { body }),
+    getLlmSettings: () => call('GET', ['/api/v1/settings/llm']),
+    updateLlmSettings: (body) => call('PATCH', ['/api/v1/settings/llm'], { body }),
+    testLlm: () => call('POST', ['/api/v1/settings/llm/test'], { body: {} }),
+  };
 }

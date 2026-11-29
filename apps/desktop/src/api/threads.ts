@@ -1,0 +1,206 @@
+import { apiFetch } from './client';
+import type {
+  ExplainResult,
+  MeInfo,
+  Passport,
+  TabKey,
+  ThreadDetail,
+  ThreadMessage,
+  ThreadPassport,
+  ThreadSummary,
+} from './types';
+
+const enc = encodeURIComponent;
+
+function list<T>(payload: unknown, keys: string[]): T[] {
+  if (Array.isArray(payload)) return payload as T[];
+  const record = (payload ?? {}) as Record<string, unknown>;
+  for (const key of keys) {
+    if (Array.isArray(record[key])) return record[key] as T[];
+  }
+  return [];
+}
+
+function unwrap<T>(payload: unknown, key: string): T {
+  const record = (payload ?? {}) as Record<string, unknown>;
+  return record[key] && typeof record[key] === 'object'
+    ? record[key] as T
+    : payload as T;
+}
+
+function normalizeSummary(value: Record<string, unknown>): ThreadSummary {
+  return {
+    id: String(value.id ?? value.thread_id ?? ''),
+    title: String(value.title ?? value.thread_id ?? 'Без названия'),
+    channel_name: value.channel_name ? String(value.channel_name) : null,
+    resolved_display_name: value.resolved_display_name
+      ? String(value.resolved_display_name)
+      : null,
+    is_dm: value.channel_type === 'D' || Boolean(value.is_dm),
+    status: value.status ? String(value.status) : undefined,
+    triage_status: String(value.triage_status ?? value.status ?? 'needs_reply'),
+    unread: Number(value.unread ?? value.unread_count ?? value.reply_count ?? 0),
+    unread_count: Number(value.unread_count ?? value.reply_count ?? 0),
+    pinned: Boolean(value.pinned),
+    muted: Boolean(value.muted ?? value.hidden),
+    preview: value.preview ? String(value.preview) : undefined,
+    last_ts: Number(value.last_ts ?? value.last_post_at ?? 0),
+    last_post_at: Number(value.last_post_at ?? value.last_ts ?? 0),
+    last_is_me: Boolean(value.last_is_me),
+    mentions_count: Number(value.mentions_count ?? 0),
+  };
+}
+
+function normalizeMessage(value: Record<string, unknown>): ThreadMessage {
+  return {
+    id: String(value.id ?? ''),
+    user_id: value.user_id ? String(value.user_id) : undefined,
+    is_me: Boolean(value.is_me),
+    seq: value.seq == null ? undefined : Number(value.seq),
+    author: String(value.author ?? value.author_name ?? value.user_id ?? 'Участник'),
+    text: String(value.text ?? value.message ?? ''),
+    ts: Number(value.ts ?? value.create_at ?? 0),
+  };
+}
+
+function normalizePassport(
+  value: Record<string, unknown> | null,
+  channel?: Record<string, unknown> | null,
+): ThreadPassport | null {
+  if (!value) return null;
+  return {
+    ...(value as unknown as ThreadPassport),
+    thread_id: String(value.thread_id ?? ''),
+    title: String(value.title ?? ''),
+    gist: String(value.gist ?? ''),
+    status: String(value.status ?? ''),
+    pains: Array.isArray(value.pains)
+      ? value.pains as string[]
+      : Array.isArray(value.pain_points)
+        ? value.pain_points as string[]
+        : [],
+    channel_name: String(value.channel_name ?? channel?.name ?? '') || undefined,
+    resolved_display_name: String(
+      value.resolved_display_name ?? channel?.resolved_display_name ?? '',
+    ) || undefined,
+    is_dm: Boolean(value.is_dm ?? channel?.type === 'D'),
+  };
+}
+
+export async function fetchInbox(
+  tab: TabKey = 'needs_reply',
+): Promise<{ threads: ThreadSummary[] }> {
+  const raw = await apiFetch<unknown>(`/inbox?tab=${enc(tab)}`);
+  const threads = list<Record<string, unknown>>(raw, ['threads', 'items', 'inbox'])
+    .map(normalizeSummary);
+
+  const hasCustomTabs = threads.some((thread) =>
+    thread.muted || thread.pinned || (thread.preview ?? '').includes('@'),
+  );
+
+  const filtered = !hasCustomTabs
+    ? threads
+    : threads.filter((thread) => {
+        if (tab === 'muted') return thread.muted;
+        if (thread.muted) return false;
+        if (tab === 'pinned') return thread.pinned || thread.triage_status === 'pinned';
+        if (tab === 'mentions') {
+          return thread.triage_status === 'mention'
+            || Boolean(thread.mentions_count)
+            || (thread.preview ?? '').includes('@');
+        }
+        if (tab === 'needs_reply') {
+          return ['needs_reply', 'new', 'inbox'].includes(thread.triage_status ?? '');
+        }
+        return true;
+      });
+
+  return { threads: filtered.length || tab === 'muted' ? filtered : threads };
+}
+
+export async function fetchThread(
+  id: string,
+  options: { limit?: number; beforeSeq?: number | null } = {},
+): Promise<ThreadDetail> {
+  const params = new URLSearchParams();
+  if (options.limit != null) params.set('limit', String(options.limit));
+  if (options.beforeSeq != null) params.set('before_seq', String(options.beforeSeq));
+
+  const query = params.toString();
+  const raw = await apiFetch<unknown>(
+    `/threads/${enc(id)}${query ? `?${query}` : ''}`,
+  );
+  const record = (raw ?? {}) as Record<string, unknown>;
+  let messages = list<ThreadMessage>(raw, ['messages']);
+
+  if (!messages.length && Array.isArray(record.items)) {
+    messages = [];
+    for (const item of record.items as Array<Record<string, unknown>>) {
+      if (item.type === 'post' && item.post) {
+        messages.push(normalizeMessage(item.post as Record<string, unknown>));
+      } else if (Array.isArray(item.posts)) {
+        messages.push(...(item.posts as Array<Record<string, unknown>>).map(normalizeMessage));
+      }
+    }
+  }
+
+  const channel = (record.channel as Record<string, unknown>) ?? null;
+  const passport = normalizePassport(
+    (record.passport as Record<string, unknown>) ?? null,
+    channel,
+  );
+
+  return {
+    id,
+    messages,
+    passport,
+    total_posts: record.posts_count == null ? messages.length : Number(record.posts_count),
+    has_more_before: Boolean(record.has_more_before),
+    oldest_seq: record.oldest_seq == null ? null : Number(record.oldest_seq),
+  };
+}
+
+export async function fetchPassport(id: string): Promise<Passport> {
+  const raw = await apiFetch<unknown>(`/threads/${enc(id)}/passport`);
+  return normalizePassport(
+    unwrap<Record<string, unknown>>(raw, 'passport'),
+  ) as Passport;
+}
+
+export async function updatePassport(
+  id: string,
+  patch: Partial<ThreadPassport>,
+): Promise<ThreadPassport> {
+  const raw = await apiFetch<unknown>(`/threads/${enc(id)}/passport`, {
+    method: 'PATCH',
+    body: patch,
+  });
+  return unwrap<ThreadPassport>(raw, 'passport');
+}
+
+export async function enrichThreadPassport(id: string): Promise<ThreadPassport> {
+  const raw = await apiFetch<unknown>(`/threads/${enc(id)}/passport/enrich`, {
+    method: 'POST',
+    body: {},
+  });
+  return unwrap<ThreadPassport>(raw, 'passport');
+}
+
+export function setTriage(
+  id: string,
+  action: string,
+): Promise<{ ok: boolean }> {
+  return apiFetch(`/threads/${enc(id)}/triage`, {
+    method: 'POST',
+    body: { action },
+  });
+}
+
+export async function explainThread(id: string): Promise<ExplainResult> {
+  const raw = await apiFetch<ExplainResult>(`/threads/${enc(id)}/explain`);
+  return { ...raw, trace: Array.isArray(raw?.trace) ? raw.trace : [] };
+}
+
+export function fetchMe(): Promise<MeInfo> {
+  return apiFetch<MeInfo>('/me');
+}

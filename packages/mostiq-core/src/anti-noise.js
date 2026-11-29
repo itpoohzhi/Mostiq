@@ -41,7 +41,8 @@ export function rowToRule(row) {
 }
 
 export function listMuteRules(db, { activeOnly = true } = {}) {
-  const sql = activeOnly ? 'SELECT * FROM mute_rules WHERE active=1 ORDER BY created_at DESC, id DESC'
+  const sql = activeOnly
+    ? 'SELECT * FROM mute_rules WHERE active=1 ORDER BY created_at DESC, id DESC'
     : 'SELECT * FROM mute_rules ORDER BY created_at DESC, id DESC';
   return db.prepare(sql).all().map(rowToRule);
 }
@@ -147,6 +148,12 @@ export function normalizeReplayRule(raw = {}) {
 
 export function decide(db, ctx, { now = Date.now() } = {}) {
   return replay(listMuteRules(db), ctx, { now });
+}
+
+export function matchMuteScope(db, ctx, { now = Date.now() } = {}) {
+  const decision = decide(db, ctx, { now });
+  const rule = decision.hidden ? decision.winner : null;
+  return { muted: Boolean(rule), scope: rule ? rule.scope : null, rule, decision };
 }
 
 export function threadDecision(db, threadId, { now = Date.now() } = {}) {
