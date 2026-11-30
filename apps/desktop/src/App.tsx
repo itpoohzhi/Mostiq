@@ -4,6 +4,7 @@ import { Tabs, ThreadList } from './components/Navigation';
 import ChannelBrowser from './components/ChannelBrowser';
 import MessageFeed from './components/MessageFeed';
 import StickyPassport, { type ExtendedPassport } from './components/StickyPassport';
+import TriageBar from './components/TriageBar';
 import SidePanel, { type SidePanelTab } from './components/SidePanel';
 import type { SearchHitItem } from './components/SearchWorkspace';
 import type { ChannelSettings } from './components/SettingsPanel';
@@ -271,11 +272,7 @@ export default function App() {
           {error && <p role="alert" className="error">{error}</p>}
           {notice && <p role="status" className="notice">{notice}</p>}
           {selectedId && (
-            <div className="triage-actions">
-              <button type="button" onClick={() => triage('done')}>Готово</button>
-              <button type="button" onClick={() => triage('snooze')}>Отложить</button>
-              <button type="button" onClick={() => triage(selectedThread?.pinned ? 'unpin' : 'pin')}>{selectedThread?.pinned ? 'Открепить' : 'Закрепить'}</button>
-            </div>
+            <TriageBar status={detail?.triage_status ?? selectedThread?.triage_status} pinned={selectedThread?.pinned} needsReplyReason={detail?.needs_reply_reason ?? selectedThread?.needs_reply_reason} onTriage={triage} />
           )}
           <MessageFeed messages={detail?.messages ?? []} threadId={selectedId} highlightMessageId={targetMessageId} scrollNonce={scrollNonce} totalPosts={detail?.total_posts} hasMoreBefore={detail?.has_more_before} loadingMore={loadingMore} onLoadMore={loadMoreMessages} />
         </main>

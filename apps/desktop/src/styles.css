@@ -161,6 +161,12 @@ input:focus { outline: none; border-color: var(--accent-primary); }
   border: 1px solid var(--border-warning);
 }
 
+.reply-pill.skip {
+  background: var(--muted-bg);
+  color: var(--fg-muted);
+  border: 1px solid var(--border-default);
+}
+
 .badge {
   align-self: flex-start;
   background: var(--accent-primary);
@@ -234,7 +240,10 @@ input:focus { outline: none; border-color: var(--accent-primary); }
 .gist { margin: 8px 0 4px; }
 .pains { margin: 0; padding-left: 18px; color: var(--fg-muted); }
 
-.triage-actions { display: flex; gap: 8px; margin-bottom: 10px; flex-shrink: 0; }
+.triage-actions-wrap { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; flex-shrink: 0; }
+.triage-actions { display: flex; flex-wrap: wrap; gap: 8px; flex-shrink: 0; }
+.triage-btn-active { border-color: var(--accent-primary); background: var(--accent-soft); }
+.triage-reason { font-size: 12px; color: var(--fg-muted); }
 .feed-scroll, .message-feed { flex: 1; min-height: 0; overflow-y: auto; padding-right: 4px; }
 .feed-load-more { display: flex; justify-content: center; padding: 6px 0 10px; }
 .feed-row { display: flex; flex-direction: column; padding-bottom: 8px; }

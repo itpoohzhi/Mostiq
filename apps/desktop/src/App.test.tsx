@@ -177,6 +177,21 @@ describe('Настройки: Channel alert/mute, Anti-Noise & LLM (has_token)',
     fireEvent.click(within(llm).getByRole('button', { name: 'Проверить подключение' }));
     await screen.findByTestId('llm-test-result');
   });
+
+  it('помечает тред «Ответил» и «Ответ не требуется» через TriageBar', async () => {
+    const mock = renderApp();
+    await screen.findByTestId('sticky-passport');
+
+    fireEvent.click(screen.getByTestId('triage-answered-btn'));
+    await waitFor(() => {
+      expect(mock.calls.some((call) => call.method === 'POST' && call.path.endsWith('/triage') && JSON.stringify(call.body).includes('answered'))).toBe(true);
+    });
+
+    fireEvent.click(screen.getByTestId('triage-no-reply-btn'));
+    await waitFor(() => {
+      expect(mock.calls.some((call) => call.method === 'POST' && call.path.endsWith('/triage') && JSON.stringify(call.body).includes('no_reply_needed'))).toBe(true);
+    });
+  });
 });
 
 describe('Security-настройки electron/main.mjs', () => {

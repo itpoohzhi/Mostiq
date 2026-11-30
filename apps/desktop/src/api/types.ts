@@ -66,6 +66,9 @@ export interface ThreadSummary {
   last_post_at?: number;
   last_is_me?: boolean;
   mentions_count?: number;
+  needs_reply?: boolean;
+  needs_reply_code?: string | null;
+  needs_reply_reason?: string | null;
 }
 
 export interface ThreadMessage {
@@ -98,6 +101,9 @@ export interface ThreadDetail {
   id: string;
   messages: ThreadMessage[];
   passport: ThreadPassport | null;
+  triage_status?: string;
+  needs_reply_code?: string | null;
+  needs_reply_reason?: string | null;
   total_posts?: number;
   has_more_before?: boolean;
   oldest_seq?: number | null;

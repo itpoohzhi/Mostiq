@@ -1,7 +1,7 @@
-// Triage-состояние треда: inbox / snoozed / done / archived.
+// Triage-состояние треда: inbox / answered / no_reply_needed / snoozed / done / archived.
 import { str, num, boolInt, fail } from './util.js';
 
-export const TRIAGE_STATUSES = ['inbox', 'snoozed', 'done', 'archived'];
+export const TRIAGE_STATUSES = ['inbox', 'answered', 'no_reply_needed', 'snoozed', 'done', 'archived'];
 
 export function getTriage(db, threadId) {
   const row = db.prepare('SELECT * FROM triage_state WHERE thread_id = ?').get(str(threadId));
@@ -18,9 +18,11 @@ export function setTriage(db, threadId, patch = {}, { now = Date.now() } = {}) {
   const current = getTriage(db, id);
   const action = str(patch.action);
   const actionStatus = action === 'done' ? 'done'
+    : (action === 'answered' || action === 'replied') ? 'answered'
+    : (action === 'no_reply_needed' || action === 'no_reply' || action === 'skip_reply') ? 'no_reply_needed'
     : (action === 'snooze' || action === 'snoozed') ? 'snoozed'
     : (action === 'archive' || action === 'archived') ? 'archived'
-    : (action === 'inbox' || action === 'reopen') ? 'inbox'
+    : (action === 'inbox' || action === 'reopen' || action === 'needs_reply') ? 'inbox'
     : undefined;
   const status = patch.status !== undefined ? str(patch.status) : (actionStatus ?? current.status);
   if (!TRIAGE_STATUSES.includes(status)) throw fail(400, 'BAD_TRIAGE_STATUS', `Статусы: ${TRIAGE_STATUSES.join(', ')}`);

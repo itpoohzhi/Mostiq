@@ -49,6 +49,9 @@ function normalizeSummary(value: Record<string, unknown>): ThreadSummary {
     last_post_at: Number(value.last_post_at ?? value.last_ts ?? 0),
     last_is_me: Boolean(value.last_is_me),
     mentions_count: Number(value.mentions_count ?? 0),
+    needs_reply: value.needs_reply == null ? undefined : Boolean(value.needs_reply),
+    needs_reply_code: value.needs_reply_code ? String(value.needs_reply_code) : null,
+    needs_reply_reason: value.needs_reply_reason ? String(value.needs_reply_reason) : null,
   };
 }
 
@@ -156,10 +159,15 @@ export async function fetchThread(
     ?? (threadRec ? { thread_id: threadRec.id ?? id, title: threadRec.title ?? '', gist: '', status: 'new', pain_points: [] } : null);
   const passport = normalizePassport(rawPassport, channel);
 
+  const triageRec = (record.triage as Record<string, unknown>) ?? null;
+  const replyRec = (record.needs_reply as Record<string, unknown>) ?? null;
   return {
     id,
     messages,
     passport,
+    triage_status: triageRec?.status ? String(triageRec.status) : undefined,
+    needs_reply_code: replyRec?.code ? String(replyRec.code) : null,
+    needs_reply_reason: replyRec?.reason ? String(replyRec.reason) : null,
     total_posts: record.posts_count == null ? messages.length : Number(record.posts_count),
     has_more_before: Boolean(record.has_more_before),
     oldest_seq: record.oldest_seq == null ? null : Number(record.oldest_seq),

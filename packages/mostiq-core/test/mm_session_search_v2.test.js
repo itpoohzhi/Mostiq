@@ -171,3 +171,46 @@ test('inbox tabs filter needs_reply, mentions, pinned, active and triage actions
   assert.deepEqual(buildInbox(db, { tab: 'needs_reply' }).items.map((i) => i.thread_id), ['t_dm']);
   db.close();
 });
+
+test('needs_reply: only DM, mention or reply to me (ignores channel is_following), supports answered & no_reply_needed', async () => {
+  const { setTriage, buildInbox } = await import('../src/index.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mostiq-reply-policy-'));
+  const { db } = openDatabase({ dataDir: dir });
+  db.prepare("INSERT INTO meta(key,value) VALUES('me_user_id','me1') ON CONFLICT(key) DO UPDATE SET value='me1'").run();
+  db.prepare("INSERT INTO users(id,username) VALUES('me1','alice'),('u2','bob'),('u3','carol')").run();
+  db.prepare("INSERT INTO channels(id,type,name,resolved_display_name) VALUES('cdm','D','me1__u2','Bob'),('cpub','O','general','General')").run();
+  db.prepare(`INSERT INTO threads(id,channel_id,root_post_id,author_id,title,reply_count,participants_json,first_post_at,last_post_at,unread_count,mentions_count,is_following)
+    VALUES('t_dm','cdm','p1','u2','Личка',1,'[]',10,10,0,0,0),
+          ('t_ping','cpub','p2','u2','Пинг',1,'[]',20,20,0,0,0),
+          ('t_my','cpub','p3','me1','Мой вопрос',2,'[]',10,30,0,0,1),
+          ('t_crowd','cpub','p4','u2','Чужой флуд в канале',2,'[]',10,40,0,0,1)`).run();
+  db.prepare(`INSERT INTO posts(seq,id,thread_id,channel_id,user_id,create_at,update_at,message,message_lower,type,props_json,file_ids_json,is_burst,burst_id)
+    VALUES(1,'p1','t_dm','cdm','u2',10,10,'привет','привет','','{}','[]',0,NULL),
+          (2,'p2','t_ping','cpub','u2',20,20,'@alice глянь','@alice глянь','','{}','[]',0,NULL),
+          (3,'p3','t_my','cpub','me1',10,10,'подскажите','подскажите','','{}','[]',0,NULL),
+          (4,'p3r','t_my','cpub','u3',30,30,'отвечаю тебе','отвечаю тебе','','{}','[]',0,NULL),
+          (5,'p4','t_crowd','cpub','u2',10,10,'обсуждаем релиз','обсуждаем релиз','','{}','[]',0,NULL),
+          (6,'p4r','t_crowd','cpub','u3',40,40,'согласен с бобом','согласен с бобом','','{}','[]',0,NULL)`).run();
+  db.prepare("INSERT INTO posts_fts(post_id,thread_id,message_lower) VALUES('p2','t_ping','@alice глянь')").run();
+
+  const nr = buildInbox(db, { tab: 'needs_reply', now: 100 });
+  assert.deepEqual(nr.items.map((i) => i.thread_id), ['t_my', 't_ping', 't_dm']);
+  assert.equal(nr.items[0].needs_reply_code, 'reply_to_me');
+  assert.equal(nr.items[1].needs_reply_code, 'mention');
+  assert.equal(nr.items[2].needs_reply_code, 'direct');
+
+  setTriage(db, 't_ping', { action: 'answered' }, { now: 50 });
+  setTriage(db, 't_my', { action: 'no_reply_needed' }, { now: 50 });
+  assert.deepEqual(buildInbox(db, { tab: 'needs_reply', now: 100 }).items.map((i) => i.thread_id), ['t_dm']);
+
+  // Во вкладке Активные помеченные треды видны с понятным статусом, но без needs_reply
+  const active = buildInbox(db, { tab: 'active', now: 100 }).items;
+  assert.equal(active.find((i) => i.thread_id === 't_ping')?.triage_status, 'answered');
+  assert.equal(active.find((i) => i.thread_id === 't_my')?.triage_status, 'no_reply_needed');
+
+  // Новый пинг после answered снова поднимает тред; а no_reply_needed — нет
+  db.prepare("UPDATE threads SET last_post_at = 200 WHERE id IN ('t_ping','t_my')").run();
+  db.prepare("INSERT INTO posts(seq,id,thread_id,channel_id,user_id,create_at,update_at,message,message_lower,type,props_json,file_ids_json,is_burst,burst_id) VALUES(7,'p2b','t_ping','cpub','u2',200,200,'@alice ещё раз','@alice ещё раз','','{}','[]',0,NULL),(8,'p3b','t_my','cpub','u3',200,200,'ок','ок','','{}','[]',0,NULL)").run();
+  assert.deepEqual(buildInbox(db, { tab: 'needs_reply', now: 210 }).items.map((i) => i.thread_id), ['t_ping', 't_dm']);
+  db.close();
+});

@@ -76,6 +76,23 @@ interface ThreadListProps {
   onSelect: (id: string) => void;
 }
 
+function formatReplyPill(thread: ThreadSummary): { cls: string; text: string; title?: string } | null {
+  if (thread.triage_status === 'answered') return { cls: 'reply-pill mine', text: '✓ Ответил' };
+  if (thread.triage_status === 'no_reply_needed') return { cls: 'reply-pill skip', text: '✕ Ответ не нужен' };
+  if (thread.needs_reply_reason) {
+    const shortMap: Record<string, string> = {
+      direct: '💬 ЛС',
+      mention: '📣 Пинг @вы',
+      reply_to_me: '↩️ Ответ вам',
+      manual: '📌 Вручную',
+    };
+    const label = (thread.needs_reply_code && shortMap[thread.needs_reply_code]) || '⏳ Нужен ответ';
+    return { cls: 'reply-pill wait', text: label, title: thread.needs_reply_reason };
+  }
+  if (thread.last_is_me) return { cls: 'reply-pill mine', text: '✓ Вы ответили' };
+  return null;
+}
+
 const ThreadRowItem = memo(function ThreadRowItem({
   thread,
   selected,
@@ -85,6 +102,7 @@ const ThreadRowItem = memo(function ThreadRowItem({
   selected: boolean;
   onSelect: (id: string) => void;
 }) {
+  const pill = formatReplyPill(thread);
   return (
     <button
       type="button"
@@ -99,9 +117,7 @@ const ThreadRowItem = memo(function ThreadRowItem({
             ? `💬 ЛС · ${thread.resolved_display_name ?? 'Личные сообщения'}`
             : `# ${thread.channel_name ?? 'канал'}`}
         </span>
-        <span className={thread.last_is_me ? 'reply-pill mine' : 'reply-pill wait'}>
-          {thread.last_is_me ? '✓ Вы ответили' : '⏳ Ждёт ответа'}
-        </span>
+        {pill && <span className={pill.cls} title={pill.title}>{pill.text}</span>}
       </span>
       {thread.preview ? (
         <span className="thread-preview">
