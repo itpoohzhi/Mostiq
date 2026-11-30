@@ -73,14 +73,14 @@ export default function App() {
       return;
     }
     let alive = true;
-    Promise.all([api.thread(selectedId, { limit: targetMessageId ? 500 : 200 }), api.passport(selectedId).catch(() => null)])
-      .then(([threadData, passportData]) => {
+    api.thread(selectedId, { limit: targetMessageId ? 500 : 200 })
+      .then((threadData) => {
         if (!alive) return;
         setError(null);
         setDetail(threadData);
-        const merged = mergePassport(threadData.passport as ExtendedPassport, passportData as ExtendedPassport);
+        const merged = mergePassport(null, threadData.passport as ExtendedPassport);
         setPassport(merged);
-        if (threadData.messages.length > 0 && !merged?.enriched_at && !merged?.gist && !autoEnrichedRef.current.has(selectedId)) {
+        if (threadData.messages.length > 0 && !merged?.enriched_at && merged?.auto_generated !== false && !autoEnrichedRef.current.has(selectedId)) {
           autoEnrichedRef.current.add(selectedId);
           const fn = (api as unknown as ApiDynamic).enrichThreadPassport ?? api.enrich;
           void fn?.(selectedId).then((u) => { if (alive && u) setPassport((p) => mergePassport(p, u as ExtendedPassport)); }).catch(() => {});
@@ -230,6 +230,9 @@ export default function App() {
   const channelKey = passport?.channel_id || passport?.channel_name || '';
   const channelCfg = channelKey ? channelOverrides[channelKey] : undefined;
   const selectedThread = threads.find((item) => item.id === selectedId);
+  const threadStatus = detail?.triage_status ?? selectedThread?.triage_status;
+  const lastIsMe = Boolean(detail?.last_is_me ?? selectedThread?.last_is_me);
+  const canMarkReply = !lastIsMe && threadStatus !== 'answered' && threadStatus !== 'no_reply_needed';
   const isAlert = Boolean(channelCfg?.is_alert ?? passport?.is_alert ?? /^(alert|inc)/i.test(passport?.channel_name ?? ''));
   const isMuted = Boolean((channelCfg && !channelCfg.notify_enabled) || passport?.is_muted || (selectedThread as { muted?: boolean } | undefined)?.muted);
   const meName = meUser || (status as (CoreStatus & { me?: { username?: string } }) | null)?.me?.username || 'me';
@@ -272,9 +275,9 @@ export default function App() {
           {error && <p role="alert" className="error">{error}</p>}
           {notice && <p role="status" className="notice">{notice}</p>}
           {selectedId && (
-            <TriageBar status={detail?.triage_status ?? selectedThread?.triage_status} pinned={selectedThread?.pinned} needsReplyReason={detail?.needs_reply_reason ?? selectedThread?.needs_reply_reason} onTriage={triage} />
+            <TriageBar status={threadStatus} pinned={selectedThread?.pinned} lastIsMe={lastIsMe} needsReplyReason={detail?.needs_reply_reason ?? selectedThread?.needs_reply_reason} postsCount={detail?.total_posts} onTriage={triage} />
           )}
-          <MessageFeed messages={detail?.messages ?? []} threadId={selectedId} highlightMessageId={targetMessageId} scrollNonce={scrollNonce} totalPosts={detail?.total_posts} hasMoreBefore={detail?.has_more_before} loadingMore={loadingMore} onLoadMore={loadMoreMessages} />
+          <MessageFeed messages={detail?.messages ?? []} threadId={selectedId} highlightMessageId={targetMessageId} scrollNonce={scrollNonce} totalPosts={detail?.total_posts} hasMoreBefore={detail?.has_more_before} loadingMore={loadingMore} canMarkReply={canMarkReply} onMarkAnswered={() => triage('answered')} onMarkNoReply={() => triage('no_reply_needed')} onLoadMore={loadMoreMessages} />
         </main>
         {sidePanelOpen && (
           <SidePanel

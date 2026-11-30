@@ -3,6 +3,7 @@ import { decide, listMuteRules, replay } from './anti-noise.js';
 import { burstSummaries } from './bursts.js';
 import { getMeta } from './db.js';
 import { getPassport } from './passport.js';
+import { buildAutoPassport, resolveChannelDisplay } from './passport-auto.js';
 import { evaluateNeedsReply, queryNeedsReplyCandidates } from './reply-policy.js';
 import { getTriage } from './triage.js';
 import { decideNotification, ensureChannelNotifyColumns, mapEvent } from './notifications.js';
@@ -113,19 +114,6 @@ export function collapsePosts(posts, expandBursts = false, meId = '') {
   });
 }
 
-function cleanChannelLabel(channel, fallbackAuthor = '') {
-  if (!channel) return fallbackAuthor || '';
-  const dn = str(channel.display_name);
-  const rdn = str(channel.resolved_display_name);
-  const nm = str(channel.name);
-  if (str(channel.type) === 'D') {
-    if (dn && !dn.includes('__')) return dn;
-    if (rdn && !rdn.includes('__')) return rdn;
-    if (fallbackAuthor && !fallbackAuthor.includes('__')) return fallbackAuthor;
-  }
-  return rdn || dn || nm;
-}
-
 function inboxItem(db, t, decision, triage, meId = '', includeBursts = false, meUsername = '', now = Date.now()) {
   const channel = db.prepare('SELECT * FROM channels WHERE id = ?').get(t.channel_id);
   const passport = getPassport(db, t.id);
@@ -133,11 +121,11 @@ function inboxItem(db, t, decision, triage, meId = '', includeBursts = false, me
   const author = db.prepare('SELECT * FROM users WHERE id = ?').get(t.author_id);
   const authorLabel = userDisplayName(author);
   const lastUid = last ? str(last.user_id) : '';
+  const channelLabel = resolveChannelDisplay(db, channel, meId, authorLabel) || t.channel_id;
   const replyEval = evaluateNeedsReply(db, t, channel, { meId, meUsername, triage, passport, lastUid, now });
   return {
     thread_id: t.id, channel_id: t.channel_id,
-    channel_name: cleanChannelLabel(channel, authorLabel) || t.channel_id,
-    resolved_display_name: cleanChannelLabel(channel, authorLabel) || t.channel_id,
+    channel_name: channelLabel, resolved_display_name: channelLabel,
     channel_type: channel ? str(channel.type) : '',
     channel_notify_enabled: channel ? num(channel.notify_enabled, 1) : 1,
     channel_sound_enabled: channel ? num(channel.sound_enabled, 0) : 0,
@@ -211,9 +199,10 @@ export function listChannels(db, { limit = 500 } = {}) {
       COALESCE(MAX(t.last_post_at), 0) AS last_post_at
     FROM channels c LEFT JOIN threads t ON t.channel_id = c.id
     GROUP BY c.id ORDER BY last_post_at DESC, c.id ASC LIMIT ?`).all(max);
+  const meId = str(getMeInfo(db).me_id);
   const channels = rows.map((r) => ({
     id: r.id, type: str(r.type), name: str(r.name),
-    display_name: cleanChannelLabel(r) || str(r.id),
+    display_name: resolveChannelDisplay(db, r, meId) || str(r.id),
     notify_enabled: num(r.notify_enabled, 1), sound_enabled: num(r.sound_enabled, 0), is_alert: num(r.is_alert, 0),
     threads_count: num(r.threads_count, 0), unread_count: num(r.unread_count, 0), last_post_at: num(r.last_post_at, 0),
   }));
@@ -235,7 +224,7 @@ export function listChannelThreads(db, channelId, { now = Date.now(), limit = 20
     const decision = rules.length ? replay(rules, { threadId: t.id, channelId: t.channel_id, userId: t.author_id }, { now }) : { hidden: false, reason: 'no_rules', candidates: [] };
     return inboxItem(db, t, decision, getTriage(db, t.id), meId, false, meUsername, now);
   });
-  return { channel: { id: ch.id, name: str(ch.name), display_name: cleanChannelLabel(ch) || str(ch.name) }, items, total: items.length };
+  return { channel: { id: ch.id, name: str(ch.name), display_name: resolveChannelDisplay(db, ch, meId) || str(ch.name) }, items, total: items.length };
 }
 
 export function threadView(db, threadId, { now = Date.now(), expandBursts = false, limit = 200, beforeSeq = null } = {}) {
@@ -264,14 +253,19 @@ export function threadView(db, threadId, { now = Date.now(), expandBursts = fals
   const posts = descRows.reverse();
   const oldestSeq = posts.length ? num(posts[0].seq) : null;
   const decision = decide(db, { threadId: t.id, channelId: t.channel_id, userId: t.author_id }, { now });
-  const passport = getPassport(db, t.id);
+  const existingPassport = getPassport(db, t.id);
   const triage = getTriage(db, t.id);
   const lastUid = posts.length ? str(posts[posts.length - 1].user_id) : '';
-  const needsReply = evaluateNeedsReply(db, t, channel, { meId, meUsername, triage, passport, lastUid, now });
+  const lastIsMe = Boolean(lastUid && (lastUid === 'me' || (meId && lastUid === meId)));
+  const needsReply = evaluateNeedsReply(db, t, channel, { meId, meUsername, triage, passport: existingPassport, lastUid, now });
+  const cleanChannel = resolveChannelDisplay(db, channel, meId, str(posts[0]?.author_name));
+  const passport = buildAutoPassport(db, t, channel, posts, {
+    meId, meLabel: userDisplayName(meInfo.user), replyEval: needsReply, triage, existing: existingPassport, channelDisplay: cleanChannel,
+  });
   return {
     thread: mapThread(t),
-    channel: channel ? { id: channel.id, type: channel.type, name: channel.name, resolved_display_name: channel.resolved_display_name, notify_enabled: num(channel.notify_enabled, 1), sound_enabled: num(channel.sound_enabled, 0), is_alert: num(channel.is_alert, 0) } : null,
-    passport, triage, decision, needs_reply: needsReply,
+    channel: channel ? { id: channel.id, type: channel.type, name: str(channel.type) === 'D' ? cleanChannel : channel.name, resolved_display_name: cleanChannel, notify_enabled: num(channel.notify_enabled, 1), sound_enabled: num(channel.sound_enabled, 0), is_alert: num(channel.is_alert, 0) } : null,
+    passport, triage, decision, needs_reply: needsReply, last_is_me: lastIsMe,
     items: collapsePosts(posts, expandBursts, meId), posts_count: totalPosts, window_count: posts.length,
     oldest_seq: oldestSeq, has_more_before: oldestSeq !== null && minSeq !== null && oldestSeq > minSeq,
     me_user_id: meId, bursts: totalPosts <= 400 ? burstSummaries(db, t.id) : [],

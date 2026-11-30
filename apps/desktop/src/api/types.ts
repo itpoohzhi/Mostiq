@@ -88,11 +88,18 @@ export interface ThreadPassport {
   title_source: 'manual' | 'auto' | 'llm';
   gist: string;
   pains: string[];
+  points?: string[];
+  tags?: string[];
+  owner?: string | null;
+  next_step?: string | null;
+  participants?: string[];
+  posts_count?: number;
+  auto_generated?: boolean;
   status: string;
   channel_name?: string | null;
   resolved_display_name?: string | null;
   is_dm?: boolean;
-  enriched_at?: string | null;
+  enriched_at?: string | number | null;
 }
 
 export type Passport = ThreadPassport;
@@ -102,6 +109,7 @@ export interface ThreadDetail {
   messages: ThreadMessage[];
   passport: ThreadPassport | null;
   triage_status?: string;
+  last_is_me?: boolean;
   needs_reply_code?: string | null;
   needs_reply_reason?: string | null;
   total_posts?: number;

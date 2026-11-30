@@ -1,7 +1,18 @@
 .tabs-search { margin-left: auto; display: flex; align-items: center; gap: 6px; min-width: 0; }
 .tabs-search-input { width: 170px; min-width: 110px; max-width: 24vw; }
 .sticky-passport-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sticky-passport-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; font-size: 12px; color: var(--fg-muted); }
+.sticky-passport-gist { margin-top: 4px; font-size: 13px; color: var(--fg-default); line-height: 1.35; }
+.sticky-next-step { color: var(--accent-primary); font-weight: 500; }
 .sticky-passport-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 52ch; }
+.passport-card { display: flex; flex-direction: column; gap: 10px; margin: 10px 0; }
+.passport-block { background: var(--bg-panel-2); border: 1px solid var(--border-default); border-radius: 8px; padding: 8px 10px; }
+.passport-block h4 { margin: 0 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--fg-muted); }
+.passport-block p { margin: 0; font-size: 13px; line-height: 1.4; }
+.msg-reply-actions { margin-left: auto; display: inline-flex; gap: 4px; }
+.msg-action-btn { padding: 1px 6px; font-size: 11px; border-radius: 6px; opacity: 0.85; }
+.msg-action-btn:hover { opacity: 1; }
+.triage-thread-badge { margin-left: auto; align-self: center; font-size: 12px; }
 .side-panel { min-width: 0; overflow-y: auto; overflow-x: hidden; }
 .side-panel button, .side-panel input, .side-panel select { max-width: 100%; }
 .message-highlighted { border-color: var(--accent-primary) !important; box-shadow: 0 0 0 2px rgba(79, 140, 255, 0.35); }

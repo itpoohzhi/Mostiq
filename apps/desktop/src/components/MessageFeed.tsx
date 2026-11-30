@@ -62,7 +62,19 @@ function isOwnMessage(message: ThreadMessage): boolean {
   return Boolean(message.is_me) || message.user_id === 'me';
 }
 
-const MessageRow = memo(function MessageRow({ message, highlighted = false }: { message: ThreadMessage; highlighted?: boolean }) {
+const MessageRow = memo(function MessageRow({
+  message,
+  highlighted = false,
+  canMarkReply = false,
+  onMarkAnswered,
+  onMarkNoReply,
+}: {
+  message: ThreadMessage;
+  highlighted?: boolean;
+  canMarkReply?: boolean;
+  onMarkAnswered?: () => void;
+  onMarkNoReply?: () => void;
+}) {
   const mine = isOwnMessage(message);
   const cls = [mine ? 'message message-mine' : 'message message-other', highlighted ? 'message-highlighted' : ''].filter(Boolean).join(' ');
   return (
@@ -71,6 +83,20 @@ const MessageRow = memo(function MessageRow({ message, highlighted = false }: { 
         {mine ? <span className="me-pill">Вы ✓✓</span> : null}
         <strong>{message.author}</strong>
         <span className="muted-text">{formatTime(message.ts)}</span>
+        {!mine && canMarkReply && (onMarkAnswered || onMarkNoReply) && (
+          <span className="msg-reply-actions">
+            {onMarkAnswered && (
+              <button type="button" className="msg-action-btn" data-testid="msg-answered-btn" onClick={onMarkAnswered}>
+                ✓ Ответил
+              </button>
+            )}
+            {onMarkNoReply && (
+              <button type="button" className="msg-action-btn" data-testid="msg-no-reply-btn" onClick={onMarkNoReply}>
+                ✕ Без ответа
+              </button>
+            )}
+          </span>
+        )}
       </header>
       <p>{message.text}</p>
     </article>
@@ -85,6 +111,9 @@ export interface MessageFeedProps {
   totalPosts?: number;
   hasMoreBefore?: boolean;
   loadingMore?: boolean;
+  canMarkReply?: boolean;
+  onMarkAnswered?: () => void;
+  onMarkNoReply?: () => void;
   onLoadMore?: () => void;
 }
 
@@ -96,6 +125,9 @@ export default function MessageFeed({
   totalPosts,
   hasMoreBefore = false,
   loadingMore = false,
+  canMarkReply = false,
+  onMarkAnswered,
+  onMarkNoReply,
   onLoadMore,
 }: MessageFeedProps) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -179,7 +211,7 @@ export default function MessageFeed({
                 }}
               >
                 {item.kind === 'message' ? (
-                  <MessageRow message={item.message} highlighted={item.id === highlightMessageId} />
+                  <MessageRow message={item.message} highlighted={item.id === highlightMessageId} canMarkReply={canMarkReply} onMarkAnswered={onMarkAnswered} onMarkNoReply={onMarkNoReply} />
                 ) : (() => {
                   const open = Boolean(expanded[item.id]);
                   const label = `${item.messages.length} ${plural(item.messages.length, ['сообщение', 'сообщения', 'сообщений'])}`;
@@ -198,7 +230,7 @@ export default function MessageFeed({
                       <span className="muted-text">
                         {formatTime(item.startTs)}–{formatTime(item.endTs)}
                       </span>
-                      {open && item.messages.map((message) => <MessageRow key={message.id} message={message} highlighted={message.id === highlightMessageId} />)}
+                      {open && item.messages.map((message) => <MessageRow key={message.id} message={message} highlighted={message.id === highlightMessageId} canMarkReply={canMarkReply} onMarkAnswered={onMarkAnswered} onMarkNoReply={onMarkNoReply} />)}
                     </div>
                   );
                 })()}

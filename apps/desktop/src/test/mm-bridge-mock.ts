@@ -36,7 +36,7 @@ export function createInitialState(): MockState {
   return {
     threads: [
       { id: 't1', title: 'Релиз SDK 2.0', channel_name: 'sdk-dev', is_dm: false, unread: 4, status: 'needs_reply' },
-      { id: 't2', title: 'Анна Петрова', resolved_display_name: 'Анна Петрова', is_dm: true, unread: 1, status: 'active' },
+      { id: 't2', title: 'Анна Петрова', resolved_display_name: 'Анна Петрова', is_dm: true, unread: 1, status: 'active', last_is_me: true },
     ],
     messages: [
       { id: 'm1', author: 'Иван', text: 'Сборка упала', ts: BASE_TS },
@@ -103,7 +103,7 @@ function routeThread(call: MockCall, state: MockState): unknown {
   if (suffix === '/passport') return state.passport;
   if (suffix === '/explain') return state.explain;
   if (suffix === '/triage') return { ok: true, action: call.body?.action ?? 'done' };
-  return { id: match?.[1] ?? 't1', messages: state.messages, passport: state.passport };
+  return { id: match?.[1] ?? 't1', messages: state.messages, passport: state.passport, last_is_me: match?.[1] === 't2' };
 }
 
 function routeMute(call: MockCall, state: MockState): unknown {

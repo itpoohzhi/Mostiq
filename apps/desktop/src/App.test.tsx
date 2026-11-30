@@ -46,9 +46,12 @@ describe('Sticky Passport & Панель Паспорта', () => {
 
     fireEvent.click(within(sticky).getByRole('button', { name: 'Паспорт треда' }));
     const panel = await screen.findByTestId('passport-panel');
+    expect(within(panel).getByTestId('passport-summary-view')).toBeTruthy();
+    expect(within(panel).getByTestId('passport-place').textContent).toBe('sdk-dev');
+
+    fireEvent.click(within(panel).getByTestId('passport-edit-btn'));
     const title = within(panel).getByLabelText('Заголовок треда') as HTMLInputElement;
     expect(title.value).toBe('Релиз SDK 2.0');
-    expect(within(panel).getByTestId('passport-place').textContent).toBe('sdk-dev');
 
     fireEvent.change(title, { target: { value: 'Мой релиз SDK' } });
     fireEvent.change(within(panel).getByLabelText('Ответственный'), { target: { value: '@ivan' } });
@@ -64,8 +67,9 @@ describe('Sticky Passport & Панель Паспорта', () => {
     expect(within(panel).getByTestId('title-lock-hint')).toBeTruthy();
 
     fireEvent.click(within(panel).getByRole('button', { name: 'Обновить паспорт' }));
-    await screen.findByText('LLM: релиз сдвинут на пятницу');
+    await within(panel).findByText('LLM: релиз сдвинут на пятницу');
     expect(mock.calls.some((call) => call.method === 'POST' && call.path === '/threads/t1/passport/enrich')).toBe(true);
+    fireEvent.click(within(panel).getByTestId('passport-edit-btn'));
     expect((within(panel).getByLabelText('Заголовок треда') as HTMLInputElement).value).toBe('Мой релиз SDK');
   });
 
@@ -191,6 +195,12 @@ describe('Настройки: Channel alert/mute, Anti-Noise & LLM (has_token)',
     await waitFor(() => {
       expect(mock.calls.some((call) => call.method === 'POST' && call.path.endsWith('/triage') && JSON.stringify(call.body).includes('no_reply_needed'))).toBe(true);
     });
+
+    // В треде где последнее сообщение моё — кнопок Ответил / Ответ не требуется быть не должно
+    fireEvent.click(screen.getByRole('button', { name: /Анна Петрова/ }));
+    await waitFor(() => expect(screen.getByTestId('triage-reply-reason').textContent).toContain('Вы уже ответили'));
+    expect(screen.queryByTestId('triage-answered-btn')).toBeNull();
+    expect(screen.queryByTestId('triage-no-reply-btn')).toBeNull();
   });
 });
 

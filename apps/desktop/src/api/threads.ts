@@ -83,10 +83,14 @@ function normalizePassport(
       : Array.isArray(value.pain_points)
         ? value.pain_points as string[]
         : [],
-    channel_name: String(value.channel_name ?? channel?.name ?? '') || undefined,
+    points: Array.isArray(value.points) ? value.points as string[] : undefined,
+    tags: Array.isArray(value.tags) ? value.tags as string[] : undefined,
+    participants: Array.isArray(value.participants) ? value.participants as string[] : undefined,
+    auto_generated: value.auto_generated == null ? undefined : Boolean(value.auto_generated),
+    channel_name: String(value.channel_name ?? channel?.resolved_display_name ?? channel?.name ?? '').replace(/^[^_]+__[^_]+$/, 'Личные сообщения') || undefined,
     resolved_display_name: String(
       value.resolved_display_name ?? channel?.resolved_display_name ?? '',
-    ) || undefined,
+    ).replace(/^[^_]+__[^_]+$/, 'Личные сообщения') || undefined,
     is_dm: Boolean(value.is_dm ?? channel?.type === 'D'),
   };
 }
@@ -161,11 +165,13 @@ export async function fetchThread(
 
   const triageRec = (record.triage as Record<string, unknown>) ?? null;
   const replyRec = (record.needs_reply as Record<string, unknown>) ?? null;
+  const lastMsg = messages[messages.length - 1];
   return {
     id,
     messages,
     passport,
     triage_status: triageRec?.status ? String(triageRec.status) : undefined,
+    last_is_me: record.last_is_me != null ? Boolean(record.last_is_me) : Boolean(lastMsg?.is_me),
     needs_reply_code: replyRec?.code ? String(replyRec.code) : null,
     needs_reply_reason: replyRec?.reason ? String(replyRec.reason) : null,
     total_posts: record.posts_count == null ? messages.length : Number(record.posts_count),
