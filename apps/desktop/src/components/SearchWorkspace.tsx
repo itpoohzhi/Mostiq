@@ -1,0 +1,117 @@
+import { useEffect, useMemo, useRef } from 'react';
+import type { SearchHit } from '../api';
+
+export type SearchHitItem = SearchHit & {
+  visited?: boolean;
+  is_visited?: boolean;
+  post_id?: string;
+};
+
+interface Props {
+  query: string;
+  llmAssist: boolean;
+  hits: SearchHitItem[];
+  llmAnswer: string | null;
+  visitedIds: Record<string, boolean>;
+  loading: boolean;
+  error: string | null;
+  focusSignal: number;
+  onQueryChange: (value: string) => void;
+  onLlmAssistChange: (value: boolean) => void;
+  onSelectHit: (hit: SearchHitItem) => void;
+}
+
+function groupHits(hits: SearchHitItem[]) {
+  const map = new Map<string, { title: string; hits: SearchHitItem[] }>();
+  for (const hit of hits) {
+    const entry = map.get(hit.thread_id) ?? { title: hit.thread_title, hits: [] };
+    entry.hits.push(hit);
+    map.set(hit.thread_id, entry);
+  }
+  return [...map.entries()];
+}
+
+export default function SearchWorkspace({
+  query,
+  llmAssist,
+  hits,
+  llmAnswer,
+  visitedIds,
+  loading,
+  error,
+  focusSignal,
+  onQueryChange,
+  onLlmAssistChange,
+  onSelectHit,
+}: Props) {
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (focusSignal > 0) inputRef.current?.focus();
+  }, [focusSignal]);
+
+  const groups = useMemo(() => groupHits(hits), [hits]);
+  const ready = query.trim().length >= 2;
+
+  return (
+    <section className="search-workspace" data-testid="search-workspace" aria-label="Поиск по тредам">
+      <div className="search-controls">
+        <input
+          ref={inputRef}
+          className="search-input"
+          aria-label="Поисковый запрос"
+          placeholder="Поиск FTS5 по тредам…"
+          value={query}
+          onChange={(event) => onQueryChange(event.target.value)}
+        />
+        <label className="field-inline">
+          <input
+            type="checkbox"
+            aria-label="LLM-ассистент поиска"
+            checked={llmAssist}
+            onChange={(event) => onLlmAssistChange(event.target.checked)}
+          />
+          LLM-ассистент (llm=1)
+        </label>
+      </div>
+      {error && <p role="alert" className="error">{error}</p>}
+      {loading && <p className="muted-text">Ищу…</p>}
+      {!ready && <p className="muted-text">Введите минимум 2 символа</p>}
+      {ready && !loading && groups.length === 0 && <p className="empty">Ничего не найдено</p>}
+      {llmAnswer && (
+        <div className="search-llm-answer" data-testid="search-llm-answer">
+          {llmAnswer}
+        </div>
+      )}
+      <div className="search-results">
+        {groups.map(([threadId, group]) => (
+          <section className="search-group" data-testid="search-group" key={threadId}>
+            <h3>{group.title}</h3>
+            <ul>
+              {group.hits.map((hit) => {
+                const visited = Boolean(visitedIds[hit.message_id] || hit.visited || hit.is_visited);
+                return (
+                  <li key={hit.message_id}>
+                    <button
+                      type="button"
+                      className={visited ? 'search-hit is-visited' : 'search-hit'}
+                      data-testid={`search-hit-${hit.message_id}`}
+                      onClick={() => onSelectHit(hit)}
+                    >
+                      <span>{hit.snippet}</span>
+                      {visited && (
+                        <span className="visited-badge" data-testid="visited-badge">
+                          Просмотрено
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ))}
+      </div>
+    </section>
+  );
+}

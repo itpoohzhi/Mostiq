@@ -1,0 +1,79 @@
+// Окна и политика сессии: жёсткая изоляция рендерера, loopback-only сеть.
+import { BrowserWindow, Menu, session } from 'electron';
+import path from 'node:path';
+import {
+  WEB_PREFERENCES,
+  DEFAULT_CORE_PORT,
+  REQUEST_FILTER_URLS,
+  createBeforeRequestHandler,
+  isAllowedNavigation,
+} from './security.mjs';
+
+export function hardenSession(ses = session.defaultSession, { allowedPorts = [DEFAULT_CORE_PORT] } = {}) {
+  ses.setSpellCheckerEnabled(false);
+  ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+  ses.setPermissionCheckHandler(() => false);
+  // Из рендерера физически невозможен выход за пределы разрешённых loopback-портов.
+  ses.webRequest.onBeforeRequest(
+    { urls: REQUEST_FILTER_URLS },
+    createBeforeRequestHandler({ allowedPorts }),
+  );
+}
+
+// Пустая политика ({}) запрещает любую навигацию; программный loadURL это не затрагивает.
+export function guardContents(contents, policy = {}) {
+  const guard = (event, url) => {
+    if (!isAllowedNavigation(url, policy)) event.preventDefault();
+  };
+  contents.on('will-navigate', guard);
+  contents.on('will-redirect', guard);
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  contents.on('will-attach-webview', (event) => event.preventDefault());
+}
+
+export function enableEditShortcuts(contents) {
+  contents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || !(input.meta || input.control) || input.alt) return;
+    const map = { KeyV: 'paste', KeyC: 'copy', KeyX: 'cut', KeyA: 'selectAll' };
+    const action = map[input.code] || (input.code === 'KeyZ' ? (input.shift ? 'redo' : 'undo') : null);
+    if (action && typeof contents[action] === 'function') {
+      contents[action]();
+      event.preventDefault();
+    }
+  });
+}
+
+export function createMainWindow({ appRoot, preloadPath, devServerUrl = '', onClosed }) {
+  const win = new BrowserWindow({
+    width: 1280,
+    height: 860,
+    show: false,
+    backgroundColor: '#10131a',
+    webPreferences: {
+      ...WEB_PREFERENCES,
+      preload: preloadPath,
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      backgroundThrottling: true,
+    },
+  });
+  guardContents(win.webContents, { devServerUrl, appRoot });
+  enableEditShortcuts(win.webContents);
+  win.webContents.on('context-menu', (_e, params) => {
+    if (!params.isEditable && !params.selectionText) return;
+    Menu.buildFromTemplate([
+      { role: 'cut', enabled: params.editFlags.canCut },
+      { role: 'copy', enabled: params.editFlags.canCopy },
+      { role: 'paste', enabled: params.editFlags.canPaste },
+      { role: 'selectAll', enabled: params.editFlags.canSelectAll },
+    ]).popup({ window: win });
+  });
+  if (devServerUrl) win.loadURL(devServerUrl);
+  else win.loadFile(path.join(appRoot, 'dist', 'index.html'));
+  win.once('ready-to-show', () => win.show());
+  win.on('closed', () => {
+    if (typeof onClosed === 'function') onClosed();
+  });
+  return win;
+}

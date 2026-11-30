@@ -1,0 +1,26 @@
+{
+  "name": "mostiq-cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Тонкий CLI поверх HTTP API локального mm-core (100% read-only к корпоративному Mattermost)",
+  "bin": {
+    "mostiq": "src/cli.js",
+    "mostiq-cli": "src/cli.js"
+  },
+  "exports": {
+    ".": "./src/cli.js",
+    "./client": "./src/client.js",
+    "./config": "./src/config.js"
+  },
+  "files": [
+    "src"
+  ],
+  "engines": {
+    "node": ">=26.0.0"
+  },
+  "scripts": {
+    "start": "node src/cli.js"
+  },
+  "license": "UNLICENSED"
+}

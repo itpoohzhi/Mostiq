@@ -1,0 +1,94 @@
+export * from './api/types';
+export * from './api/client';
+export * from './api/threads';
+export * from './api/search';
+export * from './api/settings';
+
+import { apiFetch, getCoreConfig } from './api/client';
+import {
+  enrichThreadPassport,
+  explainThread,
+  fetchChannelThreads,
+  fetchChannels,
+  fetchInbox,
+  fetchPassport,
+  fetchThread,
+  setTriage,
+  updatePassport,
+} from './api/threads';
+import {
+  clearSearchVisited,
+  fetchSearchVisited,
+  markSearchVisited,
+  searchMessages,
+} from './api/search';
+import {
+  createMuteRule,
+  detectAlertChannels,
+  fetchLlmSettings,
+  fetchNotificationSettings,
+  listMuteRules,
+  replayMuteRules,
+  testLlmSettings,
+  undoMuteAudit,
+  updateChannelNotifications,
+  updateLlmSettings,
+  updateNotificationSettings,
+} from './api/settings';
+import type {
+  MuteRule,
+  NotificationItem,
+  Passport,
+  ThreadDetail,
+  ThreadPassport,
+} from './api/types';
+
+export const api = {
+  health: () => apiFetch<{ ok: boolean }>('/health'),
+  status: getCoreConfig,
+  inbox: fetchInbox,
+  channels: fetchChannels,
+  channelThreads: fetchChannelThreads,
+  thread: fetchThread,
+  search: searchMessages,
+  passport: fetchPassport,
+  savePassport: updatePassport,
+  enrich: enrichThreadPassport,
+  triage: setTriage,
+  explain: explainThread,
+  searchVisited: fetchSearchVisited,
+  markSearchVisited,
+  clearSearchVisited,
+  muteRules: listMuteRules,
+  createMuteRule,
+  undo: undoMuteAudit,
+  replay: replayMuteRules,
+  getLlmSettings: fetchLlmSettings,
+  saveLlmSettings: updateLlmSettings,
+  updateLlmSettings,
+  testLlmSettings,
+  getNotificationPolicy: fetchNotificationSettings,
+  saveNotificationPolicy: updateNotificationSettings,
+  updateChannelNotifications,
+  saveChannelSettings: updateChannelNotifications,
+  detectAlertChannels,
+  notifications: async () => {
+    const raw = await apiFetch<unknown>('/notifications');
+    const record = (raw ?? {}) as Record<string, unknown>;
+    const notifications = Array.isArray(raw)
+      ? raw as NotificationItem[]
+      : Array.isArray(record.notifications)
+        ? record.notifications as NotificationItem[]
+        : Array.isArray(record.items)
+          ? record.items as NotificationItem[]
+          : [];
+    return { notifications };
+  },
+  notificationAction: (id: string, action: string) =>
+    apiFetch<{ ok: boolean }>(`/notifications/${encodeURIComponent(id)}/action`, {
+      method: 'POST',
+      body: { action },
+    }),
+};
+
+export type { Passport, ThreadDetail, ThreadPassport, MuteRule };
