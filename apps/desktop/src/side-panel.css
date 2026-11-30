@@ -4,6 +4,8 @@
 .sticky-passport-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 52ch; }
 .side-panel { min-width: 0; overflow-y: auto; overflow-x: hidden; }
 .side-panel button, .side-panel input, .side-panel select { max-width: 100%; }
+.message-highlighted { border-color: var(--accent-primary) !important; box-shadow: 0 0 0 2px rgba(79, 140, 255, 0.35); }
+.channel-section-title { font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--fg-muted); margin: 8px 4px 4px; }
 
 .search-hit.is-visited {
   background: var(--visited-bg);

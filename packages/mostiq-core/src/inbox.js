@@ -112,15 +112,30 @@ export function collapsePosts(posts, expandBursts = false, meId = '') {
   });
 }
 
+function cleanChannelLabel(channel, fallbackAuthor = '') {
+  if (!channel) return fallbackAuthor || '';
+  const dn = str(channel.display_name);
+  const rdn = str(channel.resolved_display_name);
+  const nm = str(channel.name);
+  if (str(channel.type) === 'D') {
+    if (dn && !dn.includes('__')) return dn;
+    if (rdn && !rdn.includes('__')) return rdn;
+    if (fallbackAuthor && !fallbackAuthor.includes('__')) return fallbackAuthor;
+  }
+  return rdn || dn || nm;
+}
+
 function inboxItem(db, t, decision, triage, meId = '', includeBursts = false) {
   const channel = db.prepare('SELECT * FROM channels WHERE id = ?').get(t.channel_id);
   const passport = getPassport(db, t.id);
   const last = db.prepare('SELECT message, user_id FROM posts WHERE thread_id = ? ORDER BY create_at DESC, seq DESC LIMIT 1').get(t.id);
   const author = db.prepare('SELECT * FROM users WHERE id = ?').get(t.author_id);
+  const authorLabel = userDisplayName(author);
   const lastUid = last ? str(last.user_id) : '';
   return {
     thread_id: t.id, channel_id: t.channel_id,
-    channel_name: channel ? str(channel.resolved_display_name || channel.name) : t.channel_id,
+    channel_name: cleanChannelLabel(channel, authorLabel) || t.channel_id,
+    resolved_display_name: cleanChannelLabel(channel, authorLabel) || t.channel_id,
     channel_type: channel ? str(channel.type) : '',
     channel_notify_enabled: channel ? num(channel.notify_enabled, 1) : 1,
     channel_sound_enabled: channel ? num(channel.sound_enabled, 0) : 0,
@@ -143,39 +158,25 @@ function inboxItem(db, t, decision, triage, meId = '', includeBursts = false) {
 
 function queryTabCandidates(db, tab, meId, meUsername, scanLimit) {
   if (tab === 'pinned') {
-    return db.prepare(`SELECT t.* FROM threads t JOIN triage_state ts ON ts.thread_id = t.id
-      WHERE ts.pinned = 1 ORDER BY t.last_post_at DESC, t.id DESC LIMIT ?`).all(scanLimit);
+    return db.prepare('SELECT t.* FROM threads t JOIN triage_state ts ON ts.thread_id = t.id WHERE ts.pinned = 1 ORDER BY t.last_post_at DESC, t.id DESC LIMIT ?').all(scanLimit);
   }
   const ftsMention = meUsername ? `"@${meUsername.toLowerCase().replace(/"/g, '')}"` : '';
   if (tab === 'mentions') {
     if (ftsMention) {
-      return db.prepare(`SELECT t.* FROM threads t
-        WHERE t.mentions_count > 0
-           OR t.id IN (SELECT DISTINCT thread_id FROM posts_fts WHERE posts_fts MATCH ?)
-        ORDER BY t.last_post_at DESC, t.id DESC LIMIT ?`).all(ftsMention, scanLimit);
+      return db.prepare('SELECT t.* FROM threads t WHERE t.mentions_count > 0 OR t.id IN (SELECT DISTINCT thread_id FROM posts_fts WHERE posts_fts MATCH ?) ORDER BY t.last_post_at DESC, t.id DESC LIMIT ?').all(ftsMention, scanLimit);
     }
     return db.prepare('SELECT * FROM threads WHERE mentions_count > 0 ORDER BY last_post_at DESC, id DESC LIMIT ?').all(scanLimit);
   }
   if (tab === 'needs_reply') {
     if (!meId && !ftsMention) {
-      return db.prepare(`SELECT t.* FROM threads t LEFT JOIN thread_passports tp ON tp.thread_id = t.id
-        WHERE tp.status = 'needs_reply' OR t.mentions_count > 0 OR t.is_following > 0
-        ORDER BY t.last_post_at DESC, t.id DESC LIMIT ?`).all(scanLimit);
+      return db.prepare("SELECT t.* FROM threads t LEFT JOIN thread_passports tp ON tp.thread_id = t.id WHERE tp.status = 'needs_reply' OR t.mentions_count > 0 OR t.is_following > 0 ORDER BY t.last_post_at DESC, t.id DESC LIMIT ?").all(scanLimit);
     }
-    const sql = `SELECT t.* FROM threads t
-      JOIN channels c ON c.id = t.channel_id
-      LEFT JOIN thread_passports tp ON tp.thread_id = t.id
-      WHERE tp.status = 'needs_reply'
-         OR c.type = 'D'
-         OR t.mentions_count > 0
-         OR t.is_following > 0
-         ${meId ? 'OR t.id IN (SELECT DISTINCT thread_id FROM posts WHERE user_id = ?)' : ''}
-         ${ftsMention ? 'OR t.id IN (SELECT DISTINCT thread_id FROM posts_fts WHERE posts_fts MATCH ?)' : ''}
+    const sql = `SELECT t.* FROM threads t JOIN channels c ON c.id = t.channel_id LEFT JOIN thread_passports tp ON tp.thread_id = t.id
+      WHERE tp.status = 'needs_reply' OR c.type = 'D' OR t.mentions_count > 0 OR t.is_following > 0
+      ${meId ? 'OR t.id IN (SELECT DISTINCT thread_id FROM posts WHERE user_id = ?)' : ''}
+      ${ftsMention ? 'OR t.id IN (SELECT DISTINCT thread_id FROM posts_fts WHERE posts_fts MATCH ?)' : ''}
       ORDER BY t.last_post_at DESC, t.id DESC LIMIT ?`;
-    const args = [];
-    if (meId) args.push(meId);
-    if (ftsMention) args.push(ftsMention);
-    args.push(scanLimit);
+    const args = [...(meId ? [meId] : []), ...(ftsMention ? [ftsMention] : []), scanLimit];
     return db.prepare(sql).all(...args);
   }
   return db.prepare('SELECT * FROM threads ORDER BY last_post_at DESC, id DESC LIMIT ?').all(scanLimit);
@@ -220,7 +221,7 @@ export function listChannels(db, { limit = 500 } = {}) {
     GROUP BY c.id ORDER BY last_post_at DESC, c.id ASC LIMIT ?`).all(max);
   const channels = rows.map((r) => ({
     id: r.id, type: str(r.type), name: str(r.name),
-    display_name: str(r.resolved_display_name || r.display_name || r.name || r.id),
+    display_name: cleanChannelLabel(r) || str(r.id),
     notify_enabled: num(r.notify_enabled, 1), sound_enabled: num(r.sound_enabled, 0), is_alert: num(r.is_alert, 0),
     threads_count: num(r.threads_count, 0), unread_count: num(r.unread_count, 0), last_post_at: num(r.last_post_at, 0),
   }));

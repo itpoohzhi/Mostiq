@@ -65,25 +65,28 @@ export default function ChannelBrowser({ selectedThreadId, onSelectThread }: Pro
         <div>
           {loading && <p className="muted-text">Загрузка каналов…</p>}
           {!loading && channels.length === 0 && <p className="empty">Каналов пока нет</p>}
-          <ul>
-            {channels.map((ch) => (
-              <li key={ch.id}>
-                <button
-                  type="button"
-                  data-testid={`channel-item-${ch.id}`}
-                  className="thread-item"
-                  onClick={() => setActiveChannel(ch)}
-                >
-                  <span className="thread-title">#{ch.display_name || ch.name}</span>
-                  <span className="thread-meta-row">
-                    <span className="thread-meta">топиков: {ch.threads_count}</span>
-                    {ch.is_alert ? <span className="alert-badge">ALERT</span> : null}
-                    {ch.notify_enabled === 0 ? <span className="muted-badge">MUTE</span> : null}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
+          {[
+            { title: 'Каналы (#)', list: channels.filter((c) => c.type !== 'D'), prefix: '#' },
+            { title: 'Личные сообщения (ЛС)', list: channels.filter((c) => c.type === 'D'), prefix: '💬' },
+          ].filter((grp) => grp.list.length > 0).map((grp) => (
+            <div key={grp.title}>
+              <p className="channel-section-title">{grp.title}</p>
+              <ul>
+                {grp.list.map((ch) => (
+                  <li key={ch.id}>
+                    <button type="button" data-testid={`channel-item-${ch.id}`} className="thread-item" onClick={() => setActiveChannel(ch)}>
+                      <span className="thread-title">{grp.prefix} {ch.display_name || ch.name}</span>
+                      <span className="thread-meta-row">
+                        <span className="thread-meta">топиков: {ch.threads_count}</span>
+                        {ch.is_alert ? <span className="alert-badge">ALERT</span> : null}
+                        {ch.notify_enabled === 0 ? <span className="muted-badge">MUTE</span> : null}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
         </div>
       )}
     </aside>

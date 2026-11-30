@@ -34,6 +34,9 @@ export default function App() {
   const [sidePanelOpen, setSidePanelOpen] = useState(true);
   const [sideTab, setSideTab] = useState<SidePanelTab>('search');
   const [focusSignal] = useState(0);
+  const [targetMessageId, setTargetMessageId] = useState<string | null>(null);
+  const [scrollNonce, setScrollNonce] = useState(0);
+  const autoEnrichedRef = useRef<Set<string>>(new Set());
   const [channelOverrides, setChannelOverrides] = useState<Record<string, ChannelSettings>>({});
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -69,12 +72,18 @@ export default function App() {
       return;
     }
     let alive = true;
-    Promise.all([api.thread(selectedId), api.passport(selectedId).catch(() => null)])
+    Promise.all([api.thread(selectedId, { limit: targetMessageId ? 500 : 200 }), api.passport(selectedId).catch(() => null)])
       .then(([threadData, passportData]) => {
         if (!alive) return;
         setError(null);
         setDetail(threadData);
-        setPassport(mergePassport(threadData.passport as ExtendedPassport, passportData as ExtendedPassport));
+        const merged = mergePassport(threadData.passport as ExtendedPassport, passportData as ExtendedPassport);
+        setPassport(merged);
+        if (threadData.messages.length > 0 && !merged?.enriched_at && !merged?.gist && !autoEnrichedRef.current.has(selectedId)) {
+          autoEnrichedRef.current.add(selectedId);
+          const fn = (api as unknown as ApiDynamic).enrichThreadPassport ?? api.enrich;
+          void fn?.(selectedId).then((u) => { if (alive && u) setPassport((p) => mergePassport(p, u as ExtendedPassport)); }).catch(() => {});
+        }
       })
       .catch((err) => { if (alive) setError(String(err)); });
     return () => { alive = false; };
@@ -174,6 +183,9 @@ export default function App() {
   const handleSelectHit = useCallback((hit: SearchHitItem) => {
     setVisitedIds((prev) => ({ ...prev, [hit.message_id]: true }));
     setSelectedId(hit.thread_id);
+    setTargetMessageId(hit.message_id);
+    setScrollNonce((n) => n + 1);
+    setNavMode('inbox');
     const apiMap = api as unknown as ApiDynamic;
     const payload = { query: searchQuery.trim(), message_id: hit.message_id, thread_id: hit.thread_id };
     const bridge = getBridge() as unknown as { request?: (m: string, p: string, b?: unknown) => Promise<unknown> };
@@ -226,25 +238,13 @@ export default function App() {
         <button type="button" data-testid="toggle-channels-btn" onClick={() => setNavMode((m) => (m === 'inbox' ? 'channels' : 'inbox'))}>
           {navMode === 'channels' ? 'Триаж' : 'Каналы'}
         </button>
-        <button type="button" data-testid="mm-connect-topbar-btn" onClick={() => { setSidePanelOpen(true); setSideTab('settings'); }}>
-          Подключить MM
-        </button>
-        <button type="button" aria-expanded={sidePanelOpen} onClick={() => setSidePanelOpen((v) => !v)}>
-          {sidePanelOpen ? 'Скрыть панель' : 'Боковая панель'}
-        </button>
+        <button type="button" data-testid="mm-connect-topbar-btn" onClick={() => { setSidePanelOpen(true); setSideTab('settings'); }}>Подключить MM</button>
+        <button type="button" aria-expanded={sidePanelOpen} onClick={() => setSidePanelOpen((v) => !v)}>{sidePanelOpen ? 'Скрыть панель' : 'Боковая панель'}</button>
       </header>
       <Tabs
-        value={tab}
-        onChange={setTab}
-        searchQuery={searchQuery}
-        searchLlm={searchLlm}
-        onSearchQueryChange={(val) => {
-          setSearchQuery(val);
-          if (val.trim().length >= 2) { setSidePanelOpen(true); setSideTab('search'); }
-        }}
-        onSearchLlmChange={setSearchLlm}
-        onOpenSearch={openSearch}
-        searchInputRef={searchInputRef}
+        value={tab} onChange={setTab} searchQuery={searchQuery} searchLlm={searchLlm}
+        onSearchQueryChange={(val) => { setSearchQuery(val); if (val.trim().length >= 2) { setSidePanelOpen(true); setSideTab('search'); } }}
+        onSearchLlmChange={setSearchLlm} onOpenSearch={openSearch} searchInputRef={searchInputRef}
       />
       {notifications.filter((item) => item.title || item.body).length > 0 && (
         <section className="notifications" aria-label="Уведомления">
@@ -258,26 +258,20 @@ export default function App() {
       )}
       <div className={sidePanelOpen ? 'layout workspace-grid' : 'layout'}>
         {navMode === 'channels'
-          ? <ChannelBrowser selectedThreadId={selectedId} onSelectThread={setSelectedId} />
-          : <ThreadList threads={threads} selectedId={selectedId} onSelect={setSelectedId} />}
+          ? <ChannelBrowser selectedThreadId={selectedId} onSelectThread={(id) => { setTargetMessageId(null); setSelectedId(id); }} />
+          : <ThreadList threads={threads} selectedId={selectedId} onSelect={(id) => { setTargetMessageId(null); setSelectedId(id); }} />}
         <main className="thread-pane">
-          <StickyPassport
-            passport={passport} isAlert={isAlert} isMuted={isMuted}
-            enriching={enriching} onSummarize={enrich}
-            onOpenPassport={() => { setSidePanelOpen(true); setSideTab('passport'); }}
-          />
+          <StickyPassport passport={passport} isAlert={isAlert} isMuted={isMuted} enriching={enriching} onSummarize={enrich} onOpenPassport={() => { setSidePanelOpen(true); setSideTab('passport'); }} />
           {error && <p role="alert" className="error">{error}</p>}
           {notice && <p role="status" className="notice">{notice}</p>}
           {selectedId && (
             <div className="triage-actions">
               <button type="button" onClick={() => triage('done')}>Готово</button>
               <button type="button" onClick={() => triage('snooze')}>Отложить</button>
-              <button type="button" onClick={() => triage(selectedThread?.pinned ? 'unpin' : 'pin')}>
-                {selectedThread?.pinned ? 'Открепить' : 'Закрепить'}
-              </button>
+              <button type="button" onClick={() => triage(selectedThread?.pinned ? 'unpin' : 'pin')}>{selectedThread?.pinned ? 'Открепить' : 'Закрепить'}</button>
             </div>
           )}
-          <MessageFeed messages={detail?.messages ?? []} threadId={selectedId} totalPosts={detail?.total_posts} hasMoreBefore={detail?.has_more_before} loadingMore={loadingMore} onLoadMore={loadMoreMessages} />
+          <MessageFeed messages={detail?.messages ?? []} threadId={selectedId} highlightMessageId={targetMessageId} scrollNonce={scrollNonce} totalPosts={detail?.total_posts} hasMoreBefore={detail?.has_more_before} loadingMore={loadingMore} onLoadMore={loadMoreMessages} />
         </main>
         {sidePanelOpen && (
           <SidePanel

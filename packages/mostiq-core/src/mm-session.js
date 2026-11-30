@@ -138,7 +138,14 @@ export async function syncMmReadOnly(db, dataDir, { fetchImpl = globalThis.fetch
   const maxSeqRow = db.prepare('SELECT COALESCE(MAX(seq), 0) AS max_seq FROM posts').get();
   let nextSeq = num(maxSeqRow?.max_seq, 0);
   const insCh = db.prepare(`INSERT INTO channels(id,type,name,resolved_display_name)
-    VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, resolved_display_name=excluded.resolved_display_name`);
+    VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,
+    resolved_display_name=CASE
+      WHEN excluded.type='D' AND excluded.resolved_display_name LIKE '%\\_\\_%' ESCAPE '\\' AND COALESCE(NULLIF(channels.display_name,''), NULLIF(channels.resolved_display_name,'')) IS NOT NULL
+      THEN COALESCE(NULLIF(channels.display_name,''), channels.resolved_display_name)
+      ELSE excluded.resolved_display_name
+    END`);
+  const upsertUser = db.prepare(`INSERT INTO users(id,username,first_name,last_name,display_name,nickname) VALUES(?,?,?,?,?,?)
+    ON CONFLICT(id) DO UPDATE SET username=excluded.username, first_name=excluded.first_name, last_name=excluded.last_name, display_name=excluded.display_name, nickname=excluded.nickname`);
   const insPost = db.prepare(`INSERT OR IGNORE INTO posts(seq,id,thread_id,channel_id,user_id,create_at,update_at,message,message_lower,type,props_json,file_ids_json,is_burst,burst_id)
     VALUES(?,?,?,?,?,?,?,?,?,?,'{}','[]',0,NULL)`);
   const upsertThread = db.prepare(`INSERT INTO threads(id,channel_id,root_post_id,author_id,title,reply_count,participants_json,first_post_at,last_post_at,unread_count,mentions_count,is_following)
@@ -151,7 +158,22 @@ export async function syncMmReadOnly(db, dataDir, { fetchImpl = globalThis.fetch
     const chs = await mmFetchGet(mmUrl, `/api/v4/users/me/teams/${encodeURIComponent(team.id)}/channels`, token, { fetchImpl });
     const list = Array.isArray(chs) ? chs.slice(0, chLimit) : [];
     for (const ch of list) {
-      insCh.run(ch.id, str(ch.type, 'O'), str(ch.name), str(ch.display_name || ch.name));
+      let label = str(ch.display_name || ch.name);
+      if (str(ch.type) === 'D' && (!ch.display_name || ch.name.includes('__'))) {
+        const peerId = str(ch.name).split('__').find((p) => p && p !== str(me?.id));
+        if (peerId) {
+          let peer = db.prepare('SELECT * FROM users WHERE id = ?').get(peerId);
+          if (!peer) {
+            try {
+              peer = await mmFetchGet(mmUrl, `/api/v4/users/${encodeURIComponent(peerId)}`, token, { fetchImpl });
+              if (peer?.id) upsertUser.run(peer.id, str(peer.username), str(peer.first_name), str(peer.last_name), `${str(peer.first_name)} ${str(peer.last_name)}`.trim() || str(peer.username), str(peer.nickname));
+            } catch { /* fallback to existing label */ }
+          }
+          const nice = peer ? (`${str(peer.first_name)} ${str(peer.last_name)}`.trim() || str(peer.nickname) || str(peer.display_name) || str(peer.username)) : '';
+          if (nice) label = nice;
+        }
+      }
+      insCh.run(ch.id, str(ch.type, 'O'), str(ch.name), label);
       channelsSynced += 1;
       const postData = await mmFetchGet(mmUrl, `/api/v4/channels/${encodeURIComponent(ch.id)}/posts?per_page=${pageLimit}`, token, { fetchImpl });
       const postMap = postData?.posts && typeof postData.posts === 'object' ? postData.posts : {};

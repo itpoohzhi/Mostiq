@@ -62,10 +62,11 @@ function isOwnMessage(message: ThreadMessage): boolean {
   return Boolean(message.is_me) || message.user_id === 'me';
 }
 
-const MessageRow = memo(function MessageRow({ message }: { message: ThreadMessage }) {
+const MessageRow = memo(function MessageRow({ message, highlighted = false }: { message: ThreadMessage; highlighted?: boolean }) {
   const mine = isOwnMessage(message);
+  const cls = [mine ? 'message message-mine' : 'message message-other', highlighted ? 'message-highlighted' : ''].filter(Boolean).join(' ');
   return (
-    <article className={mine ? 'message message-mine' : 'message message-other'}>
+    <article className={cls} data-message-id={message.id} data-highlighted={highlighted ? 'true' : undefined}>
       <header>
         {mine ? <span className="me-pill">Вы ✓✓</span> : null}
         <strong>{message.author}</strong>
@@ -79,6 +80,8 @@ const MessageRow = memo(function MessageRow({ message }: { message: ThreadMessag
 export interface MessageFeedProps {
   messages: ThreadMessage[];
   threadId?: string | null;
+  highlightMessageId?: string | null;
+  scrollNonce?: number;
   totalPosts?: number;
   hasMoreBefore?: boolean;
   loadingMore?: boolean;
@@ -88,6 +91,8 @@ export interface MessageFeedProps {
 export default function MessageFeed({
   messages,
   threadId = null,
+  highlightMessageId = null,
+  scrollNonce = 0,
   totalPosts,
   hasMoreBefore = false,
   loadingMore = false,
@@ -96,7 +101,7 @@ export default function MessageFeed({
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const scrollRef = useRef<HTMLDivElement>(null);
   const items = useMemo(() => coalesceBursts(messages), [messages]);
-  const lastScrolledThreadRef = useRef<string | null>(null);
+  const lastScrolledKeyRef = useRef<string | null>(null);
 
   const virtualizer = useVirtualizer({
     count: items.length,
@@ -120,14 +125,22 @@ export default function MessageFeed({
 
   useEffect(() => {
     if (!threadId || items.length === 0) return;
-    if (lastScrolledThreadRef.current === threadId) return;
-    lastScrolledThreadRef.current = threadId;
-    try {
-      virtualizer.scrollToIndex(items.length - 1, { align: 'end' });
-    } catch {
-      // JSDOM не реализует scrollTo
+    const scrollKey = `${threadId}:${highlightMessageId ?? ''}:${scrollNonce}`;
+    if (lastScrolledKeyRef.current === scrollKey) return;
+    let targetIdx = items.length - 1;
+    let align: 'center' | 'end' = 'end';
+    if (highlightMessageId) {
+      const idx = items.findIndex((it) => (it.kind === 'message' ? it.id === highlightMessageId : it.messages.some((m) => m.id === highlightMessageId)));
+      if (idx >= 0) {
+        targetIdx = idx;
+        align = 'center';
+        const hitItem = items[idx];
+        if (hitItem?.kind === 'burst') setExpanded((prev) => ({ ...prev, [hitItem.id]: true }));
+      }
     }
-  }, [threadId, items.length, virtualizer]);
+    lastScrolledKeyRef.current = scrollKey;
+    try { virtualizer.scrollToIndex(targetIdx, { align }); } catch { /* JSDOM */ }
+  }, [threadId, highlightMessageId, scrollNonce, items, virtualizer]);
 
   const virtualRows = virtualizer.getVirtualItems();
 
@@ -166,7 +179,7 @@ export default function MessageFeed({
                 }}
               >
                 {item.kind === 'message' ? (
-                  <MessageRow message={item.message} />
+                  <MessageRow message={item.message} highlighted={item.id === highlightMessageId} />
                 ) : (() => {
                   const open = Boolean(expanded[item.id]);
                   const label = `${item.messages.length} ${plural(item.messages.length, ['сообщение', 'сообщения', 'сообщений'])}`;
@@ -185,7 +198,7 @@ export default function MessageFeed({
                       <span className="muted-text">
                         {formatTime(item.startTs)}–{formatTime(item.endTs)}
                       </span>
-                      {open && item.messages.map((message) => <MessageRow key={message.id} message={message} />)}
+                      {open && item.messages.map((message) => <MessageRow key={message.id} message={message} highlighted={message.id === highlightMessageId} />)}
                     </div>
                   );
                 })()}

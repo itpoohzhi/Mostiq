@@ -96,8 +96,8 @@ const ThreadRowItem = memo(function ThreadRowItem({
       <span className="thread-meta-row">
         <span className="thread-meta">
           {thread.is_dm
-            ? thread.resolved_display_name ?? 'Личные сообщения'
-            : thread.channel_name ?? 'канал'}
+            ? `💬 ЛС · ${thread.resolved_display_name ?? 'Личные сообщения'}`
+            : `# ${thread.channel_name ?? 'канал'}`}
         </span>
         <span className={thread.last_is_me ? 'reply-pill mine' : 'reply-pill wait'}>
           {thread.last_is_me ? '✓ Вы ответили' : '⏳ Ждёт ответа'}
