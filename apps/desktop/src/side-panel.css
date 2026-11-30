@@ -46,5 +46,5 @@
 
 @media (max-width: 1100px) {
   .workspace-grid { grid-template-columns: 250px minmax(0, 1fr); }
-  .side-panel { position: absolute; right: 0; top: 40px; bottom: 0; z-index: 20; }
+  .side-panel { position: absolute; right: 0; top: 0; bottom: 0; width: 340px; max-width: 90vw; z-index: 20; }
 }

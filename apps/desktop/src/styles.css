@@ -104,6 +104,7 @@ input::placeholder { color: var(--fg-muted); }
 }
 
 .layout, .workspace-grid {
+  position: relative;
   display: grid;
   flex: 1;
   min-height: 0;

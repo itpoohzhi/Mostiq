@@ -1,5 +1,5 @@
 // Окна и политика сессии: жёсткая изоляция рендерера, loopback-only сеть.
-import { BrowserWindow, session } from 'electron';
+import { BrowserWindow, Menu, session } from 'electron';
 import path from 'node:path';
 import {
   WEB_PREFERENCES,
@@ -47,6 +47,15 @@ export function createMainWindow({ appRoot, preloadPath, devServerUrl = '', onCl
     },
   });
   guardContents(win.webContents, { devServerUrl, appRoot });
+  win.webContents.on('context-menu', (_e, params) => {
+    if (!params.isEditable && !params.selectionText) return;
+    Menu.buildFromTemplate([
+      { role: 'cut', enabled: params.editFlags.canCut },
+      { role: 'copy', enabled: params.editFlags.canCopy },
+      { role: 'paste', enabled: params.editFlags.canPaste },
+      { role: 'selectAll', enabled: params.editFlags.canSelectAll },
+    ]).popup({ window: win });
+  });
   if (devServerUrl) win.loadURL(devServerUrl);
   else win.loadFile(path.join(appRoot, 'dist', 'index.html'));
   win.once('ready-to-show', () => win.show());
