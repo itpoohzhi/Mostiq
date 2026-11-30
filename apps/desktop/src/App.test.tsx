@@ -37,6 +37,8 @@ describe('Sticky Passport & Панель Паспорта', () => {
     const sticky = await screen.findByTestId('sticky-passport');
     expect(sticky.dataset.sticky).toBe('true');
     expect(sticky.className).toContain('sticky-passport');
+    expect(screen.getByTestId('topbar-search-input')).toBeTruthy();
+    expect(document.querySelector('.workspace-grid')).not.toBeNull();
     await waitFor(() => expect(screen.getByTestId('sticky-passport-title').textContent).toBe('Релиз SDK 2.0'));
 
     fireEvent.click(within(sticky).getByTestId('summarize-thread-btn'));

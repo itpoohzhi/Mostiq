@@ -5,9 +5,9 @@ import path from 'node:path';
 import { assertWritablePath } from './paths.js';
 import { str } from './util.js';
 
-function tokenPath(dataDir) {
+function secretPath(dataDir, name = 'llm-token') {
   const dir = str(dataDir);
-  const file = assertWritablePath(path.join(dir, 'llm-token'), dir);
+  const file = assertWritablePath(path.join(dir, str(name, 'llm-token')), dir);
   return { dir, file };
 }
 
@@ -16,30 +16,35 @@ function ensureDir(dir) {
   chmodSync(dir, 0o700);
 }
 
-export function readLlmToken(dataDir) {
-  const { file } = tokenPath(dataDir);
+export function readSecretFile(dataDir, name) {
+  const { file } = secretPath(dataDir, name);
   if (!existsSync(file)) return '';
   chmodSync(file, 0o600);
   return readFileSync(file, 'utf8').trim();
 }
 
-export function writeLlmToken(dataDir, token) {
-  const { dir, file } = tokenPath(dataDir);
+export function writeSecretFile(dataDir, name, token) {
+  const { dir, file } = secretPath(dataDir, name);
   ensureDir(dir);
   const value = str(token).trim();
-  if (!value) throw new Error('LLM token must not be empty');
+  if (!value) throw new Error(`Secret ${name} must not be empty`);
   writeFileSync(file, `${value}\n`, { mode: 0o600 });
   chmodSync(file, 0o600);
   return { has_token: true };
 }
 
-export function deleteLlmToken(dataDir) {
-  const { file } = tokenPath(dataDir);
+export function deleteSecretFile(dataDir, name) {
+  const { file } = secretPath(dataDir, name);
   if (existsSync(file)) unlinkSync(file);
   return { has_token: false };
 }
 
-export function hasLlmToken(dataDir) {
-  const { file } = tokenPath(dataDir);
-  return existsSync(file) && !!readLlmToken(dataDir);
+export function hasSecretFile(dataDir, name) {
+  const { file } = secretPath(dataDir, name);
+  return existsSync(file) && !!readSecretFile(dataDir, name);
 }
+
+export function readLlmToken(dataDir) { return readSecretFile(dataDir, 'llm-token'); }
+export function writeLlmToken(dataDir, token) { return writeSecretFile(dataDir, 'llm-token', token); }
+export function deleteLlmToken(dataDir) { return deleteSecretFile(dataDir, 'llm-token'); }
+export function hasLlmToken(dataDir) { return hasSecretFile(dataDir, 'llm-token'); }

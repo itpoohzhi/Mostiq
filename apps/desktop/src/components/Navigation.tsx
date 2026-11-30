@@ -1,8 +1,28 @@
-import { memo, useRef } from 'react';
+import { memo, useRef, type RefObject } from 'react';
 import { observeElementRect as defaultObserveElementRect, useVirtualizer } from '@tanstack/react-virtual';
 import { TABS, type TabKey, type ThreadSummary } from '../api';
 
-export function Tabs({ value, onChange }: { value: TabKey; onChange: (tab: TabKey) => void }) {
+interface TabsProps {
+  value: TabKey;
+  onChange: (tab: TabKey) => void;
+  searchQuery?: string;
+  searchLlm?: boolean;
+  onSearchQueryChange?: (value: string) => void;
+  onSearchLlmChange?: (value: boolean) => void;
+  onOpenSearch?: () => void;
+  searchInputRef?: RefObject<HTMLInputElement | null>;
+}
+
+export function Tabs({
+  value,
+  onChange,
+  searchQuery = '',
+  searchLlm = false,
+  onSearchQueryChange,
+  onSearchLlmChange,
+  onOpenSearch,
+  searchInputRef,
+}: TabsProps) {
   return (
     <div className="tabs" role="tablist" aria-label="Вкладки триажа">
       {TABS.map((tab) => (
@@ -17,6 +37,35 @@ export function Tabs({ value, onChange }: { value: TabKey; onChange: (tab: TabKe
           {tab.label}
         </button>
       ))}
+      {onSearchQueryChange && (
+        <div className="tabs-search">
+          <input
+            ref={searchInputRef}
+            type="search"
+            className="tabs-search-input"
+            data-testid="topbar-search-input"
+            aria-label="Поиск по сообщениям"
+            placeholder="Поиск ⌘K…"
+            value={searchQuery}
+            onChange={(e) => onSearchQueryChange(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') onOpenSearch?.(); }}
+          />
+          {onSearchLlmChange && (
+            <label className="field-inline" title="Поиск с LLM-ассистентом">
+              <input
+                type="checkbox"
+                data-testid="topbar-search-llm"
+                checked={searchLlm}
+                onChange={(e) => onSearchLlmChange(e.target.checked)}
+              />
+              LLM
+            </label>
+          )}
+          <button type="button" data-testid="topbar-search-submit" onClick={() => onOpenSearch?.()}>
+            Найти
+          </button>
+        </div>
+      )}
     </div>
   );
 }

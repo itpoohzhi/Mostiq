@@ -16,6 +16,7 @@ import {
   sanitizeApiRequest,
 } from '../../electron/security.mjs';
 import { createCoreSupervisor } from '../../electron/core-process.mjs';
+import { normalizeMmLoginUrl } from '../../electron/mm-auth.mjs';
 
 describe('security.mjs: жёсткие инварианты', () => {
   it('webPreferences изолированы', () => {
@@ -33,6 +34,8 @@ describe('security.mjs: жёсткие инварианты', () => {
     const handler = createBeforeRequestHandler({ allowedPorts: [8787] });
     handler({ url: 'http://127.0.0.1:8787/api/v1/health' }, (res: { cancel: boolean }) => expect(res.cancel).toBe(false));
     handler({ url: 'http://127.0.0.1:9999/debug' }, (res: { cancel: boolean }) => expect(res.cancel).toBe(true));
+    expect(normalizeMmLoginUrl('https://mm.sberdevices.ru/sberdevices/channels/town-square').origin).toBe('https://mm.sberdevices.ru');
+    expect(() => normalizeMmLoginUrl('http://mm.sberdevices.ru')).toThrow();
     expect(isCorporateWrite('https://mm.sberdevices.ru/api/v4/posts', 'POST')).toBe(true);
     expect(isCorporateWrite('https://mm.sberdevices.ru/api/v4/posts', 'GET')).toBe(false);
   });

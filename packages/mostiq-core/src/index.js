@@ -23,6 +23,8 @@ export {
   isManual, mapPassport, PASSPORT_STATUSES,
 } from './passport.js';
 export { search } from './search.js';
+export { assistSearch, assistSearchWithExpansion } from './search-assist.js';
+export { getMmSession, saveMmSession, restoreMmSession, clearMmSession, syncMmReadOnly, assertSafeMmUrl, mmFetchGet, DEFAULT_MM_URL } from './mm-session.js';
 export { createLlmClient, assertLoopback, enrichThread, parseSuggestion, buildEnrichMessages, DEFAULT_LLM_BASE_URL } from './llm.js';
 export {
   buildInbox, threadView, explainThread, collapsePosts, mapPost, mapThread,

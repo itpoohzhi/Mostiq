@@ -3,6 +3,7 @@ import http from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { createHandlers, matchRoute } from './api.js';
 import { createLlmClient } from './llm.js';
+import { restoreMmSession } from './mm-session.js';
 import { ensureDataDir, ensureServerToken } from './paths.js';
 import { newId, str, num, fail } from './util.js';
 
@@ -153,6 +154,7 @@ export async function startServer({ db, dataDir, port = 0, host = '127.0.0.1', t
     server.listen(num(port, 0), '127.0.0.1', resolve);
   });
   const actualPort = server.address().port;
+  restoreMmSession(db, dir).catch(() => {});
   return {
     server, emit, emitNotificationCreated, clients, token: resolvedToken, dataDir: dir, port: actualPort,
     url: `http://127.0.0.1:${actualPort}`,

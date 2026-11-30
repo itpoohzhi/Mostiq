@@ -10,6 +10,7 @@ const CH = Object.freeze({
   external: 'mm:open-external',
   info: 'mm:app-info',
   notifyTest: 'mm:notify-test',
+  mmAuthLogin: 'mm:auth-login',
 });
 
 function normalizeInit(init) {
@@ -49,6 +50,9 @@ contextBridge.exposeInMainWorld('mostiq', {
   notifyTest(options) {
     const playSound = Boolean(options && options.playSound === true);
     return ipcRenderer.invoke(CH.notifyTest, { playSound });
+  },
+  mmAuthLogin(mmUrl) {
+    return ipcRenderer.invoke(CH.mmAuthLogin, { mmUrl: String(mmUrl || '').slice(0, 1024) });
   },
   onCoreEvent: subscribe,
 });

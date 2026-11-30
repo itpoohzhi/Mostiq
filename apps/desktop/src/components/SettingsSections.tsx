@@ -167,3 +167,46 @@ export function LlmSection({
     </section>
   );
 }
+
+export interface MmSessionState {
+  mm_url: string;
+  has_session: boolean;
+  status: string;
+  user?: { username?: string } | null;
+  last_sync_at?: number;
+}
+
+export function MmConnectionSection({
+  session,
+  syncMsg,
+  onUrlChange,
+  onLogin,
+  onSync,
+  onLogout,
+}: {
+  session: MmSessionState;
+  syncMsg: string | null;
+  onUrlChange: (url: string) => void;
+  onLogin: () => void;
+  onSync: () => void;
+  onLogout: () => void;
+}) {
+  return (
+    <section className="settings-section" data-testid="mm-connection-settings">
+      <h3>Mattermost (Read-Only + OTP)</h3>
+      <label className="field">
+        Ссылка на Mattermost
+        <input aria-label="Ссылка на Mattermost" value={session.mm_url} onChange={(e) => onUrlChange(e.target.value)} />
+      </label>
+      <p className="muted-text" data-testid="mm-session-status">
+        {session.has_session ? `Подключено: @${session.user?.username || 'user'}` : 'Сессия не подключена'}
+      </p>
+      <div className="noise-actions">
+        <button type="button" data-testid="mm-login-otp-btn" onClick={onLogin}>Войти по ссылке (OTP)</button>
+        <button type="button" data-testid="mm-sync-btn" disabled={!session.has_session} onClick={onSync}>Синхронизировать (RO)</button>
+        {session.has_session && <button type="button" onClick={onLogout}>Выйти</button>}
+      </div>
+      {syncMsg && <p data-testid="mm-sync-result">{syncMsg}</p>}
+    </section>
+  );
+}

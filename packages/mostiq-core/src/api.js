@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { buildInbox, threadView, explainThread, getMeInfo, listSearchVisited, markSearchVisited, clearSearchVisited, enrichSearchResult, listChannels, listChannelThreads } from './inbox.js';
 import { search } from './search.js';
+import { assistSearchWithExpansion } from './search-assist.js';
+import { getMmSession, saveMmSession, clearMmSession, syncMmReadOnly } from './mm-session.js';
 import { getPassport, updatePassport } from './passport.js';
 import { setTriage } from './triage.js';
 import { createMuteRule, undoByAuditId, listMuteRules, replay, normalizeReplayRule } from './anti-noise.js';
@@ -38,6 +40,10 @@ export const ROUTES = [
   { method: 'GET', pattern: /^\/api\/v1\/settings\/llm$/, name: 'getLlmSettings' },
   { method: 'PATCH', pattern: /^\/api\/v1\/settings\/llm$/, name: 'patchLlmSettings' },
   { method: 'POST', pattern: /^\/api\/v1\/settings\/llm\/test$/, name: 'testLlmSettings' },
+  { method: 'GET', pattern: /^\/api\/v1\/mm\/session$/, name: 'getMmSession' },
+  { method: 'POST', pattern: /^\/api\/v1\/mm\/session$/, name: 'saveMmSession' },
+  { method: 'DELETE', pattern: /^\/api\/v1\/mm\/session$/, name: 'clearMmSession' },
+  { method: 'POST', pattern: /^\/api\/v1\/mm\/sync$/, name: 'syncMm' },
   { method: 'GET', pattern: /^\/api\/v1\/mute-rules$/, name: 'listRules' },
   { method: 'POST', pattern: /^\/api\/v1\/mute-rules$/, name: 'createRule' },
   { method: 'POST', pattern: /^\/api\/v1\/mute-rules\/undo\/([^/]+)$/, name: 'undoRule' },
@@ -154,9 +160,16 @@ export function createHandlers(deps) {
       if (!view) throw fail(404, 'THREAD_NOT_FOUND', `Тред ${params[0]} не найден`);
       return ok(view);
     },
-    search: ({ query }) => {
+    search: async ({ query }) => {
       const useLlm = flag(query, 'llm');
-      const res = search(db, query.get('q') || '', { limit: intParam(query, 'limit', 30, 1, 200), llm: useLlm });
+      const q = query.get('q') || '';
+      let res = search(db, q, { limit: intParam(query, 'limit', 30, 1, 200), channelId: query.get('channel_id') || null });
+      if (useLlm && res.groups.length > 0) {
+        const cfg = readLlmConfig(db, env);
+        const token = await readLlmToken(deps);
+        const client = cfg.enabled ? (deps.hasCustomLlmClient ? deps.llmClient : createLlmClient({ baseUrl: cfg.base_url, apiKey: token, model: cfg.model, timeoutMs: cfg.timeout_ms })) : null;
+        res = await assistSearchWithExpansion({ db, query: q, searchResult: res, client, searchFn: search, timeoutMs: Math.min(cfg.timeout_ms || 12000, 15000) });
+      }
       return ok(enrichSearchResult(db, res, { useLlm }));
     },
     listVisited: ({ query }) => {
@@ -255,6 +268,10 @@ export function createHandlers(deps) {
         return ok({ ok: false, error: err.message, base_url: cfg.base_url, model: cfg.model, has_token: Boolean(token), latency_ms: now() - t0 });
       }
     },
+    getMmSession: () => ok(getMmSession(db, deps.dataDir)),
+    saveMmSession: async ({ body }) => ok(await saveMmSession(db, deps.dataDir, body, { fetchImpl: deps.fetchImpl })),
+    clearMmSession: () => ok(clearMmSession(db, deps.dataDir)),
+    syncMm: async ({ body }) => ok(await syncMmReadOnly(db, deps.dataDir, { ...body, fetchImpl: deps.fetchImpl })),
     listRules: ({ query }) => ok({ rules: listMuteRules(db, { activeOnly: !flag(query, 'include_inactive') }), scopes_order: ['thread', 'user_in_channel', 'user_global', 'channel'] }),
     createRule: ({ body }) => {
       const result = createMuteRule(db, body, { now: now(), actor: str(body.actor, 'user') });

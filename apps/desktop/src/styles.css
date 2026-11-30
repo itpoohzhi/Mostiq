@@ -52,9 +52,35 @@ input::placeholder { color: var(--fg-muted); }
 
 .tabs, .side-tabs {
   display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   padding: 8px 14px;
   background: var(--bg-panel);
+}
+
+.tabs-search {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tabs-search-input { width: 220px; }
+
+.sticky-passport-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sticky-passport-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 52ch;
 }
 
 .side-tabs { border-bottom: 1px solid var(--border-default); }

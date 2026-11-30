@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   api,
   getBridge,
@@ -50,6 +50,7 @@ export default function App() {
   const [visitedIds, setVisitedIds] = useState<Record<string, boolean>>({});
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -173,31 +174,18 @@ export default function App() {
     setSelectedId(hit.thread_id);
     const apiMap = api as unknown as ApiDynamic;
     const payload = { query: searchQuery.trim(), message_id: hit.message_id, thread_id: hit.thread_id };
-    if (typeof apiMap.markSearchVisited === 'function') {
-      void apiMap.markSearchVisited(payload).catch(() => {});
-    } else {
-      const bridge = getBridge() as unknown as { request?: (m: string, p: string, b?: unknown) => Promise<unknown> };
-      void bridge.request?.('POST', '/search/visited', payload)?.catch(() => {});
-    }
+    const bridge = getBridge() as unknown as { request?: (m: string, p: string, b?: unknown) => Promise<unknown> };
+    const req = typeof apiMap.markSearchVisited === 'function' ? apiMap.markSearchVisited(payload) : bridge.request?.('POST', '/search/visited', payload);
+    void req?.catch(() => {});
   }, [searchQuery]);
 
   const triage = useCallback(async (action: string) => {
     if (!selectedId) return;
-    try {
-      await api.triage(selectedId, action);
-      setReloadKey((key) => key + 1);
-    } catch (err) {
-      setError(String(err));
-    }
+    try { await api.triage(selectedId, action); setReloadKey((key) => key + 1); } catch (err) { setError(String(err)); }
   }, [selectedId]);
 
   const dismissNotification = useCallback(async (id: string) => {
-    try {
-      await api.notificationAction(id, 'dismiss');
-      setNotifications((prev) => prev.filter((item) => item.id !== id));
-    } catch (err) {
-      setError(String(err));
-    }
+    try { await api.notificationAction(id, 'dismiss'); setNotifications((prev) => prev.filter((i) => i.id !== id)); } catch (err) { setError(String(err)); }
   }, []);
 
   const loadMoreMessages = useCallback(async () => {
@@ -238,12 +226,23 @@ export default function App() {
         <button type="button" data-testid="toggle-channels-btn" onClick={() => setNavMode((m) => (m === 'inbox' ? 'channels' : 'inbox'))}>
           {navMode === 'channels' ? 'Триаж' : 'Каналы'}
         </button>
-        <button type="button" onClick={openSearch}>Поиск ⌘K</button>
+        <button type="button" data-testid="mm-connect-topbar-btn" onClick={() => { setSidePanelOpen(true); setSideTab('settings'); }}>
+          Подключить MM
+        </button>
         <button type="button" aria-expanded={sidePanelOpen} onClick={() => setSidePanelOpen((v) => !v)}>
           {sidePanelOpen ? 'Скрыть панель' : 'Боковая панель'}
         </button>
       </header>
-      <Tabs value={tab} onChange={setTab} />
+      <Tabs
+        value={tab}
+        onChange={setTab}
+        searchQuery={searchQuery}
+        searchLlm={searchLlm}
+        onSearchQueryChange={setSearchQuery}
+        onSearchLlmChange={setSearchLlm}
+        onOpenSearch={() => { openSearch(); searchInputRef.current?.focus(); }}
+        searchInputRef={searchInputRef}
+      />
       {notifications.filter((item) => item.title || item.body).length > 0 && (
         <section className="notifications" aria-label="Уведомления">
           {notifications.filter((item) => item.title || item.body).slice(0, 3).map((item) => (
@@ -254,7 +253,7 @@ export default function App() {
           ))}
         </section>
       )}
-      <div className="layout">
+      <div className={sidePanelOpen ? 'layout workspace-grid' : 'layout'}>
         {navMode === 'channels'
           ? <ChannelBrowser selectedThreadId={selectedId} onSelectThread={setSelectedId} />
           : <ThreadList threads={threads} selectedId={selectedId} onSelect={setSelectedId} />}

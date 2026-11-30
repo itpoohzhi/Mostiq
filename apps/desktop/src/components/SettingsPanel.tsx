@@ -9,9 +9,11 @@ import {
   callApi,
   ChannelSection,
   LlmSection,
+  MmConnectionSection,
   PolicySection,
   type ChannelSettings,
   type LlmConfig,
+  type MmSessionState,
   type PolicySettings,
 } from './SettingsSections';
 
@@ -57,6 +59,8 @@ export default function SettingsPanel({ threadId, channelId, channelName, onChan
   });
   const [tokenDraft, setTokenDraft] = useState('');
   const [testResult, setTestResult] = useState<string | null>(null);
+  const [mmSession, setMmSession] = useState<MmSessionState>({ mm_url: 'https://mm.sberdevices.ru', has_session: false, status: 'disconnected' });
+  const [mmSyncMsg, setMmSyncMsg] = useState<string | null>(null);
   const [scope, setScope] = useState<NoiseScope>('thread');
   const [target, setTarget] = useState('');
   const [override, setOverride] = useState(true);
@@ -97,6 +101,12 @@ export default function SettingsPanel({ threadId, channelId, channelName, onChan
       .then((res) => {
         if (!alive || !res || typeof res !== 'object') return;
         setPolicy((prev) => ({ ...prev, ...(res as Partial<PolicySettings>) }));
+      })
+      .catch(() => {});
+    callApi([], 'GET', '/mm/session')
+      .then((res) => {
+        if (!alive || !res || typeof res !== 'object') return;
+        setMmSession((prev) => ({ ...prev, ...(res as Partial<MmSessionState>) }));
       })
       .catch(() => {});
     return () => { alive = false; };
@@ -242,6 +252,30 @@ export default function SettingsPanel({ threadId, channelId, channelName, onChan
         onTokenChange={setTokenDraft}
         onSave={saveLlm}
         onTest={testLlm}
+      />
+      <MmConnectionSection
+        session={mmSession}
+        syncMsg={mmSyncMsg}
+        onUrlChange={(mm_url) => setMmSession((prev) => ({ ...prev, mm_url }))}
+        onLogin={() => run(async () => {
+          const mostiqWin = (window as unknown as { mostiq?: { mmAuthLogin?: (u: string) => Promise<unknown> } }).mostiq;
+          if (mostiqWin?.mmAuthLogin) {
+            await mostiqWin.mmAuthLogin(mmSession.mm_url);
+            setMmSyncMsg('Окно входа (OTP) открыто — завершите авторизацию');
+          } else {
+            const res = await callApi([], 'GET', '/mm/session') as MmSessionState;
+            setMmSession((prev) => ({ ...prev, ...res }));
+          }
+        })}
+        onSync={() => run(async () => {
+          const res = await callApi([], 'POST', '/mm/sync', { maxChannels: 10 }) as { channels_synced?: number; posts_synced?: number };
+          setMmSyncMsg(`Синхронизировано: каналов ${res.channels_synced ?? 0}, постов ${res.posts_synced ?? 0}`);
+        })}
+        onLogout={() => run(async () => {
+          const res = await callApi([], 'DELETE', '/mm/session') as MmSessionState;
+          setMmSession((prev) => ({ ...prev, ...res, has_session: false, user: null }));
+          setMmSyncMsg('Сессия MM отключена');
+        })}
       />
     </div>
   );

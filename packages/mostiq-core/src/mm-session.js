@@ -1,0 +1,169 @@
+// Подключение к корпоративному Mattermost: строго Read-Only (только GET),
+// хранение сессионного токена (MMAUTHTOKEN) на локальном APFS (0600), без утечек в API.
+import { getMeta, setMeta } from './db.js';
+import { getAppSetting, setAppSetting } from './notification-settings.js';
+import { readSecretFile, writeSecretFile, deleteSecretFile, hasSecretFile } from './secret-store.js';
+import { str, num, lower, jsonText, fail, clampInt } from './util.js';
+
+export const DEFAULT_MM_URL = 'https://mm.sberdevices.ru';
+const MM_TOKEN_FILE = 'mm-session-token';
+
+export function assertSafeMmUrl(raw) {
+  const text = str(raw || DEFAULT_MM_URL).trim().replace(/\/+$/, '');
+  let url;
+  try {
+    url = new URL(text);
+  } catch {
+    throw fail(400, 'MM_BAD_URL', `Некорректный URL Mattermost: ${raw}`);
+  }
+  if (!url.hostname || url.username || url.password) {
+    throw fail(400, 'MM_UNSAFE_URL', 'URL Mattermost не должен содержать credentials');
+  }
+  const isLoopback = url.hostname === '127.0.0.1' || url.hostname === 'localhost';
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLoopback)) {
+    throw fail(400, 'MM_BAD_PROTOCOL', 'Разрешён только HTTPS (или loopback HTTP для тестов)');
+  }
+  return url.origin;
+}
+
+export async function mmFetchGet(mmOrigin, apiPath, token, { fetchImpl = globalThis.fetch, method = 'GET', timeoutMs = 15000 } = {}) {
+  if (String(method).toUpperCase() !== 'GET') {
+    throw fail(403, 'MM_READONLY_VIOLATION', 'Запрещены любые write-запросы к Mattermost');
+  }
+  const rel = str(apiPath);
+  if (!rel.startsWith('/api/v4/')) {
+    throw fail(400, 'MM_BAD_API_PATH', 'Разрешены только пути /api/v4/...');
+  }
+  const origin = assertSafeMmUrl(mmOrigin);
+  const url = new URL(rel, origin);
+  if (url.origin !== origin) throw fail(400, 'MM_BAD_API_PATH', 'Смена origin запрещена');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetchImpl(url.toString(), {
+      method: 'GET',
+      headers: {
+        authorization: `Bearer ${str(token)}`,
+        accept: 'application/json',
+      },
+      redirect: 'error',
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      throw fail(res.status === 401 ? 401 : 502, 'MM_API_ERROR', `Mattermost API ${res.status}`);
+    }
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function getMmSession(db, dataDir) {
+  const mmUrl = str(getAppSetting(db, 'mm_url', DEFAULT_MM_URL), DEFAULT_MM_URL);
+  const user = getAppSetting(db, 'mm_user', null);
+  const lastSyncAt = num(getAppSetting(db, 'mm_last_sync_at', 0), 0);
+  const hasSession = hasSecretFile(dataDir, MM_TOKEN_FILE);
+  return {
+    mm_url: mmUrl,
+    has_session: hasSession,
+    status: hasSession ? 'connected' : 'disconnected',
+    user: hasSession ? user : null,
+    last_sync_at: lastSyncAt,
+  };
+}
+
+export async function saveMmSession(db, dataDir, payload = {}, { fetchImpl = globalThis.fetch } = {}) {
+  const mmUrl = assertSafeMmUrl(payload.mm_url || payload.mmUrl || getAppSetting(db, 'mm_url', DEFAULT_MM_URL));
+  setAppSetting(db, 'mm_url', mmUrl);
+  const token = str(payload.token).trim();
+  if (token) {
+    writeSecretFile(dataDir, MM_TOKEN_FILE, token);
+  }
+  const activeToken = token || readSecretFile(dataDir, MM_TOKEN_FILE);
+  if (!activeToken) {
+    return getMmSession(db, dataDir);
+  }
+  let user = payload.user && typeof payload.user === 'object' ? payload.user : null;
+  if (!user && payload.verify !== false) {
+    const me = await mmFetchGet(mmUrl, '/api/v4/users/me', activeToken, { fetchImpl });
+    user = {
+      id: str(me.id),
+      username: str(me.username),
+      email: str(me.email),
+      nickname: str(me.nickname),
+      first_name: str(me.first_name),
+      last_name: str(me.last_name),
+    };
+  }
+  if (user) {
+    setAppSetting(db, 'mm_user', user);
+    if (user.id) {
+      db.prepare(`INSERT OR REPLACE INTO users(id,username,first_name,last_name,display_name,nickname) VALUES(?,?,?,?,?,?)`)
+        .run(user.id, str(user.username), str(user.first_name), str(user.last_name), `${str(user.first_name)} ${str(user.last_name)}`.trim() || str(user.username), str(user.nickname));
+      setMeta(db, 'me_user_id', user.id);
+    }
+  }
+  return getMmSession(db, dataDir);
+}
+
+export async function restoreMmSession(db, dataDir, { fetchImpl = globalThis.fetch } = {}) {
+  const session = getMmSession(db, dataDir);
+  if (!session.has_session) return session;
+  try {
+    return await saveMmSession(db, dataDir, { mm_url: session.mm_url, verify: true }, { fetchImpl });
+  } catch {
+    return session;
+  }
+}
+
+export function clearMmSession(db, dataDir) {
+  deleteSecretFile(dataDir, MM_TOKEN_FILE);
+  setAppSetting(db, 'mm_user', null);
+  return getMmSession(db, dataDir);
+}
+
+export async function syncMmReadOnly(db, dataDir, { fetchImpl = globalThis.fetch, maxChannels = 10, perPage = 30 } = {}) {
+  const session = getMmSession(db, dataDir);
+  const token = readSecretFile(dataDir, MM_TOKEN_FILE);
+  if (!token) throw fail(401, 'MM_NOT_CONNECTED', 'Сессия Mattermost не подключена');
+  const mmUrl = assertSafeMmUrl(session.mm_url);
+  const me = await mmFetchGet(mmUrl, '/api/v4/users/me', token, { fetchImpl });
+  const teams = await mmFetchGet(mmUrl, '/api/v4/users/me/teams', token, { fetchImpl });
+  let channelsSynced = 0;
+  let postsSynced = 0;
+  const maxSeqRow = db.prepare('SELECT COALESCE(MAX(seq), 0) AS max_seq FROM posts').get();
+  let nextSeq = num(maxSeqRow?.max_seq, 0);
+  const insCh = db.prepare(`INSERT INTO channels(id,type,name,resolved_display_name)
+    VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, resolved_display_name=excluded.resolved_display_name`);
+  const insPost = db.prepare(`INSERT OR IGNORE INTO posts(seq,id,thread_id,channel_id,user_id,create_at,update_at,message,message_lower,type,props_json,file_ids_json,is_burst,burst_id)
+    VALUES(?,?,?,?,?,?,?,?,?,?,'{}','[]',0,NULL)`);
+  const insFts = db.prepare(`INSERT OR IGNORE INTO posts_fts(post_id,thread_id,message_lower) VALUES(?,?,?)`);
+  const chLimit = clampInt(maxChannels, 1, 30, 10);
+  const pageLimit = clampInt(perPage, 1, 100, 30);
+
+  for (const team of (Array.isArray(teams) ? teams.slice(0, 2) : [])) {
+    const chs = await mmFetchGet(mmUrl, `/api/v4/users/me/teams/${encodeURIComponent(team.id)}/channels`, token, { fetchImpl });
+    const list = Array.isArray(chs) ? chs.slice(0, chLimit) : [];
+    for (const ch of list) {
+      insCh.run(ch.id, str(ch.type, 'O'), str(ch.name), str(ch.display_name || ch.name));
+      channelsSynced += 1;
+      const postData = await mmFetchGet(mmUrl, `/api/v4/channels/${encodeURIComponent(ch.id)}/posts?per_page=${pageLimit}`, token, { fetchImpl });
+      const posts = postData?.posts && typeof postData.posts === 'object' ? Object.values(postData.posts) : [];
+      for (const p of posts) {
+        const tid = str(p.root_id) || str(p.id);
+        const msg = str(p.message);
+        const msgLower = lower(msg);
+        nextSeq += 1;
+        const res = insPost.run(nextSeq, p.id, tid, ch.id, str(p.user_id), num(p.create_at), num(p.update_at), msg, msgLower, str(p.type));
+        if (res.changes > 0) {
+          postsSynced += 1;
+          try { insFts.run(p.id, tid, msgLower); } catch { /* fts optional */ }
+        }
+      }
+    }
+  }
+  const nowTs = Date.now();
+  setAppSetting(db, 'mm_last_sync_at', nowTs);
+  if (me?.id) setMeta(db, 'me_user_id', str(me.id));
+  return { ok: true, channels_synced: channelsSynced, posts_synced: postsSynced, last_sync_at: nowTs };
+}

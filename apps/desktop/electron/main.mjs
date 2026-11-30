@@ -1,5 +1,5 @@
 // Electron Main: тонкий оркестратор (окна → windows.mjs, тосты → toast.mjs, IPC/SSE → ipc.mjs).
-import { app, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, session, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +14,7 @@ import {
 } from './security.mjs';
 import { createCoreSupervisor } from './core-process.mjs';
 import { hardenSession, createMainWindow } from './windows.mjs';
+import { openMmAuthWindow, syncPartitionTokenToCore } from './mm-auth.mjs';
 import { showNotificationToast, shouldNotify, disposeToast } from './toast.mjs';
 import {
   CHANNELS,
@@ -132,7 +133,24 @@ function bootstrap() {
     getAppInfo,
     showNotificationToast,
     isTrustedSender,
+    openMmAuth: (mmUrl) => openMmAuthWindow({
+      mmUrl,
+      BrowserWindow,
+      session,
+      client,
+      onUpdated: (saved) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send(CHANNELS.event, { type: 'mm.session.updated', ...saved });
+        }
+      },
+    }),
   });
+  client.request('/mm/session').then((s) => {
+    if (s && s.mm_url) {
+      const ses = session.fromPartition('persist:mm-auth');
+      syncPartitionTokenToCore(ses, s.mm_url, client).catch(() => {});
+    }
+  }).catch(() => {});
   startCore();
   openMainWindow();
   app.on('activate', () => { if (!mainWindow) openMainWindow(); });
