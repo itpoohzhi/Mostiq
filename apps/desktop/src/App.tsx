@@ -40,7 +40,7 @@ export default function App() {
 
   const [sidePanelOpen, setSidePanelOpen] = useState(true);
   const [sideTab, setSideTab] = useState<SidePanelTab>('search');
-  const [focusSignal, setFocusSignal] = useState(0);
+  const [focusSignal] = useState(0);
   const [channelOverrides, setChannelOverrides] = useState<Record<string, ChannelSettings>>({});
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -102,7 +102,7 @@ export default function App() {
   const openSearch = useCallback(() => {
     setSidePanelOpen(true);
     setSideTab('search');
-    setFocusSignal((n) => n + 1);
+    searchInputRef.current?.focus();
   }, []);
 
   useEffect(() => {
@@ -126,11 +126,10 @@ export default function App() {
     }
     let alive = true;
     setSearchLoading(true);
+    setSearchError(null);
     const timer = setTimeout(() => {
       const apiMap = api as unknown as ApiDynamic;
-      const call = searchLlm && apiMap.search
-        ? apiMap.search(trimmed, { llm: true })
-        : api.search(trimmed);
+      const call = apiMap.search ? apiMap.search(trimmed, { llm: searchLlm }) : api.search(trimmed);
       call
         .then((res) => {
           if (!alive) return;
@@ -238,9 +237,12 @@ export default function App() {
         onChange={setTab}
         searchQuery={searchQuery}
         searchLlm={searchLlm}
-        onSearchQueryChange={setSearchQuery}
+        onSearchQueryChange={(val) => {
+          setSearchQuery(val);
+          if (val.trim().length >= 2) { setSidePanelOpen(true); setSideTab('search'); }
+        }}
         onSearchLlmChange={setSearchLlm}
-        onOpenSearch={() => { openSearch(); searchInputRef.current?.focus(); }}
+        onOpenSearch={openSearch}
         searchInputRef={searchInputRef}
       />
       {notifications.filter((item) => item.title || item.body).length > 0 && (

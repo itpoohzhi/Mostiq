@@ -13,16 +13,18 @@ function list<T>(payload: unknown, keys: string[]): T[] {
 export async function searchMessages(
   q: string,
   options: { limit?: number; llm?: boolean } = {},
-): Promise<{ hits: SearchHit[] }> {
+): Promise<{ hits: SearchHit[]; llm_answer: string | null; llm_status?: string }> {
   const params = new URLSearchParams({ q });
   if (options.limit != null) params.set('limit', String(options.limit));
-  if (options.llm != null) params.set('llm', String(options.llm));
+  if (options.llm != null) params.set('llm', options.llm ? '1' : '0');
 
   const raw = await apiFetch<unknown>(`/search?${params.toString()}`);
-  const direct = list<SearchHit>(raw, ['hits', 'results', 'items']);
-  if (direct.length) return { hits: direct };
-
   const record = (raw ?? {}) as Record<string, unknown>;
+  const llm_answer = typeof record.llm_answer === 'string' ? record.llm_answer : null;
+  const llm_status = typeof record.llm_status === 'string' ? record.llm_status : undefined;
+  const direct = list<SearchHit>(raw, ['hits', 'results', 'items']);
+  if (direct.length) return { hits: direct, llm_answer, llm_status };
+
   const hits: SearchHit[] = [];
 
   if (Array.isArray(record.groups)) {
@@ -45,7 +47,7 @@ export async function searchMessages(
     }
   }
 
-  return { hits };
+  return { hits, llm_answer, llm_status };
 }
 
 export function markSearchVisited(
