@@ -45,18 +45,25 @@ export function isLoopbackHost(host) {
 }
 
 // Единственный критерий разрешённого сетевого запроса рендерера: разбор через new URL().
-export function isLoopbackUrl(raw) {
+export function isLoopbackUrl(raw, options = {}) {
   try {
     const url = new URL(String(raw));
-    return isLoopbackHost(url.hostname) && LOOPBACK_PROTOCOLS.has(url.protocol);
+    if (!isLoopbackHost(url.hostname) || !LOOPBACK_PROTOCOLS.has(url.protocol)) return false;
+    const allowedPorts = options && options.allowedPorts;
+    if (allowedPorts) {
+      const ports = allowedPorts instanceof Set ? allowedPorts : new Set(allowedPorts.map(Number));
+      const portNum = Number(url.port);
+      if (!portNum || !ports.has(portNum)) return false;
+    }
+    return true;
   } catch {
     return false;
   }
 }
 
-// Обработчик session.webRequest.onBeforeRequest: всё, кроме loopback, отменяется.
-export function createBeforeRequestHandler() {
-  return (details, callback) => callback({ cancel: !isLoopbackUrl(details && details.url) });
+// Обработчик session.webRequest.onBeforeRequest: всё, кроме разрешённых loopback-портов, отменяется.
+export function createBeforeRequestHandler({ allowedPorts = [DEFAULT_CORE_PORT] } = {}) {
+  return (details, callback) => callback({ cancel: !isLoopbackUrl(details && details.url, { allowedPorts }) });
 }
 
 // Внешние ссылки из рендерера: только https, без учётных данных в URL.

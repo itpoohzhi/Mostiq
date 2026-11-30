@@ -3,19 +3,20 @@ import { BrowserWindow, session } from 'electron';
 import path from 'node:path';
 import {
   WEB_PREFERENCES,
+  DEFAULT_CORE_PORT,
   REQUEST_FILTER_URLS,
   createBeforeRequestHandler,
   isAllowedNavigation,
 } from './security.mjs';
 
-export function hardenSession(ses = session.defaultSession) {
+export function hardenSession(ses = session.defaultSession, { allowedPorts = [DEFAULT_CORE_PORT] } = {}) {
   ses.setSpellCheckerEnabled(false);
   ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
   ses.setPermissionCheckHandler(() => false);
-  // Из рендерера физически невозможен выход за пределы loopback.
+  // Из рендерера физически невозможен выход за пределы разрешённых loopback-портов.
   ses.webRequest.onBeforeRequest(
     { urls: REQUEST_FILTER_URLS },
-    createBeforeRequestHandler(),
+    createBeforeRequestHandler({ allowedPorts }),
   );
 }
 

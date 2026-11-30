@@ -111,7 +111,16 @@ function openMainWindow() {
 }
 
 function bootstrap() {
-  hardenSession();
+  const allowedPorts = [port];
+  if (devServerUrl) {
+    try {
+      const devPort = Number(new URL(devServerUrl).port);
+      if (devPort) allowedPorts.push(devPort);
+    } catch {
+      // игнорируем некорректный devServerUrl
+    }
+  }
+  hardenSession(undefined, { allowedPorts });
   registerIpc({
     ipcMain,
     shell,

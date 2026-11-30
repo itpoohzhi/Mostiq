@@ -6,6 +6,7 @@ import {
   assertLocalDataDir,
   buildCoreEnv,
   coreBaseUrl,
+  createBeforeRequestHandler,
   isAllowedNavigation,
   isCloudPath,
   isCorporateWrite,
@@ -27,7 +28,11 @@ describe('security.mjs: жёсткие инварианты', () => {
     expect(coreBaseUrl(8787)).toBe('http://127.0.0.1:8787');
     expect(isLoopbackUrl('http://127.0.0.1:8787/api/v1/health')).toBe(true);
     expect(isLoopbackUrl('http://localhost:1234/v1')).toBe(true);
+    expect(isLoopbackUrl('http://localhost:1234/v1', { allowedPorts: [8787] })).toBe(false);
     expect(isLoopbackUrl('https://mm.sberdevices.ru/api/v4/users')).toBe(false);
+    const handler = createBeforeRequestHandler({ allowedPorts: [8787] });
+    handler({ url: 'http://127.0.0.1:8787/api/v1/health' }, (res: { cancel: boolean }) => expect(res.cancel).toBe(false));
+    handler({ url: 'http://127.0.0.1:9999/debug' }, (res: { cancel: boolean }) => expect(res.cancel).toBe(true));
     expect(isCorporateWrite('https://mm.sberdevices.ru/api/v4/posts', 'POST')).toBe(true);
     expect(isCorporateWrite('https://mm.sberdevices.ru/api/v4/posts', 'GET')).toBe(false);
   });
