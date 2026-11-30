@@ -145,3 +145,29 @@ test('mm-session rejects 401 without persisting token, blocks origin switch with
   assert.equal(getMmSession(db, dir).has_session, false);
   db.close();
 });
+
+test('inbox tabs filter needs_reply, mentions, pinned, active and triage actions pin/done/snooze', async () => {
+  const { setTriage, buildInbox } = await import('../src/index.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mostiq-tabs-'));
+  const { db } = openDatabase({ dataDir: dir });
+  db.prepare("INSERT INTO meta(key,value) VALUES('me_user_id','me1') ON CONFLICT(key) DO UPDATE SET value='me1'").run();
+  db.prepare("INSERT INTO users(id,username) VALUES('me1','alice'),('u2','bob')").run();
+  db.prepare("INSERT INTO channels(id,type,name,resolved_display_name) VALUES('cdm','D','dm','DM'),('cpub','P','alert-ops','AlertOps')").run();
+  db.prepare("INSERT INTO threads(id,channel_id,root_post_id,author_id,title,reply_count,participants_json,first_post_at,last_post_at,unread_count,mentions_count,is_following) VALUES('t_dm','cdm','p1','u2','DM от Боба',2,'[]',1,20,0,0,0),('t_ment','cpub','p3','u2','Вопрос @alice',1,'[]',1,15,0,0,0),('t_bot','cpub','p4','u2','Alert bot',1,'[]',1,30,0,0,0)").run();
+  db.prepare("INSERT INTO posts(seq,id,thread_id,channel_id,user_id,create_at,update_at,message,message_lower,type,props_json,file_ids_json,is_burst,burst_id) VALUES(1,'p1','t_dm','cdm','me1',1,1,'hi','hi','','{}','[]',0,NULL),(2,'p2','t_dm','cdm','u2',20,20,'ответь плиз','ответь плиз','','{}','[]',0,NULL),(3,'p3','cpub','cpub','u2',15,15,'@alice глянь','@alice глянь','','{}','[]',0,NULL),(4,'p4','cpub','cpub','u2',30,30,'Alert alarm','alert alarm','','{}','[]',0,NULL)").run();
+  db.prepare("UPDATE posts SET thread_id='t_ment' WHERE id='p3'; UPDATE posts SET thread_id='t_bot' WHERE id='p4';").run();
+  db.prepare("INSERT INTO posts_fts(post_id,thread_id,message_lower) VALUES('p3','t_ment','@alice глянь'),('p4','t_bot','alert alarm')").run();
+
+  const nr = buildInbox(db, { tab: 'needs_reply' });
+  assert.deepEqual(nr.items.map((i) => i.thread_id), ['t_dm', 't_ment']);
+  assert.deepEqual(buildInbox(db, { tab: 'mentions' }).items.map((i) => i.thread_id), ['t_ment']);
+  assert.deepEqual(buildInbox(db, { tab: 'pinned' }).items.map((i) => i.thread_id), []);
+  assert.equal(buildInbox(db, { tab: 'active' }).items.length, 3);
+
+  setTriage(db, 't_bot', { action: 'pin' });
+  assert.deepEqual(buildInbox(db, { tab: 'pinned' }).items.map((i) => i.thread_id), ['t_bot']);
+
+  setTriage(db, 't_ment', { action: 'done' });
+  assert.deepEqual(buildInbox(db, { tab: 'needs_reply' }).items.map((i) => i.thread_id), ['t_dm']);
+  db.close();
+});

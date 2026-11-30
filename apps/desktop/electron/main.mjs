@@ -154,6 +154,17 @@ function bootstrap() {
       onUpdated: (saved) => {
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send(CHANNELS.event, { type: 'mm.session.updated', ...saved });
+          mainWindow.show();
+          mainWindow.focus();
+        }
+      },
+      onSynced: (synced) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send(CHANNELS.event, {
+            type: 'mm.synced',
+            title: 'Mattermost синхронизирован',
+            body: `Каналов: ${synced?.channels_synced ?? 0}, постов: ${synced?.posts_synced ?? 0}`,
+          });
         }
       },
     }),

@@ -92,31 +92,36 @@ export async function fetchInbox(
   tab: TabKey = 'needs_reply',
 ): Promise<{ threads: ThreadSummary[] }> {
   const raw = await apiFetch<unknown>(`/inbox?tab=${enc(tab)}`);
+  const record = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const threads = list<Record<string, unknown>>(raw, ['threads', 'items', 'inbox'])
     .map(normalizeSummary);
 
+  // Реальный mostiq-core (отдаёт counters / generated_at) уже фильтрует вкладки по БД.
+  if ('counters' in record || 'generated_at' in record) {
+    return { threads };
+  }
+
   const hasCustomTabs = threads.some((thread) =>
-    thread.muted || thread.pinned || (thread.preview ?? '').includes('@'),
+    thread.muted || thread.pinned || Boolean(thread.mentions_count),
   );
+  if (!hasCustomTabs && tab !== 'muted' && tab !== 'pinned' && tab !== 'mentions') {
+    return { threads };
+  }
 
-  const filtered = !hasCustomTabs
-    ? threads
-    : threads.filter((thread) => {
-        if (tab === 'muted') return thread.muted;
-        if (thread.muted) return false;
-        if (tab === 'pinned') return thread.pinned || thread.triage_status === 'pinned';
-        if (tab === 'mentions') {
-          return thread.triage_status === 'mention'
-            || Boolean(thread.mentions_count)
-            || (thread.preview ?? '').includes('@');
-        }
-        if (tab === 'needs_reply') {
-          return ['needs_reply', 'new', 'inbox'].includes(thread.triage_status ?? '');
-        }
-        return true;
-      });
+  const filtered = threads.filter((thread) => {
+    if (tab === 'muted') return thread.muted;
+    if (thread.muted) return false;
+    if (tab === 'pinned') return thread.pinned || thread.triage_status === 'pinned';
+    if (tab === 'mentions') {
+      return thread.triage_status === 'mention' || Boolean(thread.mentions_count);
+    }
+    if (tab === 'needs_reply') {
+      return ['needs_reply', 'new', 'inbox'].includes(thread.triage_status ?? '');
+    }
+    return true;
+  });
 
-  return { threads: filtered.length || tab === 'muted' ? filtered : threads };
+  return { threads: filtered };
 }
 
 export async function fetchThread(

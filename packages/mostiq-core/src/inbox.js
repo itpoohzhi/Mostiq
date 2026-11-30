@@ -138,12 +138,54 @@ function inboxItem(db, t, decision, triage, meId = '', includeBursts = false) {
   };
 }
 
+function queryTabCandidates(db, tab, meId, meUsername, scanLimit) {
+  if (tab === 'pinned') {
+    return db.prepare(`SELECT t.* FROM threads t JOIN triage_state ts ON ts.thread_id = t.id
+      WHERE ts.pinned = 1 ORDER BY t.last_post_at DESC, t.id DESC LIMIT ?`).all(scanLimit);
+  }
+  const ftsMention = meUsername ? `"@${meUsername.toLowerCase().replace(/"/g, '')}"` : '';
+  if (tab === 'mentions') {
+    if (ftsMention) {
+      return db.prepare(`SELECT t.* FROM threads t
+        WHERE t.mentions_count > 0
+           OR t.id IN (SELECT DISTINCT thread_id FROM posts_fts WHERE posts_fts MATCH ?)
+        ORDER BY t.last_post_at DESC, t.id DESC LIMIT ?`).all(ftsMention, scanLimit);
+    }
+    return db.prepare('SELECT * FROM threads WHERE mentions_count > 0 ORDER BY last_post_at DESC, id DESC LIMIT ?').all(scanLimit);
+  }
+  if (tab === 'needs_reply') {
+    if (!meId && !ftsMention) {
+      return db.prepare(`SELECT t.* FROM threads t LEFT JOIN thread_passports tp ON tp.thread_id = t.id
+        WHERE tp.status = 'needs_reply' OR t.mentions_count > 0 OR t.is_following > 0
+        ORDER BY t.last_post_at DESC, t.id DESC LIMIT ?`).all(scanLimit);
+    }
+    const sql = `SELECT t.* FROM threads t
+      JOIN channels c ON c.id = t.channel_id
+      LEFT JOIN thread_passports tp ON tp.thread_id = t.id
+      WHERE tp.status = 'needs_reply'
+         OR c.type = 'D'
+         OR t.mentions_count > 0
+         OR t.is_following > 0
+         ${meId ? 'OR t.id IN (SELECT DISTINCT thread_id FROM posts WHERE user_id = ?)' : ''}
+         ${ftsMention ? 'OR t.id IN (SELECT DISTINCT thread_id FROM posts_fts WHERE posts_fts MATCH ?)' : ''}
+      ORDER BY t.last_post_at DESC, t.id DESC LIMIT ?`;
+    const args = [];
+    if (meId) args.push(meId);
+    if (ftsMention) args.push(ftsMention);
+    args.push(scanLimit);
+    return db.prepare(sql).all(...args);
+  }
+  return db.prepare('SELECT * FROM threads ORDER BY last_post_at DESC, id DESC LIMIT ?').all(scanLimit);
+}
+
 export function buildInbox(db, { now = Date.now(), includeHidden = false, includeDone = false, tab = 'all', limit = 50 } = {}) {
   ensureChannelNotifyColumns(db);
   const max = clampInt(limit, 1, 500, 50);
-  const meId = str(getMeta(db, 'me_user_id'));
+  const meInfo = getMeInfo(db);
+  const meId = str(meInfo.me_id);
+  const meUsername = str(meInfo.user?.username);
   const includeBursts = num(db.prepare('SELECT COUNT(*) AS c FROM threads').get()?.c) <= 500;
-  const rows = db.prepare('SELECT * FROM threads ORDER BY last_post_at DESC, id DESC LIMIT ?').all(max * 4);
+  const rows = queryTabCandidates(db, tab, meId, meUsername, max * 4);
   const rules = listMuteRules(db);
   const items = [];
   const counters = { hidden: 0, snoozed: 0, done: 0 };
@@ -152,11 +194,13 @@ export function buildInbox(db, { now = Date.now(), includeHidden = false, includ
     const triage = getTriage(db, t.id);
     if (decision.hidden) { counters.hidden += 1; if (!includeHidden && tab !== 'muted') continue; }
     if (tab === 'muted' && !decision.hidden) continue;
-    if (tab === 'mentions' && num(t.mentions_count) <= 0) continue;
+    if (tab === 'pinned' && !triage.pinned) continue;
     if (tab === 'unread' && num(t.unread_count) <= 0) continue;
     if (['done', 'archived'].includes(triage.status)) { counters.done += 1; if (!includeDone) continue; }
     if (triage.status === 'snoozed' && triage.snooze_until > now) { counters.snoozed += 1; if (!includeDone) continue; }
-    items.push(inboxItem(db, t, decision, triage, meId, includeBursts));
+    const item = inboxItem(db, t, decision, triage, meId, includeBursts);
+    if (tab === 'needs_reply' && item.last_is_me && item.triage_status !== 'needs_reply') continue;
+    items.push(item);
     if (items.length >= max) break;
   }
   return { items, total: items.length, counters, include_hidden: !!includeHidden, me_user_id: meId, generated_at: now };

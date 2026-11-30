@@ -271,6 +271,9 @@ export default function App() {
           <div className="triage-actions">
             <button type="button" onClick={() => triage('done')}>Готово</button>
             <button type="button" onClick={() => triage('snooze')}>Отложить</button>
+            <button type="button" onClick={() => triage(selectedThread?.pinned ? 'unpin' : 'pin')}>
+              {selectedThread?.pinned ? 'Открепить' : 'Закрепить'}
+            </button>
           </div>
           <MessageFeed messages={detail?.messages ?? []} threadId={selectedId} totalPosts={detail?.total_posts} hasMoreBefore={detail?.has_more_before} loadingMore={loadingMore} onLoadMore={loadMoreMessages} />
         </main>

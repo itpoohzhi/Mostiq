@@ -140,6 +140,8 @@ export async function syncMmReadOnly(db, dataDir, { fetchImpl = globalThis.fetch
     VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, resolved_display_name=excluded.resolved_display_name`);
   const insPost = db.prepare(`INSERT OR IGNORE INTO posts(seq,id,thread_id,channel_id,user_id,create_at,update_at,message,message_lower,type,props_json,file_ids_json,is_burst,burst_id)
     VALUES(?,?,?,?,?,?,?,?,?,?,'{}','[]',0,NULL)`);
+  const upsertThread = db.prepare(`INSERT INTO threads(id,channel_id,root_post_id,author_id,title,reply_count,participants_json,first_post_at,last_post_at,unread_count,mentions_count,is_following)
+    VALUES(?,?,?,?,?,1,'[]',?,?,1,0,0) ON CONFLICT(id) DO UPDATE SET last_post_at=MAX(threads.last_post_at, excluded.last_post_at), reply_count=threads.reply_count+1, unread_count=threads.unread_count+1`);
   const insFts = db.prepare(`INSERT OR IGNORE INTO posts_fts(post_id,thread_id,message_lower) VALUES(?,?,?)`);
   const chLimit = clampInt(maxChannels, 1, 30, 10);
   const pageLimit = clampInt(perPage, 1, 100, 30);
@@ -162,6 +164,8 @@ export async function syncMmReadOnly(db, dataDir, { fetchImpl = globalThis.fetch
         if (res.changes > 0) {
           nextSeq += 1;
           postsSynced += 1;
+          const ts = num(p.create_at);
+          upsertThread.run(tid, ch.id, tid, str(p.user_id), msg.slice(0, 120) || tid, ts, ts);
           try { insFts.run(p.id, tid, msgLower); } catch { /* fts optional */ }
         }
       }
