@@ -153,7 +153,14 @@ export function sanitizeApiRequest(payload = {}) {
     throw new Error('Некорректный путь Core API');
   }
   if (rawPath.length > 2048 || rawPath.includes('..') || rawPath.includes('\\')
-    || /[\r\n\0]/.test(rawPath) || /^[a-z][a-z0-9+.-]*:/i.test(rawPath)) {
+    || /[\x00-\x1f\x7f]/.test(rawPath) || /^[a-z][a-z0-9+.-]*:/i.test(rawPath)) {
+    throw new Error('Недопустимый путь Core API (только относительные loopback-маршруты)');
+  }
+  try {
+    if (new URL(rawPath, 'http://127.0.0.1').origin !== 'http://127.0.0.1') {
+      throw new Error('Недопустимый путь Core API');
+    }
+  } catch {
     throw new Error('Недопустимый путь Core API (только относительные loopback-маршруты)');
   }
   if (!ALLOWED_METHODS.includes(method)) {

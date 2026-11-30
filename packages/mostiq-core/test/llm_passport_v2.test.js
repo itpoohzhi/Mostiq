@@ -107,4 +107,10 @@ test('egress policy handles IPv4-mapped IPv6 hex and dotted forms', async () => 
     }),
     /LLM_BLOCKED_HOST/,
   );
+  await assert.rejects(
+    () => safeLlmFetch('http://localhost:1234/v1/chat/completions', {}, {
+      lookupImpl: async () => [{ address: '8.8.8.8', family: 4 }],
+    }),
+    /LLM_BLOCKED_HOST/,
+  );
 });

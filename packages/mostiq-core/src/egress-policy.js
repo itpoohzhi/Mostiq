@@ -133,6 +133,9 @@ export async function resolveAndCheckHost(hostname, { lookupImpl = dns.lookup } 
   if (!addresses.length) throw fail(502, 'LLM_DNS_EMPTY', `Пустой DNS-ответ для ${host}`);
   for (const address of addresses) {
     const addrIsLoopback = isLoopbackAddress(address);
+    if (hostIsLoopback && !addrIsLoopback) {
+      throw fail(400, 'LLM_BLOCKED_HOST', `Loopback host разрешился во внешний адрес: ${address}`);
+    }
     if (isBlockedAddress(address) || (addrIsLoopback && !hostIsLoopback)) {
       throw fail(400, 'LLM_BLOCKED_HOST', `Заблокирован адрес LLM: ${address}`);
     }

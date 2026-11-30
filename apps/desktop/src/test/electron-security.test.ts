@@ -72,6 +72,7 @@ describe('security.mjs: жёсткие инварианты', () => {
     expect(sanitizeApiRequest({ path: '/inbox?tab=muted' })).toEqual({ path: '/inbox?tab=muted', method: 'GET', body: null });
     expect(sanitizeApiRequest({ path: '/mute-rules', method: 'post', body: { scope: 'thread' } }).method).toBe('POST');
     expect(() => sanitizeApiRequest({ path: 'https://mm.sberdevices.ru/api/v4/posts' })).toThrow();
+    expect(() => sanitizeApiRequest({ path: '/\t/attacker.example/steal' })).toThrow();
     expect(() => sanitizeApiRequest({ path: '/../../etc/passwd' })).toThrow();
     expect(() => sanitizeApiRequest({ path: '/health', method: 'TRACE' })).toThrow();
     expect(() => sanitizeApiRequest({ path: '/health', body: 'raw' })).toThrow();
