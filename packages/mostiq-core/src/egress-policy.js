@@ -42,14 +42,16 @@ function isBlockedAddress(address) {
   const value = hostName(address);
   const v4 = ipv4Parts(value);
   if (v4) {
-    const [a, b] = v4;
-    if (a === 0) return true;
-    if (a === 10) return true;
+    const [a, b, c] = v4;
+    if (a === 0 || a === 10 || a >= 224) return true;
     if (a === 100 && b >= 64 && b <= 127) return true;
     if (a === 169 && b === 254) return true;
     if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
     if (a === 192 && b === 168) return true;
-    if (a >= 224) return true;
+    if (a === 198 && (b === 18 || b === 19)) return true;
+    if (a === 198 && b === 51 && c === 100) return true;
+    if (a === 203 && b === 0 && c === 113) return true;
     return false;
   }
   if (isIP(value) !== 6) return false;
@@ -59,8 +61,11 @@ function isBlockedAddress(address) {
     if (!mapped) return true;
     return !isLoopbackAddress(mapped) || isBlockedAddress(mapped);
   }
+  if (value.startsWith('64:ff9b:') || value.startsWith('2002:') || value.startsWith('2001:0:') || value === '2001::' || value.startsWith('100:')) {
+    return true;
+  }
   const first = Number.parseInt(value.split(':')[0] || '0', 16);
-  return (first & 0xffc0) === 0xfe80 || (first & 0xfe00) === 0xfc00 || (first & 0xff00) === 0xff00;
+  return (first & 0xffc0) === 0xfe80 || (first & 0xffc0) === 0xfec0 || (first & 0xfe00) === 0xfc00 || (first & 0xff00) === 0xff00;
 }
 
 export function assertSafeLlmUrl(raw) {

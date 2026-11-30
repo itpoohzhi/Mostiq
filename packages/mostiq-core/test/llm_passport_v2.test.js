@@ -97,6 +97,10 @@ test('egress policy handles IPv4-mapped IPv6 hex and dotted forms', async () => 
   assert.throws(() => assertSafeLlmUrl('https://[::ffff:a9fe:a9fe]/v1'), /LLM_BLOCKED_HOST/);
   assert.throws(() => assertSafeLlmUrl('https://[::ffff:169.254.169.254]/v1'), /LLM_BLOCKED_HOST/);
   assert.throws(() => assertSafeLlmUrl('https://[::ffff:0a00:0001]/v1'), /LLM_BLOCKED_HOST/);
+  assert.throws(() => assertSafeLlmUrl('https://198.18.0.1/v1'), /LLM_BLOCKED_HOST/);
+  assert.throws(() => assertSafeLlmUrl('https://192.0.0.1/v1'), /LLM_BLOCKED_HOST/);
+  assert.throws(() => assertSafeLlmUrl('https://[64:ff9b::a9fe:a9fe]/v1'), /LLM_BLOCKED_HOST/);
+  assert.throws(() => assertSafeLlmUrl('https://[2002:a9fe:a9fe::]/v1'), /LLM_BLOCKED_HOST/);
   await assert.rejects(
     () => safeLlmFetch('https://attacker.example:8787/v1/chat/completions', {}, {
       lookupImpl: async () => [{ address: '127.0.0.1', family: 4 }],
