@@ -144,14 +144,15 @@ export function detectAlertChannels(db, { masks, apply = false } = {}) {
 export function updateChannelNotifications(db, channelId, patch = {}) {
   ensureChannelNotifyColumns(db);
   const id = str(channelId);
-  const row = db.prepare('SELECT * FROM channels WHERE id = ?').get(id);
+  const row = db.prepare(`SELECT * FROM channels
+    WHERE id = ? OR lower(name) = lower(?) OR lower(display_name) = lower(?) OR lower(resolved_display_name) = lower(?)`).get(id, id, id, id);
   if (!row) throw fail(404, 'CHANNEL_NOT_FOUND', `Канал ${id} не найден`);
   const notifyEnabled = patch.notify_enabled === undefined ? num(row.notify_enabled, 1) : boolInt(patch.notify_enabled);
   const soundEnabled = patch.sound_enabled === undefined ? num(row.sound_enabled, 0) : boolInt(patch.sound_enabled);
   const isAlert = patch.is_alert === undefined ? num(row.is_alert, 0) : boolInt(patch.is_alert);
   db.prepare('UPDATE channels SET notify_enabled=?, sound_enabled=?, is_alert=? WHERE id=?')
-    .run(notifyEnabled, soundEnabled, isAlert, id);
-  const updated = db.prepare('SELECT * FROM channels WHERE id = ?').get(id);
+    .run(notifyEnabled, soundEnabled, isAlert, row.id);
+  const updated = db.prepare('SELECT * FROM channels WHERE id = ?').get(row.id);
   return {
     id: updated.id, name: str(updated.name),
     display_name: str(updated.display_name || updated.resolved_display_name || updated.name),

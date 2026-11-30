@@ -47,7 +47,7 @@ export async function updateChannelNotifications(
   patch: Partial<ChannelNotificationSetting>,
 ): Promise<ChannelNotificationSetting> {
   const raw = await apiFetch<unknown>(
-    `/settings/notifications/channels/${enc(channelId)}`,
+    `/channels/${enc(channelId)}/notifications`,
     { method: 'PATCH', body: patch },
   );
   return unwrap<ChannelNotificationSetting>(raw, 'channel');
@@ -56,7 +56,7 @@ export async function updateChannelNotifications(
 export async function detectAlertChannels(
   payload: Record<string, unknown> = {},
 ): Promise<ChannelNotificationSetting[]> {
-  const raw = await apiFetch<unknown>('/settings/notifications/detect', {
+  const raw = await apiFetch<unknown>('/channels/detect-alerts', {
     method: 'POST',
     body: payload,
   });
