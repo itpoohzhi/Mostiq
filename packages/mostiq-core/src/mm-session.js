@@ -76,7 +76,6 @@ export async function saveMmSession(db, dataDir, payload = {}, { fetchImpl = glo
   const prevUrl = str(getAppSetting(db, 'mm_url', DEFAULT_MM_URL), DEFAULT_MM_URL);
   const mmUrl = assertSafeMmUrl(payload.mm_url || payload.mmUrl || prevUrl);
   const originChanged = new URL(mmUrl).origin !== new URL(assertSafeMmUrl(prevUrl)).origin;
-  setAppSetting(db, 'mm_url', mmUrl);
   const token = str(payload.token).trim();
   if (originChanged && !token) {
     deleteSecretFile(dataDir, MM_TOKEN_FILE);
@@ -84,7 +83,10 @@ export async function saveMmSession(db, dataDir, payload = {}, { fetchImpl = glo
     throw fail(401, 'MM_ORIGIN_CHANGED', 'Origin Mattermost изменён: требуется новый токен');
   }
   const activeToken = token || readSecretFile(dataDir, MM_TOKEN_FILE);
-  if (!activeToken) return getMmSession(db, dataDir);
+  if (!activeToken) {
+    setAppSetting(db, 'mm_url', mmUrl);
+    return getMmSession(db, dataDir);
+  }
   let user = payload.user && typeof payload.user === 'object' ? payload.user : null;
   if (!user && payload.verify !== false) {
     const me = await mmFetchGet(mmUrl, '/api/v4/users/me', activeToken, { fetchImpl });
@@ -93,6 +95,7 @@ export async function saveMmSession(db, dataDir, payload = {}, { fetchImpl = glo
       nickname: str(me.nickname), first_name: str(me.first_name), last_name: str(me.last_name),
     };
   }
+  setAppSetting(db, 'mm_url', mmUrl);
   if (token) writeSecretFile(dataDir, MM_TOKEN_FILE, token);
   if (user) {
     setAppSetting(db, 'mm_user', user);

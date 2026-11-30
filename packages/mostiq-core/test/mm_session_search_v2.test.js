@@ -133,6 +133,12 @@ test('mm-session rejects 401 without persisting token, blocks origin switch with
   assert.equal(db.prepare("SELECT value FROM meta WHERE key='me_user_id'").get().value, 'local-me');
 
   await assert.rejects(
+    () => saveMmSession(db, dir, { mm_url: 'https://evil.example', token: 'bad-new' }, { fetchImpl: fail401 }),
+    /MM_API_ERROR/,
+  );
+  assert.equal(getMmSession(db, dir).mm_url, 'https://mm.sberdevices.ru');
+
+  await assert.rejects(
     () => saveMmSession(db, dir, { mm_url: 'https://evil.example' }, { fetchImpl: okFetch }),
     /MM_ORIGIN_CHANGED/,
   );

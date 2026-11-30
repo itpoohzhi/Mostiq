@@ -34,12 +34,12 @@ export async function clearMmPartitionSession(session, rawUrl) {
   const ses = session?.fromPartition?.('persist:mm-auth');
   if (!ses) return false;
   try {
-    const { origin } = normalizeMmLoginUrl(rawUrl);
-    await ses.cookies?.remove?.(origin, 'MMAUTHTOKEN');
-    await ses.clearStorageData?.({ origin, storages: ['cookies'] });
-  } catch {
-    await ses.clearStorageData?.({ storages: ['cookies'] });
-  }
+    if (rawUrl) {
+      const { origin } = normalizeMmLoginUrl(rawUrl);
+      await ses.cookies?.remove?.(origin, 'MMAUTHTOKEN');
+    }
+  } catch { /* ignore invalid url during full cleanup */ }
+  await ses.clearStorageData?.({ storages: ['cookies', 'localstorage', 'indexdb'] });
   return true;
 }
 
