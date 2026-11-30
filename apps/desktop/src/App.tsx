@@ -87,8 +87,9 @@ export default function App() {
 
   useEffect(() => {
     let alive = true;
-    api.status().then((value) => { if (alive) setStatus(value); }).catch(() => {});
-    api.notifications().then((result) => { if (alive) setNotifications(result.notifications); }).catch(() => {});
+    const loadStatus = () => api.status().then((v) => { if (alive) { setStatus(v); if (v.state === 'starting') setTimeout(loadStatus, 1000); } }).catch(() => {});
+    loadStatus();
+    api.notifications().then((r) => { if (alive) setNotifications(r.notifications); }).catch(() => {});
     return () => { alive = false; };
   }, [reloadKey]);
 
@@ -271,14 +272,7 @@ export default function App() {
             <button type="button" onClick={() => triage('done')}>Готово</button>
             <button type="button" onClick={() => triage('snooze')}>Отложить</button>
           </div>
-          <MessageFeed
-            messages={detail?.messages ?? []}
-            threadId={selectedId}
-            totalPosts={detail?.total_posts}
-            hasMoreBefore={detail?.has_more_before}
-            loadingMore={loadingMore}
-            onLoadMore={loadMoreMessages}
-          />
+          <MessageFeed messages={detail?.messages ?? []} threadId={selectedId} totalPosts={detail?.total_posts} hasMoreBefore={detail?.has_more_before} loadingMore={loadingMore} onLoadMore={loadMoreMessages} />
         </main>
         {sidePanelOpen && (
           <SidePanel

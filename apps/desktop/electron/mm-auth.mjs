@@ -1,5 +1,7 @@
 // Изолированное окно авторизации Mattermost (SSO + OTP):
 // использует persist:mm-auth и передаёт MMAUTHTOKEN только в локальный mostiq-core.
+import { enableEditShortcuts } from './windows.mjs';
+
 export function normalizeMmLoginUrl(raw) {
   const text = String(raw || '').trim();
   if (!text) throw new Error('Некорректный URL Mattermost');
@@ -85,6 +87,7 @@ export function openMmAuthWindow({ mmUrl, BrowserWindow, session, client, onUpda
   const isAllowedNav = (raw) => {
     try { normalizeMmLoginUrl(raw); return true; } catch { return false; }
   };
+  enableEditShortcuts(authWin.webContents);
   authWin.webContents.on('will-navigate', (event, url) => {
     if (!isAllowedNav(url)) event.preventDefault();
   });

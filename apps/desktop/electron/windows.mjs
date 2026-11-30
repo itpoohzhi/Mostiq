@@ -31,6 +31,18 @@ export function guardContents(contents, policy = {}) {
   contents.on('will-attach-webview', (event) => event.preventDefault());
 }
 
+export function enableEditShortcuts(contents) {
+  contents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || !(input.meta || input.control) || input.alt) return;
+    const map = { KeyV: 'paste', KeyC: 'copy', KeyX: 'cut', KeyA: 'selectAll' };
+    const action = map[input.code] || (input.code === 'KeyZ' ? (input.shift ? 'redo' : 'undo') : null);
+    if (action && typeof contents[action] === 'function') {
+      contents[action]();
+      event.preventDefault();
+    }
+  });
+}
+
 export function createMainWindow({ appRoot, preloadPath, devServerUrl = '', onClosed }) {
   const win = new BrowserWindow({
     width: 1280,
@@ -47,6 +59,7 @@ export function createMainWindow({ appRoot, preloadPath, devServerUrl = '', onCl
     },
   });
   guardContents(win.webContents, { devServerUrl, appRoot });
+  enableEditShortcuts(win.webContents);
   win.webContents.on('context-menu', (_e, params) => {
     if (!params.isEditable && !params.selectionText) return;
     Menu.buildFromTemplate([
