@@ -91,12 +91,6 @@ export default function PassportPanel({ passport, busy, onSave, onEnrich }: Prop
         <div className="passport-card" data-testid="passport-summary-view">
           <div className="passport-block"><h4>Суть</h4><p>{gist || 'Автоматически формируется по сообщениям треда'}</p></div>
           <div className="passport-block"><h4>Следующий шаг</h4><p>{nextStep || '—'}</p></div>
-          {(owner || passport.participants?.length) && (
-            <div className="passport-block">
-              <h4>Ответственный и участники</h4>
-              <p>{[owner ? `Ответственный: ${owner}` : '', passport.participants?.length ? `Участники: ${passport.participants.join(', ')}` : ''].filter(Boolean).join(' · ')}</p>
-            </div>
-          )}
           {points.length > 0 && (
             <div className="passport-block">
               <h4>Ключевые пункты</h4>
@@ -105,6 +99,12 @@ export default function PassportPanel({ passport, busy, onSave, onEnrich }: Prop
           )}
           {tags.length > 0 && (
             <div className="tag-list" data-testid="passport-tags">{tags.map((tag, idx) => <span className="tag" key={`${idx}-${tag}`}>#{tag}</span>)}</div>
+          )}
+          {(owner || passport.participants?.length) && (
+            <div className="passport-block">
+              <h4>Ответственный и участники</h4>
+              <p>{[owner ? `Ответственный: ${owner}` : '', passport.participants?.length ? `Участники: ${passport.participants.join(', ')}` : ''].filter(Boolean).join(' · ')}</p>
+            </div>
           )}
         </div>
       ) : (
