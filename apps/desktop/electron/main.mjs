@@ -1,5 +1,5 @@
 // Electron Main: тонкий оркестратор (окна → windows.mjs, тосты → toast.mjs, IPC/SSE → ipc.mjs).
-import { app, BrowserWindow, ipcMain, session, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, session, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -122,6 +122,9 @@ function openMainWindow() {
 }
 
 function bootstrap() {
+  if (process.platform === 'darwin' && Menu?.buildFromTemplate) {
+    Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }]));
+  }
   const allowedPorts = [port];
   if (devServerUrl) {
     try {
