@@ -71,7 +71,23 @@ export default function SettingsPanel({ threadId, channelId, channelName, onChan
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setChannel((prev) => ({ ...prev, channel_id: channelId ?? '', channel_name: channelName }));
+    if (channelId || channelName) {
+      setChannel((prev) => ({ ...prev, channel_id: channelId ?? '', channel_name: channelName }));
+      return;
+    }
+    let alive = true;
+    api.channels().then((res) => {
+      const first = res.channels?.[0];
+      if (!alive || !first) return;
+      setChannel({
+        channel_id: first.id,
+        channel_name: first.display_name || first.name,
+        notify_enabled: first.notify_enabled !== 0,
+        sound_enabled: first.sound_enabled === 1,
+        is_alert: first.is_alert === 1,
+      });
+    }).catch(() => {});
+    return () => { alive = false; };
   }, [channelId, channelName]);
 
   useEffect(() => {
@@ -111,8 +127,15 @@ export default function SettingsPanel({ threadId, channelId, channelName, onChan
       .catch(() => {});
     const w = window as unknown as { mostiq?: { onCoreEvent?: (cb: (p: unknown) => void) => () => void } };
     const unsub = w.mostiq?.onCoreEvent?.((ev: unknown) => {
-      const p = ev as { type?: string } & Partial<MmSessionState>;
-      if (p?.type === 'mm.session.updated') setMmSession((prev) => ({ ...prev, ...p }));
+      const p = ev as { type?: string; body?: string } & Partial<MmSessionState>;
+      if (p?.type === 'mm.session.updated') {
+        setMmSession((prev) => ({ ...prev, ...p }));
+        if (p.has_session) setMmSyncMsg('Сессия подключена, выполняется синхронизация…');
+      } else if (p?.type === 'mm.synced') {
+        setMmSyncMsg(p.body || 'Синхронизация Mattermost завершена');
+      } else if (p?.type === 'mm.auth.cancelled') {
+        setMmSyncMsg('Окно входа закрыто без авторизации');
+      }
     });
     return () => { alive = false; unsub?.(); };
   }, []);
@@ -130,9 +153,13 @@ export default function SettingsPanel({ threadId, channelId, channelName, onChan
     const next = { ...channel, ...patch };
     setChannel(next);
     onChannelUpdated?.(next);
-    const id = next.channel_id || next.channel_name || 'default';
+    const id = next.channel_id || next.channel_name;
+    if (!id) {
+      setError('Сначала выберите тред или синхронизируйте каналы');
+      return;
+    }
     void run(async () => {
-      await callApi(['saveChannelSettings', 'updateChannelSettings'], 'PATCH', `/channels/${id}/settings`, next, [id, next]);
+      await callApi(['saveChannelSettings', 'updateChannelSettings'], 'PATCH', `/channels/${id}/notifications`, next, [id, next]);
     });
   };
 
@@ -150,7 +177,8 @@ export default function SettingsPanel({ threadId, channelId, channelName, onChan
   };
 
   const saveLlm = () => run(async () => {
-    const payload = tokenDraft.trim() ? { ...llm, token: tokenDraft.trim() } : { ...llm };
+    const basePayload = { ...llm, enabled: Boolean(llm.base_url.trim()) };
+    const payload = tokenDraft.trim() ? { ...basePayload, token: tokenDraft.trim() } : basePayload;
     const saved = await callApi(['saveLlmSettings', 'updateLlmSettings'], 'PATCH', '/settings/llm', payload, [payload]);
     const hasToken = Boolean((saved as Partial<LlmConfig>)?.has_token || tokenDraft.trim() || llm.has_token);
     setLlm((prev) => ({ ...prev, has_token: hasToken }));
@@ -214,43 +242,18 @@ export default function SettingsPanel({ threadId, channelId, channelName, onChan
           unmute_override
         </label>
         <div className="noise-actions">
-          <button
-            type="button"
-            disabled={!target}
-            onClick={() => run(async () => {
-              const res = await api.createMuteRule({ scope: scope as never, target, unmute_override: override });
-              setRules((prev) => [...prev, res.rule]);
-              setAuditId(res.audit_id);
-            })}
-          >
-            Создать правило
-          </button>
-          <button
-            type="button"
-            disabled={!threadId}
-            onClick={() => run(async () => {
-              const res = await api.explain(threadId ?? '');
-              setExplain(res);
-              if (res.audit_id) setAuditId(res.audit_id);
-            })}
-          >
-            Explain
-          </button>
-          <button type="button" onClick={() => run(async () => setReplay(await api.replay({ scope: scope as never, target })))}>
-            Replay (dry-run)
-          </button>
-          <button
-            type="button"
-            disabled={!auditId}
-            onClick={() => run(async () => {
-              await api.undo(auditId ?? '');
-              setAuditId(null);
-              setReplay(null);
-              setRules([]);
-            })}
-          >
-            Undo
-          </button>
+          <button type="button" disabled={!target} onClick={() => run(async () => {
+            const res = await api.createMuteRule({ scope: scope as never, target, unmute_override: override });
+            setRules((prev) => [...prev, res.rule]); setAuditId(res.audit_id);
+          })}>Создать правило</button>
+          <button type="button" disabled={!threadId} onClick={() => run(async () => {
+            const res = await api.explain(threadId ?? ''); setExplain(res);
+            if (res.audit_id) setAuditId(res.audit_id);
+          })}>Explain</button>
+          <button type="button" onClick={() => run(async () => setReplay(await api.replay({ scope: scope as never, target })))}>Replay (dry-run)</button>
+          <button type="button" disabled={!auditId} onClick={() => run(async () => {
+            await api.undo(auditId ?? ''); setAuditId(null); setReplay(null); setRules([]);
+          })}>Undo</button>
         </div>
         {explain && (
           <div className="trace" data-testid="decision-trace">
@@ -275,15 +278,7 @@ export default function SettingsPanel({ threadId, channelId, channelName, onChan
           ))}
         </ul>
       </section>
-      <LlmSection
-        llm={llm}
-        tokenDraft={tokenDraft}
-        testResult={testResult}
-        onChange={(patch) => setLlm((prev) => ({ ...prev, ...patch }))}
-        onTokenChange={setTokenDraft}
-        onSave={saveLlm}
-        onTest={testLlm}
-      />
+      <LlmSection llm={llm} tokenDraft={tokenDraft} testResult={testResult} onChange={(patch) => setLlm((prev) => ({ ...prev, ...patch }))} onTokenChange={setTokenDraft} onSave={saveLlm} onTest={testLlm} />
     </div>
   );
 }

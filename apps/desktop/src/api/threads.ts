@@ -151,10 +151,10 @@ export async function fetchThread(
   }
 
   const channel = (record.channel as Record<string, unknown>) ?? null;
-  const passport = normalizePassport(
-    (record.passport as Record<string, unknown>) ?? null,
-    channel,
-  );
+  const threadRec = (record.thread as Record<string, unknown>) ?? null;
+  const rawPassport = (record.passport as Record<string, unknown>)
+    ?? (threadRec ? { thread_id: threadRec.id ?? id, title: threadRec.title ?? '', gist: '', status: 'new', pain_points: [] } : null);
+  const passport = normalizePassport(rawPassport, channel);
 
   return {
     id,

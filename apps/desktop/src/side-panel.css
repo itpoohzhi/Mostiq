@@ -2,6 +2,8 @@
 .tabs-search-input { width: 170px; min-width: 110px; max-width: 24vw; }
 .sticky-passport-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .sticky-passport-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 52ch; }
+.side-panel { min-width: 0; overflow-y: auto; overflow-x: hidden; }
+.side-panel button, .side-panel input, .side-panel select { max-width: 100%; }
 
 .search-hit.is-visited {
   background: var(--visited-bg);
@@ -36,7 +38,7 @@
 .search-group ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .search-group button { width: 100%; text-align: left; }
 
-.scopes { display: flex; gap: 12px; border: 1px solid var(--border-default); border-radius: 8px; padding: 8px 10px; }
+.scopes { display: flex; flex-wrap: wrap; gap: 8px 12px; border: 1px solid var(--border-default); border-radius: 8px; padding: 8px 10px; min-width: 0; }
 .scopes label { display: flex; gap: 4px; align-items: center; }
 .field { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; }
 .field-inline { display: flex; gap: 6px; align-items: center; color: var(--fg-muted); }

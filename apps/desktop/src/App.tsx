@@ -1,13 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  api,
-  getBridge,
-  type CoreStatus,
-  type NotificationItem,
-  type TabKey,
-  type ThreadDetail,
-  type ThreadSummary,
-} from './api';
+import { api, fetchMe, getBridge, type CoreStatus, type NotificationItem, type TabKey, type ThreadDetail, type ThreadSummary } from './api';
 import { Tabs, ThreadList } from './components/Navigation';
 import ChannelBrowser from './components/ChannelBrowser';
 import MessageFeed from './components/MessageFeed';
@@ -31,6 +23,7 @@ export default function App() {
   const [detail, setDetail] = useState<ThreadDetail | null>(null);
   const [passport, setPassport] = useState<ExtendedPassport | null>(null);
   const [status, setStatus] = useState<CoreStatus | null>(null);
+  const [meUser, setMeUser] = useState<string | null>(null);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -57,6 +50,7 @@ export default function App() {
     api.inbox(tab)
       .then((result) => {
         if (!alive) return;
+        setError(null);
         setThreads(result.threads);
         setSelectedId((prev) => (
           prev && result.threads.some((item) => item.id === prev)
@@ -75,9 +69,10 @@ export default function App() {
       return;
     }
     let alive = true;
-    Promise.all([api.thread(selectedId), api.passport(selectedId)])
+    Promise.all([api.thread(selectedId), api.passport(selectedId).catch(() => null)])
       .then(([threadData, passportData]) => {
         if (!alive) return;
+        setError(null);
         setDetail(threadData);
         setPassport(mergePassport(threadData.passport as ExtendedPassport, passportData as ExtendedPassport));
       })
@@ -89,16 +84,23 @@ export default function App() {
     let alive = true;
     const loadStatus = () => api.status().then((v) => { if (alive) { setStatus(v); if (v.state === 'starting') setTimeout(loadStatus, 1000); } }).catch(() => {});
     loadStatus();
+    fetchMe().then((m) => { const mm = m as { username?: string; user?: { username?: string } }; const u = mm?.user?.username ?? mm?.username; if (alive && u) setMeUser(u); }).catch(() => {});
     api.notifications().then((r) => { if (alive) setNotifications(r.notifications); }).catch(() => {});
     return () => { alive = false; };
   }, [reloadKey]);
 
-  useEffect(() => getBridge().onEvent((event) => {
-    if (event?.title || event?.body) {
-      setNotice(`${event.title ?? 'Событие'}: ${event.body ?? ''}`.trim());
-    }
-    setReloadKey((key) => key + 1);
-  }), []);
+  useEffect(() => {
+    const offA = getBridge().onEvent((event) => {
+      if (event?.title || event?.body) setNotice(`${event.title ?? 'Событие'}: ${event.body ?? ''}`.trim());
+      setReloadKey((key) => key + 1);
+    });
+    const w = window as unknown as { mostiq?: { onCoreEvent?: (cb: (p: unknown) => void) => () => void } };
+    const offB = w.mostiq?.onCoreEvent?.((ev: unknown) => {
+      const t = (ev as { type?: string })?.type;
+      if (t === 'mm.session.updated' || t === 'mm.synced') setReloadKey((k) => k + 1);
+    });
+    return () => { offA(); offB?.(); };
+  }, []);
 
   const openSearch = useCallback(() => {
     setSidePanelOpen(true);
@@ -161,7 +163,7 @@ export default function App() {
       const apiMap = api as unknown as ApiDynamic;
       const fn = apiMap.enrichThreadPassport ?? apiMap.enrich;
       const updated = fn ? await fn(selectedId) : await api.enrich(selectedId);
-      setPassport(updated as ExtendedPassport);
+      setPassport((prev) => mergePassport(prev, updated as ExtendedPassport));
     } catch (err) {
       setError(String(err));
     } finally {
@@ -210,10 +212,8 @@ export default function App() {
   const channelCfg = channelKey ? channelOverrides[channelKey] : undefined;
   const selectedThread = threads.find((item) => item.id === selectedId);
   const isAlert = Boolean(channelCfg?.is_alert ?? passport?.is_alert ?? /^(alert|inc)/i.test(passport?.channel_name ?? ''));
-  const isMuted = Boolean(
-    (channelCfg && !channelCfg.notify_enabled) || passport?.is_muted || (selectedThread as { muted?: boolean } | undefined)?.muted,
-  );
-  const meName = (status as (CoreStatus & { me?: { username?: string }; username?: string }) | null)?.me?.username ?? 'me';
+  const isMuted = Boolean((channelCfg && !channelCfg.notify_enabled) || passport?.is_muted || (selectedThread as { muted?: boolean } | undefined)?.muted);
+  const meName = meUser || (status as (CoreStatus & { me?: { username?: string } }) | null)?.me?.username || 'me';
 
   return (
     <div className="app">
@@ -268,13 +268,15 @@ export default function App() {
           />
           {error && <p role="alert" className="error">{error}</p>}
           {notice && <p role="status" className="notice">{notice}</p>}
-          <div className="triage-actions">
-            <button type="button" onClick={() => triage('done')}>Готово</button>
-            <button type="button" onClick={() => triage('snooze')}>Отложить</button>
-            <button type="button" onClick={() => triage(selectedThread?.pinned ? 'unpin' : 'pin')}>
-              {selectedThread?.pinned ? 'Открепить' : 'Закрепить'}
-            </button>
-          </div>
+          {selectedId && (
+            <div className="triage-actions">
+              <button type="button" onClick={() => triage('done')}>Готово</button>
+              <button type="button" onClick={() => triage('snooze')}>Отложить</button>
+              <button type="button" onClick={() => triage(selectedThread?.pinned ? 'unpin' : 'pin')}>
+                {selectedThread?.pinned ? 'Открепить' : 'Закрепить'}
+              </button>
+            </div>
+          )}
           <MessageFeed messages={detail?.messages ?? []} threadId={selectedId} totalPosts={detail?.total_posts} hasMoreBefore={detail?.has_more_before} loadingMore={loadingMore} onLoadMore={loadMoreMessages} />
         </main>
         {sidePanelOpen && (

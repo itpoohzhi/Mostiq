@@ -104,6 +104,7 @@ export async function saveMmSession(db, dataDir, payload = {}, { fetchImpl = glo
         ON CONFLICT(id) DO UPDATE SET username=excluded.username, first_name=excluded.first_name, last_name=excluded.last_name, display_name=excluded.display_name, nickname=excluded.nickname`)
         .run(user.id, str(user.username), str(user.first_name), str(user.last_name), `${str(user.first_name)} ${str(user.last_name)}`.trim() || str(user.username), str(user.nickname));
       setAppSetting(db, 'mm_me_user_id', user.id);
+      if (!str(getMeta(db, 'me_user_id'))) setMeta(db, 'me_user_id', user.id);
     }
   }
   return getMmSession(db, dataDir);
@@ -173,6 +174,9 @@ export async function syncMmReadOnly(db, dataDir, { fetchImpl = globalThis.fetch
   }
   const nowTs = Date.now();
   setAppSetting(db, 'mm_last_sync_at', nowTs);
-  if (me?.id) setAppSetting(db, 'mm_me_user_id', str(me.id));
+  if (me?.id) {
+    setAppSetting(db, 'mm_me_user_id', str(me.id));
+    if (!str(getMeta(db, 'me_user_id'))) setMeta(db, 'me_user_id', str(me.id));
+  }
   return { ok: true, channels_synced: channelsSynced, posts_synced: postsSynced, last_sync_at: nowTs };
 }

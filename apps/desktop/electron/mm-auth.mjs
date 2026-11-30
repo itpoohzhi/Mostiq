@@ -55,7 +55,7 @@ export async function clearMmPartitionSession(session, rawUrl) {
 
 let activeAuthWin = null;
 
-export function openMmAuthWindow({ mmUrl, BrowserWindow, session, client, onUpdated, onSynced }) {
+export function openMmAuthWindow({ mmUrl, BrowserWindow, session, client, onUpdated, onSynced, onCancelled }) {
   const { origin, startUrl } = normalizeMmLoginUrl(mmUrl);
   if (activeAuthWin && !activeAuthWin.isDestroyed()) {
     activeAuthWin.focus();
@@ -115,6 +115,7 @@ export function openMmAuthWindow({ mmUrl, BrowserWindow, session, client, onUpda
     ses.cookies?.removeListener?.('changed', onCookieChanged);
     ses.webRequest?.onBeforeSendHeaders?.(null);
     if (activeAuthWin === authWin) activeAuthWin = null;
+    if (!completed) onCancelled?.();
   });
 
   const isAllowedNav = (raw) => {

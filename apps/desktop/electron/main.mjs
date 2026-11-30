@@ -167,6 +167,11 @@ function bootstrap() {
           });
         }
       },
+      onCancelled: () => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send(CHANNELS.event, { type: 'mm.auth.cancelled' });
+        }
+      },
     }),
     clearMmAuth: (mmUrl) => clearMmPartitionSession(session, mmUrl),
   });

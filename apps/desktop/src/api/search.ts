@@ -23,7 +23,7 @@ export async function searchMessages(
   const llm_answer = typeof record.llm_answer === 'string' ? record.llm_answer : null;
   const llm_status = typeof record.llm_status === 'string' ? record.llm_status : undefined;
   const direct = list<SearchHit>(raw, ['hits', 'results', 'items']);
-  if (direct.length) return { hits: direct, llm_answer, llm_status };
+  if (direct.length && (direct[0].message_id || direct[0].snippet)) return { hits: direct, llm_answer, llm_status };
 
   const hits: SearchHit[] = [];
 

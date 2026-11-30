@@ -57,7 +57,7 @@ export function createCore({ dataDir, env = process.env, filename } = {}) {
     ingestSnapshot: (snapshotFile, opts = {}) => ingestFromSnapshot(db, snapshotFile, opts),
     decideNotification: (input, opts) => decideNotification(db, input, opts),
     emitNotification: (input, opts) => emitNotification(db, input, opts),
-    start: (opts = {}) => startServer({ db, dataDir: dir, env, llmClient, ...opts }),
+    start: (opts = {}) => startServer({ db, dataDir: dir, env, ...opts }),
     close: () => db.close(),
   };
 }

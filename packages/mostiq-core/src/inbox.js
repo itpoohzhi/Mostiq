@@ -5,6 +5,7 @@ import { getMeta } from './db.js';
 import { getPassport } from './passport.js';
 import { getTriage } from './triage.js';
 import { decideNotification, ensureChannelNotifyColumns, mapEvent } from './notifications.js';
+import { getAppSetting } from './notification-settings.js';
 import { userDisplayName } from './normalize.js';
 import { str, num, parseJson, preview, clampInt, fail } from './util.js';
 
@@ -50,13 +51,15 @@ export function enrichSearchResult(db, result, { useLlm = false } = {}) {
 }
 
 export function getMeInfo(db) {
-  const meId = str(getMeta(db, 'me_user_id'));
+  const meId = str(getMeta(db, 'me_user_id')) || str(getAppSetting(db, 'mm_me_user_id', ''));
   const user = meId ? db.prepare('SELECT * FROM users WHERE id = ?').get(meId) : db.prepare("SELECT * FROM users WHERE id = 'me'").get();
+  const mmUser = !user ? getAppSetting(db, 'mm_user', null) : null;
+  const src = user || (mmUser && typeof mmUser === 'object' ? mmUser : null);
   return {
-    me_id: meId || (user ? str(user.id) : null),
-    user: user ? {
-      id: str(user.id), username: str(user.username), display_name: userDisplayName(user),
-      first_name: str(user.first_name), last_name: str(user.last_name), nickname: str(user.nickname), email: str(user.email),
+    me_id: meId || (src ? str(src.id) : null),
+    user: src ? {
+      id: str(src.id), username: str(src.username), display_name: userDisplayName(src),
+      first_name: str(src.first_name), last_name: str(src.last_name), nickname: str(src.nickname), email: str(src.email),
     } : null,
   };
 }

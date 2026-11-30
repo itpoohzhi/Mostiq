@@ -237,10 +237,11 @@ export function createHandlers(deps) {
     getLlmSettings: async () => ok(await buildLlmDto(deps)),
     patchLlmSettings: async ({ body }) => {
       const cur = readLlmConfig(db, env);
+      const nextUrl = str(body.base_url, cur.base_url);
       const next = {
-        enabled: body.enabled === undefined ? cur.enabled : Boolean(body.enabled),
+        enabled: body.enabled === undefined ? Boolean(cur.enabled || nextUrl.trim()) : Boolean(body.enabled),
         provider: str(body.provider, cur.provider),
-        base_url: str(body.base_url, cur.base_url),
+        base_url: nextUrl,
         model: str(body.model, cur.model),
         timeout_ms: clampInt(body.timeout_ms ?? cur.timeout_ms, 500, 120_000, cur.timeout_ms),
       };
