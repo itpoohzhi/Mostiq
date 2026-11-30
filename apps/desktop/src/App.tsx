@@ -91,7 +91,13 @@ export default function App() {
 
   useEffect(() => {
     let alive = true;
-    const loadStatus = () => api.status().then((v) => { if (alive) { setStatus(v); if (v.state === 'starting') setTimeout(loadStatus, 1000); } }).catch(() => {});
+    let wasStarting = false;
+    const loadStatus = () => api.status().then((v) => {
+      if (!alive) return;
+      setStatus(v);
+      if (v.state === 'starting') { wasStarting = true; setTimeout(loadStatus, 1000); }
+      else if (wasStarting) { setError(null); setReloadKey((k) => k + 1); }
+    }).catch(() => {});
     loadStatus();
     fetchMe().then((m) => { const mm = m as { username?: string; user?: { username?: string } }; const u = mm?.user?.username ?? mm?.username; if (alive && u) setMeUser(u); }).catch(() => {});
     api.notifications().then((r) => { if (alive) setNotifications(r.notifications); }).catch(() => {});
@@ -106,7 +112,7 @@ export default function App() {
     const w = window as unknown as { mostiq?: { onCoreEvent?: (cb: (p: unknown) => void) => () => void } };
     const offB = w.mostiq?.onCoreEvent?.((ev: unknown) => {
       const t = (ev as { type?: string })?.type;
-      if (t === 'mm.session.updated' || t === 'mm.synced') setReloadKey((k) => k + 1);
+      if (t === 'mm.session.updated' || t === 'mm.synced' || t === 'core.ready') { setError(null); setReloadKey((k) => k + 1); }
     });
     return () => { offA(); offB?.(); };
   }, []);

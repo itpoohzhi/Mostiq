@@ -80,6 +80,9 @@ async function pollHealth(attempt = 0) {
   try {
     if (await client.request('/health')) {
       if (supervisor) supervisor.markReady();
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(CHANNELS.event, { type: 'core.ready' });
+      }
       stream.start();
       client.request('/mm/session').then((s) => {
         if (s && s.mm_url && !s.has_session) {

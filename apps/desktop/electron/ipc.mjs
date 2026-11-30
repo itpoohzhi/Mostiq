@@ -23,7 +23,17 @@ export const CHANNELS = Object.freeze({
   mmAuthLogout: 'mm:auth-logout',
 });
 
-export function createCoreClient({ port, dataDir, fsImpl = fs, fetchImpl = fetch }) {
+function isConnRefused(err) {
+  return err?.code === 'ECONNREFUSED' || err?.cause?.code === 'ECONNREFUSED';
+}
+
+export function createCoreClient({
+  port,
+  dataDir,
+  fsImpl = fs,
+  fetchImpl = fetch,
+  retryDelaysMs = [150, 250, 400, 600, 800, 1000],
+}) {
   const getToken = () => readApiToken(dataDir, fsImpl);
   async function request(pathname, init = {}) {
     const url = `${coreBaseUrl(port)}${API_PREFIX}${pathname}`;
@@ -32,12 +42,22 @@ export function createCoreClient({ port, dataDir, fsImpl = fs, fetchImpl = fetch
     const token = getToken();
     if (token) headers.Authorization = `Bearer ${token}`;
     if (init.body != null) headers['Content-Type'] = 'application/json';
-    const res = await fetchImpl(url, {
+    const reqInit = {
       method: init.method || 'GET',
       headers,
       body: init.body != null ? JSON.stringify(init.body) : undefined,
       signal: init.signal,
-    });
+    };
+    let res;
+    for (let i = 0; ; i += 1) {
+      try {
+        res = await fetchImpl(url, reqInit);
+        break;
+      } catch (err) {
+        if (!isConnRefused(err) || init.signal?.aborted || i >= retryDelaysMs.length) throw err;
+        await new Promise((r) => setTimeout(r, retryDelaysMs[i]));
+      }
+    }
     if (!res.ok) throw new Error(`Core ${res.status}: ${(await res.text()).slice(0, 400)}`);
     const text = await res.text();
     return text ? JSON.parse(text) : null;
