@@ -166,6 +166,32 @@ export default function SettingsPanel({ threadId, channelId, channelName, onChan
   return (
     <div className="settings-panel" data-testid="settings-panel">
       {error && <p role="alert" className="error">{error}</p>}
+      <MmConnectionSection
+        session={mmSession}
+        syncMsg={mmSyncMsg}
+        onUrlChange={(mm_url) => setMmSession((prev) => ({ ...prev, mm_url }))}
+        onLogin={() => run(async () => {
+          const mostiqWin = (window as unknown as { mostiq?: { mmAuthLogin?: (u: string) => Promise<{ ok?: boolean }> } }).mostiq;
+          if (mostiqWin?.mmAuthLogin) {
+            const out = await mostiqWin.mmAuthLogin(mmSession.mm_url);
+            setMmSyncMsg(out?.ok === false ? 'Окно авторизации недоступно' : 'Окно входа (OTP) открыто — завершите авторизацию');
+          } else {
+            const res = await callApi([], 'GET', '/mm/session') as MmSessionState;
+            setMmSession((prev) => ({ ...prev, ...res }));
+          }
+        })}
+        onSync={() => run(async () => {
+          const res = await callApi([], 'POST', '/mm/sync', { maxChannels: 10 }) as { channels_synced?: number; posts_synced?: number };
+          setMmSyncMsg(`Синхронизировано: каналов ${res.channels_synced ?? 0}, постов ${res.posts_synced ?? 0}`);
+        })}
+        onLogout={() => run(async () => {
+          const mostiqWin = (window as unknown as { mostiq?: { mmAuthLogout?: (u: string) => Promise<unknown> } }).mostiq;
+          await mostiqWin?.mmAuthLogout?.(mmSession.mm_url);
+          const res = await callApi([], 'DELETE', '/mm/session') as MmSessionState;
+          setMmSession((prev) => ({ ...prev, ...res, has_session: false, user: null }));
+          setMmSyncMsg('Сессия MM отключена');
+        })}
+      />
       <ChannelSection channel={channel} onToggle={updateChannel} onDetectAlerts={detectAlerts} />
       <PolicySection policy={policy} onChange={updatePolicy} />
       <section className="settings-section" data-testid="anti-noise-settings">
@@ -257,32 +283,6 @@ export default function SettingsPanel({ threadId, channelId, channelName, onChan
         onTokenChange={setTokenDraft}
         onSave={saveLlm}
         onTest={testLlm}
-      />
-      <MmConnectionSection
-        session={mmSession}
-        syncMsg={mmSyncMsg}
-        onUrlChange={(mm_url) => setMmSession((prev) => ({ ...prev, mm_url }))}
-        onLogin={() => run(async () => {
-          const mostiqWin = (window as unknown as { mostiq?: { mmAuthLogin?: (u: string) => Promise<{ ok?: boolean }> } }).mostiq;
-          if (mostiqWin?.mmAuthLogin) {
-            const out = await mostiqWin.mmAuthLogin(mmSession.mm_url);
-            setMmSyncMsg(out?.ok === false ? 'Окно авторизации недоступно' : 'Окно входа (OTP) открыто — завершите авторизацию');
-          } else {
-            const res = await callApi([], 'GET', '/mm/session') as MmSessionState;
-            setMmSession((prev) => ({ ...prev, ...res }));
-          }
-        })}
-        onSync={() => run(async () => {
-          const res = await callApi([], 'POST', '/mm/sync', { maxChannels: 10 }) as { channels_synced?: number; posts_synced?: number };
-          setMmSyncMsg(`Синхронизировано: каналов ${res.channels_synced ?? 0}, постов ${res.posts_synced ?? 0}`);
-        })}
-        onLogout={() => run(async () => {
-          const mostiqWin = (window as unknown as { mostiq?: { mmAuthLogout?: (u: string) => Promise<unknown> } }).mostiq;
-          await mostiqWin?.mmAuthLogout?.(mmSession.mm_url);
-          const res = await callApi([], 'DELETE', '/mm/session') as MmSessionState;
-          setMmSession((prev) => ({ ...prev, ...res, has_session: false, user: null }));
-          setMmSyncMsg('Сессия MM отключена');
-        })}
       />
     </div>
   );
