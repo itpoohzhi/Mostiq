@@ -59,7 +59,7 @@ export async function assistSearch({
 }
 
 export async function assistSearchWithExpansion({
-  db, query, searchResult, client, searchFn, timeoutMs = 12000,
+  db, query, searchResult, client, searchFn, channelId = null, timeoutMs = 12000,
 } = {}) {
   const baseGroups = Array.isArray(searchResult?.groups) ? searchResult.groups : [];
   if (!client || typeof client.chat !== 'function') {
@@ -69,7 +69,7 @@ export async function assistSearchWithExpansion({
   const first = await assistSearch({ query, results: merged, client, timeoutMs });
   if (first.llm_status === 'ok' && first.expanded_query && first.expanded_query !== str(query).trim()
     && merged.length < 5 && typeof searchFn === 'function') {
-    const extra = searchFn(db, first.expanded_query, { limit: 15 });
+    const extra = searchFn(db, first.expanded_query, { limit: 15, channelId });
     const seen = new Set(merged.map((g) => String(g.thread_id || g.id)));
     for (const g of (extra?.groups || [])) {
       if (!seen.has(String(g.thread_id || g.id))) {

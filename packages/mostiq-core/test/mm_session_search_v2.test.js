@@ -97,3 +97,45 @@ test('assistSearchWithExpansion expands query, ranks results and falls back clea
   assert.equal(fallback.groups.length, 1);
   db.close();
 });
+
+test('mm-session rejects 401 without persisting token, blocks origin switch without token, keeps seq order', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mostiq-mm-sec-'));
+  const { db } = openDatabase({ dataDir: dir });
+  db.prepare("INSERT INTO meta(key,value) VALUES('me_user_id','local-me') ON CONFLICT(key) DO UPDATE SET value='local-me'").run();
+
+  const fail401 = async () => new Response('Unauthorized', { status: 401 });
+  await assert.rejects(
+    () => saveMmSession(db, dir, { mm_url: 'https://mm.sberdevices.ru', token: 'bad-tok' }, { fetchImpl: fail401 }),
+    /MM_API_ERROR/,
+  );
+  assert.equal(getMmSession(db, dir).has_session, false);
+
+  const okFetch = async (url) => {
+    if (url.endsWith('/api/v4/users/me')) return new Response(JSON.stringify({ id: 'u2', username: 'bob' }), { status: 200 });
+    if (url.endsWith('/api/v4/users/me/teams')) return new Response(JSON.stringify([{ id: 't1' }]), { status: 200 });
+    if (url.endsWith('/api/v4/users/me/teams/t1/channels')) return new Response(JSON.stringify([{ id: 'c1', name: 'ch', display_name: 'Ch' }]), { status: 200 });
+    if (url.includes('/api/v4/channels/c1/posts')) {
+      return new Response(JSON.stringify({
+        order: ['p2', 'p1'],
+        posts: {
+          p2: { id: 'p2', root_id: '', channel_id: 'c1', user_id: 'u2', create_at: 2000, update_at: 2000, message: 'second' },
+          p1: { id: 'p1', root_id: '', channel_id: 'c1', user_id: 'u2', create_at: 1000, update_at: 1000, message: 'first' },
+        },
+      }), { status: 200 });
+    }
+    return new Response('{}', { status: 404 });
+  };
+
+  await saveMmSession(db, dir, { mm_url: 'https://mm.sberdevices.ru', token: 'good-tok' }, { fetchImpl: okFetch });
+  await syncMmReadOnly(db, dir, { fetchImpl: okFetch });
+  const rows = db.prepare('SELECT id, seq FROM posts ORDER BY seq ASC').all();
+  assert.deepEqual(rows.map((r) => r.id), ['p1', 'p2']);
+  assert.equal(db.prepare("SELECT value FROM meta WHERE key='me_user_id'").get().value, 'local-me');
+
+  await assert.rejects(
+    () => saveMmSession(db, dir, { mm_url: 'https://evil.example' }, { fetchImpl: okFetch }),
+    /MM_ORIGIN_CHANGED/,
+  );
+  assert.equal(getMmSession(db, dir).has_session, false);
+  db.close();
+});

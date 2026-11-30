@@ -30,8 +30,27 @@ export async function syncPartitionTokenToCore(ses, mmOrigin, client) {
   });
 }
 
+export async function clearMmPartitionSession(session, rawUrl) {
+  const ses = session?.fromPartition?.('persist:mm-auth');
+  if (!ses) return false;
+  try {
+    const { origin } = normalizeMmLoginUrl(rawUrl);
+    await ses.cookies?.remove?.(origin, 'MMAUTHTOKEN');
+    await ses.clearStorageData?.({ origin, storages: ['cookies'] });
+  } catch {
+    await ses.clearStorageData?.({ storages: ['cookies'] });
+  }
+  return true;
+}
+
+let activeAuthWin = null;
+
 export function openMmAuthWindow({ mmUrl, BrowserWindow, session, client, onUpdated }) {
   const { origin, startUrl } = normalizeMmLoginUrl(mmUrl);
+  if (activeAuthWin && !activeAuthWin.isDestroyed()) {
+    activeAuthWin.focus();
+    return activeAuthWin;
+  }
   const ses = session.fromPartition('persist:mm-auth');
   const authWin = new BrowserWindow({
     width: 980,
@@ -45,6 +64,8 @@ export function openMmAuthWindow({ mmUrl, BrowserWindow, session, client, onUpda
       webSecurity: true,
     },
   });
+  activeAuthWin = authWin;
+  authWin.on('closed', () => { if (activeAuthWin === authWin) activeAuthWin = null; });
 
   let completed = false;
   const tryCapture = async () => {
@@ -61,13 +82,16 @@ export function openMmAuthWindow({ mmUrl, BrowserWindow, session, client, onUpda
     }
   };
 
+  const isAllowedNav = (raw) => {
+    try { normalizeMmLoginUrl(raw); return true; } catch { return false; }
+  };
+  authWin.webContents.on('will-navigate', (event, url) => {
+    if (!isAllowedNav(url)) event.preventDefault();
+  });
   authWin.webContents.on('did-finish-load', tryCapture);
   authWin.webContents.on('did-navigate', tryCapture);
   authWin.webContents.setWindowOpenHandler(({ url }) => {
-    try {
-      const u = new URL(url);
-      if (u.protocol === 'https:') authWin.loadURL(u.toString());
-    } catch { /* ignore */ }
+    if (isAllowedNav(url)) authWin.loadURL(url);
     return { action: 'deny' };
   });
 

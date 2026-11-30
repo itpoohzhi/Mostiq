@@ -14,7 +14,7 @@ import {
 } from './security.mjs';
 import { createCoreSupervisor } from './core-process.mjs';
 import { hardenSession, createMainWindow } from './windows.mjs';
-import { openMmAuthWindow, syncPartitionTokenToCore } from './mm-auth.mjs';
+import { clearMmPartitionSession, openMmAuthWindow, syncPartitionTokenToCore } from './mm-auth.mjs';
 import { showNotificationToast, shouldNotify, disposeToast } from './toast.mjs';
 import {
   CHANNELS,
@@ -81,6 +81,16 @@ async function pollHealth(attempt = 0) {
     if (await client.request('/health')) {
       if (supervisor) supervisor.markReady();
       stream.start();
+      client.request('/mm/session').then((s) => {
+        if (s && s.mm_url && !s.has_session) {
+          const ses = session.fromPartition('persist:mm-auth');
+          syncPartitionTokenToCore(ses, s.mm_url, client).then((saved) => {
+            if (saved && saved.has_session && mainWindow && !mainWindow.isDestroyed()) {
+              mainWindow.webContents.send(CHANNELS.event, { type: 'mm.session.updated', ...saved });
+            }
+          }).catch(() => {});
+        }
+      }).catch(() => {});
       return;
     }
   } catch {
@@ -144,13 +154,8 @@ function bootstrap() {
         }
       },
     }),
+    clearMmAuth: (mmUrl) => clearMmPartitionSession(session, mmUrl),
   });
-  client.request('/mm/session').then((s) => {
-    if (s && s.mm_url) {
-      const ses = session.fromPartition('persist:mm-auth');
-      syncPartitionTokenToCore(ses, s.mm_url, client).catch(() => {});
-    }
-  }).catch(() => {});
   startCore();
   openMainWindow();
   app.on('activate', () => { if (!mainWindow) openMainWindow(); });

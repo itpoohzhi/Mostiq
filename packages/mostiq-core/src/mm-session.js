@@ -73,34 +73,34 @@ export function getMmSession(db, dataDir) {
 }
 
 export async function saveMmSession(db, dataDir, payload = {}, { fetchImpl = globalThis.fetch } = {}) {
-  const mmUrl = assertSafeMmUrl(payload.mm_url || payload.mmUrl || getAppSetting(db, 'mm_url', DEFAULT_MM_URL));
+  const prevUrl = str(getAppSetting(db, 'mm_url', DEFAULT_MM_URL), DEFAULT_MM_URL);
+  const mmUrl = assertSafeMmUrl(payload.mm_url || payload.mmUrl || prevUrl);
+  const originChanged = new URL(mmUrl).origin !== new URL(assertSafeMmUrl(prevUrl)).origin;
   setAppSetting(db, 'mm_url', mmUrl);
   const token = str(payload.token).trim();
-  if (token) {
-    writeSecretFile(dataDir, MM_TOKEN_FILE, token);
+  if (originChanged && !token) {
+    deleteSecretFile(dataDir, MM_TOKEN_FILE);
+    setAppSetting(db, 'mm_user', null);
+    throw fail(401, 'MM_ORIGIN_CHANGED', 'Origin Mattermost изменён: требуется новый токен');
   }
   const activeToken = token || readSecretFile(dataDir, MM_TOKEN_FILE);
-  if (!activeToken) {
-    return getMmSession(db, dataDir);
-  }
+  if (!activeToken) return getMmSession(db, dataDir);
   let user = payload.user && typeof payload.user === 'object' ? payload.user : null;
   if (!user && payload.verify !== false) {
     const me = await mmFetchGet(mmUrl, '/api/v4/users/me', activeToken, { fetchImpl });
     user = {
-      id: str(me.id),
-      username: str(me.username),
-      email: str(me.email),
-      nickname: str(me.nickname),
-      first_name: str(me.first_name),
-      last_name: str(me.last_name),
+      id: str(me.id), username: str(me.username), email: str(me.email),
+      nickname: str(me.nickname), first_name: str(me.first_name), last_name: str(me.last_name),
     };
   }
+  if (token) writeSecretFile(dataDir, MM_TOKEN_FILE, token);
   if (user) {
     setAppSetting(db, 'mm_user', user);
     if (user.id) {
-      db.prepare(`INSERT OR REPLACE INTO users(id,username,first_name,last_name,display_name,nickname) VALUES(?,?,?,?,?,?)`)
+      db.prepare(`INSERT INTO users(id,username,first_name,last_name,display_name,nickname) VALUES(?,?,?,?,?,?)
+        ON CONFLICT(id) DO UPDATE SET username=excluded.username, first_name=excluded.first_name, last_name=excluded.last_name, display_name=excluded.display_name, nickname=excluded.nickname`)
         .run(user.id, str(user.username), str(user.first_name), str(user.last_name), `${str(user.first_name)} ${str(user.last_name)}`.trim() || str(user.username), str(user.nickname));
-      setMeta(db, 'me_user_id', user.id);
+      setAppSetting(db, 'mm_me_user_id', user.id);
     }
   }
   return getMmSession(db, dataDir);
@@ -148,14 +148,16 @@ export async function syncMmReadOnly(db, dataDir, { fetchImpl = globalThis.fetch
       insCh.run(ch.id, str(ch.type, 'O'), str(ch.name), str(ch.display_name || ch.name));
       channelsSynced += 1;
       const postData = await mmFetchGet(mmUrl, `/api/v4/channels/${encodeURIComponent(ch.id)}/posts?per_page=${pageLimit}`, token, { fetchImpl });
-      const posts = postData?.posts && typeof postData.posts === 'object' ? Object.values(postData.posts) : [];
+      const postMap = postData?.posts && typeof postData.posts === 'object' ? postData.posts : {};
+      const orderIds = Array.isArray(postData?.order) ? [...postData.order].reverse() : Object.keys(postMap);
+      const posts = orderIds.map((id) => postMap[id]).filter(Boolean).sort((a, b) => num(a.create_at) - num(b.create_at));
       for (const p of posts) {
         const tid = str(p.root_id) || str(p.id);
         const msg = str(p.message);
         const msgLower = lower(msg);
-        nextSeq += 1;
-        const res = insPost.run(nextSeq, p.id, tid, ch.id, str(p.user_id), num(p.create_at), num(p.update_at), msg, msgLower, str(p.type));
+        const res = insPost.run(nextSeq + 1, p.id, tid, ch.id, str(p.user_id), num(p.create_at), num(p.update_at), msg, msgLower, str(p.type));
         if (res.changes > 0) {
+          nextSeq += 1;
           postsSynced += 1;
           try { insFts.run(p.id, tid, msgLower); } catch { /* fts optional */ }
         }
@@ -164,6 +166,6 @@ export async function syncMmReadOnly(db, dataDir, { fetchImpl = globalThis.fetch
   }
   const nowTs = Date.now();
   setAppSetting(db, 'mm_last_sync_at', nowTs);
-  if (me?.id) setMeta(db, 'me_user_id', str(me.id));
+  if (me?.id) setAppSetting(db, 'mm_me_user_id', str(me.id));
   return { ok: true, channels_synced: channelsSynced, posts_synced: postsSynced, last_sync_at: nowTs };
 }

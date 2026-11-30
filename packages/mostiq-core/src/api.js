@@ -163,12 +163,13 @@ export function createHandlers(deps) {
     search: async ({ query }) => {
       const useLlm = flag(query, 'llm');
       const q = query.get('q') || '';
-      let res = search(db, q, { limit: intParam(query, 'limit', 30, 1, 200), channelId: query.get('channel_id') || null });
-      if (useLlm && res.groups.length > 0) {
+      const channelId = query.get('channel_id') || null;
+      let res = search(db, q, { limit: intParam(query, 'limit', 30, 1, 200), channelId });
+      if (useLlm) {
         const cfg = readLlmConfig(db, env);
         const token = await readLlmToken(deps);
         const client = cfg.enabled ? (deps.hasCustomLlmClient ? deps.llmClient : createLlmClient({ baseUrl: cfg.base_url, apiKey: token, model: cfg.model, timeoutMs: cfg.timeout_ms })) : null;
-        res = await assistSearchWithExpansion({ db, query: q, searchResult: res, client, searchFn: search, timeoutMs: Math.min(cfg.timeout_ms || 12000, 15000) });
+        res = await assistSearchWithExpansion({ db, query: q, searchResult: res, client, searchFn: search, channelId, timeoutMs: Math.min(cfg.timeout_ms || 12000, 15000) });
       }
       return ok(enrichSearchResult(db, res, { useLlm }));
     },

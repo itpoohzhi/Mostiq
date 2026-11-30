@@ -20,6 +20,7 @@ export const CHANNELS = Object.freeze({
   info: 'mm:app-info',
   notifyTest: 'mm:notify-test',
   mmAuthLogin: 'mm:auth-login',
+  mmAuthLogout: 'mm:auth-logout',
 });
 
 export function createCoreClient({ port, dataDir, fsImpl = fs, fetchImpl = fetch }) {
@@ -126,7 +127,7 @@ export function createEventStream({ baseUrl, getToken, onEvent, onOpen, fetchImp
 }
 
 export function registerIpc({
-  ipcMain, shell, client, port, track, dataDir, getStatus, getAppInfo, showNotificationToast, isTrustedSender, openMmAuth,
+  ipcMain, shell, client, port, track, dataDir, getStatus, getAppInfo, showNotificationToast, isTrustedSender, openMmAuth, clearMmAuth,
 }) {
   const handle = (channel, fn) => ipcMain.handle(channel, (event, payload) => {
     if (!isTrustedSender(event)) throw new Error('Недоверенный отправитель IPC');
@@ -163,6 +164,11 @@ export function registerIpc({
   handle(CHANNELS.mmAuthLogin, (payload) => {
     if (typeof openMmAuth !== 'function') return { ok: false };
     openMmAuth(payload.mmUrl || payload.url || '');
+    return { ok: true };
+  });
+  handle(CHANNELS.mmAuthLogout, async (payload) => {
+    if (typeof clearMmAuth !== 'function') return { ok: false };
+    await clearMmAuth(payload.mmUrl || payload.url || '');
     return { ok: true };
   });
 }

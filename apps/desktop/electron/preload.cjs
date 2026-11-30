@@ -11,6 +11,7 @@ const CH = Object.freeze({
   info: 'mm:app-info',
   notifyTest: 'mm:notify-test',
   mmAuthLogin: 'mm:auth-login',
+  mmAuthLogout: 'mm:auth-logout',
 });
 
 function normalizeInit(init) {
@@ -53,6 +54,9 @@ contextBridge.exposeInMainWorld('mostiq', {
   },
   mmAuthLogin(mmUrl) {
     return ipcRenderer.invoke(CH.mmAuthLogin, { mmUrl: String(mmUrl || '').slice(0, 1024) });
+  },
+  mmAuthLogout(mmUrl) {
+    return ipcRenderer.invoke(CH.mmAuthLogout, { mmUrl: String(mmUrl || '').slice(0, 1024) });
   },
   onCoreEvent: subscribe,
 });
