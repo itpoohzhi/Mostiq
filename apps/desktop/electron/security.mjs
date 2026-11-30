@@ -175,7 +175,13 @@ export function sanitizeApiRequest(payload = {}) {
 export function isAllowedNavigation(raw, { devServerUrl = '', appRoot = '' } = {}) {
   const value = typeof raw === 'string' ? raw : '';
   if (!value) return false;
-  if (devServerUrl && value.startsWith(devServerUrl) && isLoopbackUrl(value)) return true;
+  if (devServerUrl && isLoopbackUrl(value)) {
+    try {
+      if (new URL(value).origin === new URL(devServerUrl).origin) return true;
+    } catch {
+      return false;
+    }
+  }
   if (value.startsWith('file://') && appRoot) {
     try {
       const filePath = fileURLToPath(value);

@@ -111,7 +111,8 @@ function lookupAddresses(hostname, lookupImpl) {
 
 export async function resolveAndCheckHost(hostname, { lookupImpl = dns.lookup } = {}) {
   const host = hostName(hostname);
-  if (isBlockedAddress(host) && !isLoopbackAddress(host)) {
+  const hostIsLoopback = isLoopbackAddress(host);
+  if (isBlockedAddress(host) && !hostIsLoopback) {
     throw fail(400, 'LLM_BLOCKED_HOST', `Заблокирован адрес LLM: ${host}`);
   }
   let resolved;
@@ -126,7 +127,8 @@ export async function resolveAndCheckHost(hostname, { lookupImpl = dns.lookup } 
   )).filter(Boolean);
   if (!addresses.length) throw fail(502, 'LLM_DNS_EMPTY', `Пустой DNS-ответ для ${host}`);
   for (const address of addresses) {
-    if (isBlockedAddress(address) && !isLoopbackAddress(address)) {
+    const addrIsLoopback = isLoopbackAddress(address);
+    if (isBlockedAddress(address) || (addrIsLoopback && !hostIsLoopback)) {
       throw fail(400, 'LLM_BLOCKED_HOST', `Заблокирован адрес LLM: ${address}`);
     }
   }

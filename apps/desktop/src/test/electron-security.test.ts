@@ -80,6 +80,7 @@ describe('security.mjs: жёсткие инварианты', () => {
   it('навигация разрешена только dev-loopback и локальному dist', () => {
     const options = { devServerUrl: 'http://127.0.0.1:5273', appRoot: '/app/desktop' };
     expect(isAllowedNavigation('http://127.0.0.1:5273/index.html', options)).toBe(true);
+    expect(isAllowedNavigation('http://127.0.0.1:52730/index.html', options)).toBe(false);
     expect(isAllowedNavigation('file:///app/desktop/dist/index.html', options)).toBe(true);
     expect(isAllowedNavigation('https://mm.sberdevices.ru/', options)).toBe(false);
     expect(isAllowedNavigation('file:///etc/passwd', options)).toBe(false);
