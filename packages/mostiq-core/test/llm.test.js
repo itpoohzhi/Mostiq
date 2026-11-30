@@ -74,3 +74,17 @@ test('parseSuggestion: фенсы, мусор и fallback', () => {
   assert.equal(fallback.title, 'Просто текст');
   assert.equal(fallback.status, 'triaged');
 });
+
+test('createLlmClient supports reasoning_content fallback when content is empty', async () => {
+  const fetchImpl = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      model: 'qwen-reasoning',
+      choices: [{ message: { content: '', reasoning_content: '{"title":"Ок","gist":"Итог"}' } }],
+    }),
+  });
+  const client = createLlmClient({ baseUrl: 'http://127.0.0.1:1234/v1', model: 'qwen-reasoning', fetchImpl });
+  const res = await client.chat({ messages: [{ role: 'user', content: 'hi' }] });
+  assert.ok(res.content.includes('"gist":"Итог"'));
+});

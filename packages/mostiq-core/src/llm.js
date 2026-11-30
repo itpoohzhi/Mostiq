@@ -77,7 +77,7 @@ function endpoint(base, suffix) {
 
 export function createLlmClient({
   db, dataDir, baseUrl, apiKey, model, fetchImpl, lookupImpl,
-  timeoutMs = 20000, env = process.env,
+  timeoutMs = 60000, env = process.env,
 } = {}) {
   const config = db ? getLlmConfig(db, dataDir) : null;
   const resolvedUrl = str(baseUrl || (config && config.base_url) || env.MM_LLM_BASE_URL || DEFAULT_LLM_URL);
@@ -90,21 +90,22 @@ export function createLlmClient({
   return {
     baseUrl: base,
     model: resolvedModel,
-    async chat({ messages, temperature = 0.2, maxTokens = 700 }) {
+    async chat({ messages, temperature = 0.2, maxTokens = 2048 }) {
       const headers = { 'content-type': 'application/json' };
       if (key) headers.authorization = `Bearer ${key}`;
       const response = await safeLlmFetch(endpoint(base, 'chat/completions'), {
         method: 'POST',
         headers,
         body: JSON.stringify({
-          model: resolvedModel, messages, temperature, max_tokens: num(maxTokens, 700), stream: false,
+          model: resolvedModel, messages, temperature, max_tokens: num(maxTokens, 2048), stream: false,
         }),
       }, { fetchImpl, lookupImpl, timeoutMs });
       if (!response || response.ok === false) {
         throw fail(502, 'LLM_HTTP_ERROR', `LLM HTTP ${response ? response.status : 'нет ответа'}`);
       }
       const data = await response.json();
-      const content = str(data?.choices?.[0]?.message?.content);
+      const msg = data?.choices?.[0]?.message;
+      const content = str(msg?.content) || str(msg?.reasoning_content);
       if (!content) throw fail(502, 'LLM_EMPTY_RESPONSE', 'Пустой ответ LLM');
       return { content, model: str(data.model, resolvedModel), raw: data };
     },
@@ -126,9 +127,9 @@ export async function testLlmConnection({ db, dataDir, fetchImpl, lookupImpl } =
 
 export function buildEnrichMessages(thread, posts, passport) {
   const transcript = posts.map((post) => (
-    `${post.user_id || 'unknown'}: ${str(post.message).slice(0, 600)}`
+    `${post.author_name || post.user_id || 'unknown'}: ${str(post.message).slice(0, 600)}`
   )).join('\n').slice(0, 12000);
-  const system = 'Ты аналитик корпоративных обсуждений. Отвечай СТРОГО одним JSON-объектом. '
+  const system = 'Ты аналитик корпоративных обсуждений. Отвечай кратко на русском языке СТРОГО одним JSON-объектом без длинных рассуждений. '
     + 'Ключи: title, gist, pain_points, tags, points, status, owner, next_step, decisions, next_steps. '
     + `status должен быть одним из: ${PASSPORT_STATUSES.join(', ')}.`;
   const user = `Канал: ${thread.channel_id}\nТекущий заголовок: ${passport.title || '(нет)'}\n`
@@ -175,9 +176,11 @@ export async function enrichThread(db, threadId, { client, now = Date.now(), max
   }
   const passport = ensurePassport(db, id, { now });
   const since = num(passport.last_enriched_post_seq);
-  const posts = db.prepare(`SELECT * FROM posts
-    WHERE thread_id = ? AND seq > ? ORDER BY seq, create_at LIMIT ?`)
-    .all(id, since, num(maxPosts, 60));
+  const hasUsers = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'").get());
+  const postsSql = hasUsers
+    ? `SELECT p.*, COALESCE(NULLIF(TRIM(u.first_name || ' ' || u.last_name), ''), NULLIF(TRIM(u.display_name), ''), u.username, p.user_id) AS author_name FROM posts p LEFT JOIN users u ON u.id = p.user_id WHERE p.thread_id = ? AND p.seq > ? ORDER BY p.seq, p.create_at LIMIT ?`
+    : 'SELECT * FROM posts WHERE thread_id = ? AND seq > ? ORDER BY seq, create_at LIMIT ?';
+  const posts = db.prepare(postsSql).all(id, since, num(maxPosts, 60));
   if (!posts.length) return { thread_id: id, passport: getPassport(db, id), skipped: true };
 
   const reply = await client.chat({ messages: buildEnrichMessages(thread, posts, passport) });

@@ -1,4 +1,6 @@
 interface TriageBarProps {
+  threadId: string;
+  mmUrl?: string;
   status?: string;
   pinned?: boolean;
   lastIsMe?: boolean;
@@ -7,7 +9,20 @@ interface TriageBarProps {
   onTriage: (action: string) => void;
 }
 
-export default function TriageBar({ status, pinned, lastIsMe, needsReplyReason, postsCount, onTriage }: TriageBarProps) {
+function openThreadInMattermost(mmUrl: string, threadId: string) {
+  let origin = 'https://mm.sberdevices.ru';
+  try {
+    if (mmUrl) origin = new URL(mmUrl).origin;
+  } catch { /* fallback to default origin */ }
+  const targetUrl = `${origin}/_redirect/pl/${encodeURIComponent(threadId)}`;
+  const bridge = (window as unknown as { mostiq?: { openExternalSafe?: (url: string) => Promise<unknown> } }).mostiq;
+  if (bridge?.openExternalSafe) void bridge.openExternalSafe(targetUrl);
+  else window.open(targetUrl, '_blank', 'noopener,noreferrer');
+}
+
+export default function TriageBar({
+  threadId, mmUrl = '', status, pinned, lastIsMe, needsReplyReason, postsCount, onTriage,
+}: TriageBarProps) {
   const isAnswered = status === 'answered';
   const isSkipped = status === 'no_reply_needed';
   const showReplyButtons = !lastIsMe && !isAnswered && !isSkipped;
@@ -38,6 +53,7 @@ export default function TriageBar({ status, pinned, lastIsMe, needsReplyReason, 
         <button type="button" onClick={() => onTriage('done')}>Готово</button>
         <button type="button" onClick={() => onTriage('snooze')}>Отложить</button>
         <button type="button" onClick={() => onTriage(pinned ? 'unpin' : 'pin')}>{pinned ? 'Открепить' : 'Закрепить'}</button>
+        <button type="button" data-testid="triage-open-mm-btn" onClick={() => openThreadInMattermost(mmUrl, threadId)}>Открыть в MM ↗</button>
         {postsCount != null && <span className="muted-text triage-thread-badge">Тред · {postsCount} сообщ.</span>}
       </div>
       <div className="triage-reason" data-testid="triage-reply-reason">{explainText}</div>

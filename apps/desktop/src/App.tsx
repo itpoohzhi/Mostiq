@@ -25,6 +25,7 @@ export default function App() {
   const [passport, setPassport] = useState<ExtendedPassport | null>(null);
   const [status, setStatus] = useState<CoreStatus | null>(null);
   const [meUser, setMeUser] = useState<string | null>(null);
+  const [mmUrl, setMmUrl] = useState('');
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -102,6 +103,7 @@ export default function App() {
     loadStatus();
     fetchMe().then((m) => { const mm = m as { username?: string; user?: { username?: string } }; const u = mm?.user?.username ?? mm?.username; if (alive && u) setMeUser(u); }).catch(() => {});
     api.notifications().then((r) => { if (alive) setNotifications(r.notifications); }).catch(() => {});
+    void getBridge().request<{ mm_url?: string }>('/mm/session').then((s) => { if (alive && s?.mm_url) setMmUrl(s.mm_url); }).catch(() => {});
     return () => { alive = false; };
   }, [reloadKey]);
 
@@ -274,9 +276,7 @@ export default function App() {
           <StickyPassport passport={passport} isAlert={isAlert} isMuted={isMuted} enriching={enriching} onSummarize={enrich} onOpenPassport={() => { setSidePanelOpen(true); setSideTab('passport'); }} />
           {error && <p role="alert" className="error">{error}</p>}
           {notice && <p role="status" className="notice">{notice}</p>}
-          {selectedId && (
-            <TriageBar status={threadStatus} pinned={selectedThread?.pinned} lastIsMe={lastIsMe} needsReplyReason={detail?.needs_reply_reason ?? selectedThread?.needs_reply_reason} postsCount={detail?.total_posts} onTriage={triage} />
-          )}
+          {selectedId && <TriageBar threadId={selectedId} mmUrl={mmUrl} status={threadStatus} pinned={selectedThread?.pinned} lastIsMe={lastIsMe} needsReplyReason={detail?.needs_reply_reason ?? selectedThread?.needs_reply_reason} postsCount={detail?.total_posts} onTriage={triage} />}
           <MessageFeed messages={detail?.messages ?? []} threadId={selectedId} highlightMessageId={targetMessageId} scrollNonce={scrollNonce} totalPosts={detail?.total_posts} hasMoreBefore={detail?.has_more_before} loadingMore={loadingMore} canMarkReply={canMarkReply} onMarkAnswered={() => triage('answered')} onMarkNoReply={() => triage('no_reply_needed')} onLoadMore={loadMoreMessages} />
         </main>
         {sidePanelOpen && (

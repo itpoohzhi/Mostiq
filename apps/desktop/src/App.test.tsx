@@ -190,6 +190,7 @@ describe('Настройки: Channel alert/mute, Anti-Noise & LLM (has_token)',
     await waitFor(() => {
       expect(mock.calls.some((call) => call.method === 'POST' && call.path.endsWith('/triage') && JSON.stringify(call.body).includes('answered'))).toBe(true);
     });
+    expect(screen.getByTestId('triage-open-mm-btn')).toBeTruthy();
 
     fireEvent.click(screen.getByTestId('triage-no-reply-btn'));
     await waitFor(() => {
