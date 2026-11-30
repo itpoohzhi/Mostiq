@@ -129,6 +129,7 @@ export function buildCoreEnv(options = {}) {
     MM_MM_READONLY: '1',
     MM_DISABLE_DRIVE_WRITE: '1',
   };
+  delete env.MM_CORE_API_TOKEN;
   if (token) env.MM_CORE_API_TOKEN = token;
   return env;
 }

@@ -154,7 +154,7 @@ function pinnedFetch(url, pinnedIp, init, signal) {
       lookup: pinnedLookup,
       signal,
     }, (res) => {
-      if (res.statusCode >= 300 && res.statusCode < 400) {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.statusCode !== 304) {
         res.resume();
         return reject(fail(400, 'LLM_REDIRECT_BLOCKED', 'Редиректы для LLM запрещены'));
       }
