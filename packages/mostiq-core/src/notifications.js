@@ -116,8 +116,8 @@ export function decideNotification(db, input = {}, { now = Date.now() } = {}) {
   return buildDecisionResult(base, { shouldNotify: true, playSound: soundCol, reason: 'default_silent', priorityStep: 4, steps, now });
 }
 
-export function debounceKey({ threadId, channelId, userId, kind }) {
-  return [str(kind), str(channelId), str(threadId), str(userId)].join('|');
+export function debounceKey({ threadId, channelId, kind }) {
+  return [str(kind), str(channelId), str(threadId)].join('|');
 }
 
 export function mapEvent(row) {

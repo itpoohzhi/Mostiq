@@ -186,5 +186,12 @@ describe('Wave 1 Notifications Engine & HTTP/CLI/MCP API', () => {
     assert.equal(isTextMention('Привет @alice.', 'alice'), true);
     assert.equal(isTextMention('Привет @alice-', 'alice'), true);
     assert.equal(isTextMention('Привет @alice.smith', 'alice'), false);
+
+    const t0 = Date.now() + 10_000;
+    const d1 = emitNotification(db, { threadId: 'th-burst-test', channelId: 'ch-inc', userId: 'u-bob', kind: 'reply', message: 'msg1' }, { now: t0 });
+    const d2 = emitNotification(db, { threadId: 'th-burst-test', channelId: 'ch-inc', userId: 'u-carol', kind: 'reply', message: 'msg2' }, { now: t0 + 100 });
+    assert.equal(d1.suppressed, false);
+    assert.equal(d2.suppressed, true);
+    assert.match(d2.reason, /^debounced:/);
   });
 });
