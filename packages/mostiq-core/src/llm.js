@@ -3,6 +3,7 @@ import { safeLlmFetch, assertSafeLlmUrl } from './egress-policy.js';
 import {
   applyLlmSuggestion, ensurePassport, getPassport, setLastEnrichedPostSeq, PASSPORT_STATUSES,
 } from './passport.js';
+import { hasUsersTable } from './passport-auto.js';
 import { resolveDataDir } from './paths.js';
 import { str, num, preview, toStringArray, fail } from './util.js';
 
@@ -176,9 +177,8 @@ export async function enrichThread(db, threadId, { client, now = Date.now(), max
   }
   const passport = ensurePassport(db, id, { now });
   const since = num(passport.last_enriched_post_seq);
-  const hasUsers = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'").get());
-  const postsSql = hasUsers
-    ? `SELECT p.*, COALESCE(NULLIF(TRIM(u.first_name || ' ' || u.last_name), ''), NULLIF(TRIM(u.display_name), ''), u.username, p.user_id) AS author_name FROM posts p LEFT JOIN users u ON u.id = p.user_id WHERE p.thread_id = ? AND p.seq > ? ORDER BY p.seq, p.create_at LIMIT ?`
+  const postsSql = hasUsersTable(db)
+    ? `SELECT p.*, COALESCE(NULLIF(TRIM(COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')), ''), NULLIF(TRIM(u.display_name), ''), u.username, p.user_id) AS author_name FROM posts p LEFT JOIN users u ON u.id = p.user_id WHERE p.thread_id = ? AND p.seq > ? ORDER BY p.seq, p.create_at LIMIT ?`
     : 'SELECT * FROM posts WHERE thread_id = ? AND seq > ? ORDER BY seq, create_at LIMIT ?';
   const posts = db.prepare(postsSql).all(id, since, num(maxPosts, 60));
   if (!posts.length) return { thread_id: id, passport: getPassport(db, id), skipped: true };

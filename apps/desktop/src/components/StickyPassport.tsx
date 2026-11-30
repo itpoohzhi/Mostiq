@@ -29,9 +29,10 @@ export default function StickyPassport({ passport, isAlert, isMuted, enriching, 
   }
 
   const locked = Boolean(passport.title_locked);
+  const rawDm = /^[^_]+__[^_]+$/;
   const rawPlace = passport.is_dm
-    ? (passport.resolved_display_name && !passport.resolved_display_name.includes('__') ? passport.resolved_display_name : 'Личные сообщения')
-    : (passport.channel_name && !passport.channel_name.includes('__') ? passport.channel_name : 'канал');
+    ? (passport.resolved_display_name && !rawDm.test(passport.resolved_display_name) ? passport.resolved_display_name : 'Личные сообщения')
+    : (passport.channel_name && !rawDm.test(passport.channel_name) ? passport.channel_name : 'канал');
   const place = passport.is_dm ? `💬 ЛС · ${rawPlace}` : `# ${rawPlace}`;
   const summary = passport.gist || passport.next_step || 'Авто-паспорт сформирован по треду';
   const participants = passport.participants?.length ? passport.participants.join(', ') : '';

@@ -122,6 +122,7 @@ function routeMute(call: MockCall, state: MockState): unknown {
 
 function route(call: MockCall, state: MockState): unknown {
   if (call.path.startsWith('/health')) return { ok: true, port: 8787, data_dir: '/tmp/mostiq-test' };
+  if (call.path.startsWith('/mm/session')) return { mm_url: 'https://mm.example.test', has_session: true, status: 'connected' };
   if (call.path.startsWith('/me')) return { me_id: 'u-me', username: 'me' };
   if (call.path.startsWith('/inbox')) return { threads: state.threads };
   if (call.path.startsWith('/search/visited')) return { ok: true, visited: [] };

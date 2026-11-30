@@ -9,33 +9,40 @@ interface TriageBarProps {
   onTriage: (action: string) => void;
 }
 
-function openThreadInMattermost(mmUrl: string, threadId: string) {
-  let origin = 'https://mm.sberdevices.ru';
+function parseMmOrigin(mmUrl: string): string {
   try {
-    if (mmUrl) origin = new URL(mmUrl).origin;
-  } catch { /* fallback to default origin */ }
-  const targetUrl = `${origin}/_redirect/pl/${encodeURIComponent(threadId)}`;
-  const bridge = (window as unknown as { mostiq?: { openExternalSafe?: (url: string) => Promise<unknown> } }).mostiq;
-  if (bridge?.openExternalSafe) void bridge.openExternalSafe(targetUrl);
-  else window.open(targetUrl, '_blank', 'noopener,noreferrer');
+    if (!mmUrl) return '';
+    const u = new URL(mmUrl);
+    return u.protocol === 'https:' || u.protocol === 'http:' ? u.origin : '';
+  } catch {
+    return '';
+  }
 }
 
 export default function TriageBar({
   threadId, mmUrl = '', status, pinned, lastIsMe, needsReplyReason, postsCount, onTriage,
 }: TriageBarProps) {
-  const isAnswered = status === 'answered';
   const isSkipped = status === 'no_reply_needed';
+  const isAnswered = status === 'answered' && !needsReplyReason;
   const showReplyButtons = !lastIsMe && !isAnswered && !isSkipped;
   const isClosed = isAnswered || isSkipped || status === 'done' || status === 'snoozed';
+  const mmOrigin = parseMmOrigin(mmUrl);
+
+  const openThread = () => {
+    if (!mmOrigin) return;
+    const targetUrl = `${mmOrigin}/_redirect/pl/${encodeURIComponent(threadId)}`;
+    const bridge = (window as unknown as { mostiq?: { openExternalSafe?: (url: string) => Promise<unknown> } }).mostiq;
+    if (bridge?.openExternalSafe) void bridge.openExternalSafe(targetUrl);
+  };
 
   const explainText = lastIsMe
     ? '✓ Вы уже ответили — отметка не требуется'
-    : isAnswered
-      ? '✓ Отмечено: вы ответили'
-      : isSkipped
-        ? '✕ Отмечено: ответ не требуется'
-        : needsReplyReason
-          ? `Почему в «Нужен ответ»: ${needsReplyReason}`
+    : isSkipped
+      ? '✕ Отмечено: ответ не требуется'
+      : needsReplyReason
+        ? `Почему в «Нужен ответ»: ${needsReplyReason}`
+        : isAnswered
+          ? '✓ Отмечено: вы ответили'
           : 'Обычный тред канала (без пинга, ЛС или ответа вам)';
 
   return (
@@ -53,7 +60,7 @@ export default function TriageBar({
         <button type="button" onClick={() => onTriage('done')}>Готово</button>
         <button type="button" onClick={() => onTriage('snooze')}>Отложить</button>
         <button type="button" onClick={() => onTriage(pinned ? 'unpin' : 'pin')}>{pinned ? 'Открепить' : 'Закрепить'}</button>
-        <button type="button" data-testid="triage-open-mm-btn" onClick={() => openThreadInMattermost(mmUrl, threadId)}>Открыть в MM ↗</button>
+        <button type="button" data-testid="triage-open-mm-btn" disabled={!mmOrigin} onClick={openThread}>Открыть в MM ↗</button>
         {postsCount != null && <span className="muted-text triage-thread-badge">Тред · {postsCount} сообщ.</span>}
       </div>
       <div className="triage-reason" data-testid="triage-reply-reason">{explainText}</div>

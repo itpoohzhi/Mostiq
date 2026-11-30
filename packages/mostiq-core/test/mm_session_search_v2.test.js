@@ -208,13 +208,28 @@ test('needs_reply: only DM, mention or reply to me (ignores channel is_following
   assert.equal(active.find((i) => i.thread_id === 't_ping')?.triage_status, 'answered');
   assert.equal(active.find((i) => i.thread_id === 't_my')?.triage_status, 'no_reply_needed');
 
-  // Новый пинг после answered снова поднимает тред; а no_reply_needed — нет
+  // Новый пинг после answered снова поднимает тред и меняет auto-passport next_step; а no_reply_needed — нет
   db.prepare("UPDATE threads SET last_post_at = 200 WHERE id IN ('t_ping','t_my')").run();
   db.prepare("INSERT INTO posts(seq,id,thread_id,channel_id,user_id,create_at,update_at,message,message_lower,type,props_json,file_ids_json,is_burst,burst_id) VALUES(7,'p2b','t_ping','cpub','u2',200,200,'@alice ещё раз','@alice ещё раз','','{}','[]',0,NULL),(8,'p3b','t_my','cpub','u3',200,200,'ок','ок','','{}','[]',0,NULL)").run();
   assert.deepEqual(buildInbox(db, { tab: 'needs_reply', now: 210 }).items.map((i) => i.thread_id), ['t_ping', 't_dm']);
+  const { threadView } = await import('../src/index.js');
+  const { resolveChannelDisplay } = await import('../src/passport-auto.js');
+  const pingView = threadView(db, 't_ping');
+  assert.equal(pingView.needs_reply.needsReply, true);
+  assert.ok(pingView.passport.next_step.startsWith('Ответить '));
+
+  // Ложное @alice_2 с mentions_count=1 не должно триггерить needs_reply для alice
+  db.prepare("INSERT INTO threads(id,channel_id,root_post_id,author_id,title,reply_count,participants_json,first_post_at,last_post_at,unread_count,mentions_count,is_following) VALUES('t_other_ping','cpub','p10','u2','Чужой пинг',1,'[]',220,220,0,1,0)").run();
+  db.prepare("INSERT INTO posts(seq,id,thread_id,channel_id,user_id,create_at,update_at,message,message_lower,type,props_json,file_ids_json,is_burst,burst_id) VALUES(10,'p10','t_other_ping','cpub','u2',220,220,'@alice_2 глянь','@alice_2 глянь','','{}','[]',0,NULL)").run();
+  assert.equal(threadView(db, 't_other_ping').needs_reply.needsReply, false);
+
+  // Резолвинг DM на БД без таблицы users не должен падать
+  const { DatabaseSync } = await import('node:sqlite');
+  const noUsersDb = new DatabaseSync(':memory:');
+  assert.equal(resolveChannelDisplay(noUsersDb, { type: 'D', name: 'u1__u2', display_name: '', resolved_display_name: '' }, 'u1', 'Иван'), 'Иван');
+  noUsersDb.close();
 
   // Проверка авто-паспорта и разрешения DM-имени из id__id даже когда автор треда — я
-  const { threadView } = await import('../src/index.js');
   db.prepare("INSERT INTO channels(id,type,name,display_name,resolved_display_name) VALUES('cdm2','D','me1__u2','','me1__u2')").run();
   db.prepare("INSERT INTO threads(id,channel_id,root_post_id,author_id,title,reply_count,participants_json,first_post_at,last_post_at,unread_count,mentions_count,is_following) VALUES('t_dm_raw','cdm2','p9','me1','Мой вопрос Бобу',1,'[]',50,50,0,0,0)").run();
   db.prepare("INSERT INTO posts(seq,id,thread_id,channel_id,user_id,create_at,update_at,message,message_lower,type,props_json,file_ids_json,is_burst,burst_id) VALUES(9,'p9','t_dm_raw','cdm2','me1',50,50,'привет! глянь MR https://example.com/merge_requests/1','привет! глянь mr https://example.com/merge_requests/1','','{}','[]',0,NULL)").run();

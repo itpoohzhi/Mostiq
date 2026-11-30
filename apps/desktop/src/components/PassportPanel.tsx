@@ -31,18 +31,22 @@ export default function PassportPanel({ passport, busy, onSave, onEnrich }: Prop
   const [tagsText, setTagsText] = useState('');
   const [pointsText, setPointsText] = useState('');
 
+  const resetFromPassport = (p: ExtendedPassport) => {
+    setTitle(p.title ?? '');
+    setLocked(Boolean(p.title_locked));
+    setStatus(p.status ?? 'needs_reply');
+    setOwner(p.owner ?? '');
+    setNextStep(p.next_step ?? '');
+    setGist(p.gist ?? '');
+    setTagsText(toList(p.tags).join(', '));
+    const items = toList(p.points).length ? toList(p.points) : toList(p.pains);
+    setPointsText(items.join('\n'));
+  };
+
   useEffect(() => {
     if (!passport) return;
     setEditing(false);
-    setTitle(passport.title ?? '');
-    setLocked(Boolean(passport.title_locked));
-    setStatus(passport.status ?? 'needs_reply');
-    setOwner(passport.owner ?? '');
-    setNextStep(passport.next_step ?? '');
-    setGist(passport.gist ?? '');
-    setTagsText(toList(passport.tags).join(', '));
-    const items = toList(passport.points).length ? toList(passport.points) : toList(passport.pains);
-    setPointsText(items.join('\n'));
+    resetFromPassport(passport);
   }, [passport?.thread_id, passport?.title, passport?.title_locked, passport?.status, passport?.owner, passport?.next_step, passport?.gist, passport?.enriched_at]);
 
   if (!passport) {
@@ -100,7 +104,7 @@ export default function PassportPanel({ passport, busy, onSave, onEnrich }: Prop
             <div className="tag-list" data-testid="passport-tags">{tags.map((tag, idx) => <span className="tag" key={`${idx}-${tag}`}>#{tag}</span>)}</div>
           )}
           <div className="passport-block"><h4>Следующий шаг</h4><p>{nextStep || '—'}</p></div>
-          {(owner || passport.participants?.length) && (
+          {Boolean(owner || passport.participants?.length) && (
             <div className="passport-block">
               <h4>Ответственный и участники</h4>
               <p>{[owner ? `Ответственный: ${owner}` : '', passport.participants?.length ? `Участники: ${passport.participants.join(', ')}` : ''].filter(Boolean).join(' · ')}</p>
@@ -121,7 +125,7 @@ export default function PassportPanel({ passport, busy, onSave, onEnrich }: Prop
         {editing ? (
           <>
             <button type="button" onClick={handleSave}>Сохранить</button>
-            <button type="button" onClick={() => setEditing(false)}>Отмена</button>
+            <button type="button" onClick={() => { resetFromPassport(passport); setEditing(false); }}>Отмена</button>
           </>
         ) : (
           <button type="button" data-testid="passport-edit-btn" onClick={() => setEditing(true)}>Править вручную</button>

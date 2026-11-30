@@ -234,7 +234,7 @@ export default function App() {
   const selectedThread = threads.find((item) => item.id === selectedId);
   const threadStatus = detail?.triage_status ?? selectedThread?.triage_status;
   const lastIsMe = Boolean(detail?.last_is_me ?? selectedThread?.last_is_me);
-  const canMarkReply = !lastIsMe && threadStatus !== 'answered' && threadStatus !== 'no_reply_needed';
+  const canMarkReply = !lastIsMe && threadStatus !== 'no_reply_needed' && (threadStatus !== 'answered' || Boolean(detail?.needs_reply_reason ?? selectedThread?.needs_reply_reason));
   const isAlert = Boolean(channelCfg?.is_alert ?? passport?.is_alert ?? /^(alert|inc)/i.test(passport?.channel_name ?? ''));
   const isMuted = Boolean((channelCfg && !channelCfg.notify_enabled) || passport?.is_muted || (selectedThread as { muted?: boolean } | undefined)?.muted);
   const meName = meUser || (status as (CoreStatus & { me?: { username?: string } }) | null)?.me?.username || 'me';

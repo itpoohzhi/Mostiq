@@ -77,9 +77,8 @@ interface ThreadListProps {
 }
 
 function formatReplyPill(thread: ThreadSummary): { cls: string; text: string; title?: string } | null {
-  if (thread.triage_status === 'answered') return { cls: 'reply-pill mine', text: '✓ Ответил' };
   if (thread.triage_status === 'no_reply_needed') return { cls: 'reply-pill skip', text: '✕ Ответ не нужен' };
-  if (thread.needs_reply_reason) {
+  if (thread.needs_reply_reason && thread.needs_reply !== false) {
     const shortMap: Record<string, string> = {
       direct: '💬 ЛС',
       mention: '📣 Пинг @вы',
@@ -89,6 +88,7 @@ function formatReplyPill(thread: ThreadSummary): { cls: string; text: string; ti
     const label = (thread.needs_reply_code && shortMap[thread.needs_reply_code]) || '⏳ Нужен ответ';
     return { cls: 'reply-pill wait', text: label, title: thread.needs_reply_reason };
   }
+  if (thread.triage_status === 'answered') return { cls: 'reply-pill mine', text: '✓ Ответил' };
   if (thread.last_is_me) return { cls: 'reply-pill mine', text: '✓ Вы ответили' };
   return null;
 }

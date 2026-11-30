@@ -3,7 +3,7 @@ import { decide, listMuteRules, replay } from './anti-noise.js';
 import { burstSummaries } from './bursts.js';
 import { getMeta } from './db.js';
 import { getPassport } from './passport.js';
-import { buildAutoPassport, resolveChannelDisplay } from './passport-auto.js';
+import { buildAutoPassport, hasUsersTable, resolveChannelDisplay } from './passport-auto.js';
 import { evaluateNeedsReply, queryNeedsReplyCandidates } from './reply-policy.js';
 import { getTriage } from './triage.js';
 import { decideNotification, ensureChannelNotifyColumns, mapEvent } from './notifications.js';
@@ -118,7 +118,7 @@ function inboxItem(db, t, decision, triage, meId = '', includeBursts = false, me
   const channel = db.prepare('SELECT * FROM channels WHERE id = ?').get(t.channel_id);
   const passport = getPassport(db, t.id);
   const last = db.prepare('SELECT message, user_id FROM posts WHERE thread_id = ? ORDER BY create_at DESC, seq DESC LIMIT 1').get(t.id);
-  const author = db.prepare('SELECT * FROM users WHERE id = ?').get(t.author_id);
+  const author = hasUsersTable(db) ? db.prepare('SELECT * FROM users WHERE id = ?').get(t.author_id) : null;
   const authorLabel = userDisplayName(author);
   const lastUid = last ? str(last.user_id) : '';
   const channelLabel = resolveChannelDisplay(db, channel, meId, authorLabel) || t.channel_id;

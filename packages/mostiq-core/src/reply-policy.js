@@ -10,12 +10,12 @@ function findMyLastPostAt(db, threadId, meId) {
 
 function hasMentionAfter(db, threadId, meId, meUsername, afterAt) {
   if (!meUsername) return false;
-  const needle = `@${meUsername.toLowerCase()}`;
-  const row = db.prepare(`SELECT 1 AS hit FROM posts
-    WHERE thread_id = ? AND create_at > ? AND user_id != ? AND user_id != 'me'
-      AND instr(LOWER(COALESCE(NULLIF(message_lower, ''), message)), ?) > 0
-    LIMIT 1`).get(threadId, num(afterAt, 0), meId || '', needle);
-  return Boolean(row?.hit);
+  const escaped = meUsername.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const mentionRe = new RegExp(`(?:^|[^a-z0-9_.-])@${escaped}(?=$|[^a-z0-9_])`, 'i');
+  const rows = db.prepare(`SELECT COALESCE(NULLIF(message_lower, ''), message) AS txt FROM posts
+    WHERE thread_id = ? AND create_at > ? AND (user_id IS NULL OR (user_id != ? AND user_id != 'me'))
+      AND instr(LOWER(COALESCE(NULLIF(message_lower, ''), message)), ?) > 0`).all(threadId, num(afterAt, 0), meId || '', `@${meUsername.toLowerCase()}`);
+  return rows.some((r) => mentionRe.test(str(r.txt)));
 }
 
 export function evaluateNeedsReply(db, t, channel, {
@@ -55,7 +55,7 @@ export function evaluateNeedsReply(db, t, channel, {
     return { needsReply: true, code: 'direct', reason: '💬 Личное сообщение' };
   }
 
-  if ((meUsername && hasMentionAfter(db, t.id, meId, meUsername, cutoff)) || (num(t?.mentions_count, 0) > 0 && cutoff === 0)) {
+  if ((meUsername && hasMentionAfter(db, t.id, meId, meUsername, cutoff)) || (!meUsername && num(t?.mentions_count, 0) > 0 && cutoff === 0)) {
     const label = meUsername ? `📣 Вас упомянули (@${meUsername})` : '📣 Вас упомянули';
     return { needsReply: true, code: 'mention', reason: label };
   }
@@ -75,7 +75,7 @@ export function evaluateNeedsReply(db, t, channel, {
 export function queryNeedsReplyCandidates(db, meId, meUsername, scanLimit) {
   const ftsMention = meUsername ? `"@${meUsername.toLowerCase().replace(/"/g, '')}"` : '';
   const participantSql = meId
-    ? "OR t.author_id = ? OR EXISTS (SELECT 1 FROM posts p WHERE p.thread_id = t.id AND p.user_id = ?)"
+    ? "OR t.author_id IN (?, 'me') OR EXISTS (SELECT 1 FROM posts p WHERE p.thread_id = t.id AND p.user_id IN (?, 'me'))"
     : "OR t.author_id = 'me' OR EXISTS (SELECT 1 FROM posts p WHERE p.thread_id = t.id AND p.user_id = 'me')";
   const sql = `SELECT t.* FROM threads t
     JOIN channels c ON c.id = t.channel_id
