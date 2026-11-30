@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isLoopbackAddress } from '../../../packages/mostiq-core/src/egress-policy.js';
 
 export const CORE_HOST = '127.0.0.1';
 export const DEFAULT_CORE_PORT = 8787;
@@ -23,7 +24,6 @@ export const WEB_PREFERENCES = {
   spellcheck: false,
 };
 
-const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 const LOOPBACK_PROTOCOLS = new Set(['http:', 'https:', 'ws:', 'wss:']);
 const CLOUD_PATTERNS = [
   /мой\s*диск/iu,
@@ -41,14 +41,7 @@ export function coreBaseUrl(port = DEFAULT_CORE_PORT) {
 }
 
 export function isLoopbackHost(host) {
-  const h = String(host || '').toLowerCase().replace(/^\[/, '').replace(/\]$/, '');
-  if (LOOPBACK_HOSTS.has(h)) return true;
-  if (h.startsWith('::ffff:')) return isLoopbackHost(h.slice('::ffff:'.length));
-  const parts = h.split('.');
-  if (parts.length === 4 && parts[0] === '127') {
-    return parts.every((p) => /^\d+$/.test(p) && Number(p) >= 0 && Number(p) <= 255);
-  }
-  return false;
+  return isLoopbackAddress(host);
 }
 
 // Единственный критерий разрешённого сетевого запроса рендерера: разбор через new URL().

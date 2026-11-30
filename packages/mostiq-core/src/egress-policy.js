@@ -16,7 +16,7 @@ function ipv4Parts(address) {
   return parts.length === 4 && parts.every((n) => Number.isInteger(n)) ? parts : null;
 }
 
-function extractMappedIpv4(value) {
+export function extractMappedIpv4(value) {
   if (!value.startsWith('::ffff:')) return null;
   const tail = value.slice('::ffff:'.length);
   if (isIP(tail) === 4) return tail;
@@ -29,7 +29,7 @@ function extractMappedIpv4(value) {
   return null;
 }
 
-function isLoopbackAddress(address) {
+export function isLoopbackAddress(address) {
   const value = hostName(address);
   if (LOOPBACK_HOSTS.has(value)) return true;
   const mapped = extractMappedIpv4(value);
@@ -169,8 +169,9 @@ function pinnedFetch(url, pinnedIp, init, signal) {
         chunks.push(c);
       });
       res.on('end', () => {
-        const buf = Buffer.concat(chunks);
-        resolve(new Response(buf, { status: res.statusCode || 500, headers: res.headers }));
+        const status = res.statusCode >= 200 && res.statusCode <= 599 ? res.statusCode : 502;
+        const body = status === 204 || status === 205 || status === 304 ? null : Buffer.concat(chunks);
+        resolve(new Response(body, { status, headers: res.headers }));
       });
     });
     req.on('error', reject);
