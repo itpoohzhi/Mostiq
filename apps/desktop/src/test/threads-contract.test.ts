@@ -1,7 +1,7 @@
 // C7.4: контракт payload треда — root_id / reply_to_* / file_ids / props /
 // me_user_id и 3-состояния is_me проходят через fetchThread/normalizeMessage.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchThread } from '../api/threads';
+import { explainThread, fetchThread } from '../api/threads';
 import type { ThreadMessage } from '../api/types';
 import { installMockBridge } from './mm-bridge-mock';
 
@@ -179,5 +179,27 @@ describe('C7.4 threads payload contract', () => {
     expect(detail.has_more_after).toBe(true);
     expect(detail.partial_window).toBe(true);
     expect(detail.sync_incomplete).toBe(true);
+  });
+
+  it('нормализует Core payload /explain с объектом decision и notification_decision.steps', async () => {
+    stubHttpCore({
+      thread_id: 'p-deep-1',
+      why_hidden: 'Видно: подходящих правил нет',
+      decision: { hidden: false, reason: 'Видно: подходящих правил нет' },
+      notification_decision: {
+        steps: [
+          { step: 0, name: 'mention_override', matched: false },
+          { step: 1, name: 'anti_noise_mute', matched: true, scope: 'channel', rule_id: 'r1' },
+        ],
+      },
+    });
+    const res = await explainThread('p-deep-1');
+    expect(res.thread_id).toBe('p-deep-1');
+    expect(res.decision).toBe('allow');
+    expect(res.reason).toBe('Видно: подходящих правил нет');
+    expect(res.trace).toEqual([
+      { step: 'mention_override', scope: undefined, matched: false },
+      { step: 'anti_noise_mute', scope: 'channel', matched: true, detail: 'r1' },
+    ]);
   });
 });

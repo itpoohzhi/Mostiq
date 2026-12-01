@@ -243,8 +243,28 @@ export function setTriage(
 }
 
 export async function explainThread(id: string): Promise<ExplainResult> {
-  const raw = await apiFetch<ExplainResult>(`/threads/${enc(id)}/explain`);
-  return { ...raw, trace: Array.isArray(raw?.trace) ? raw.trace : [] };
+  const raw = await apiFetch<Record<string, unknown>>(`/threads/${enc(id)}/explain`);
+  const decObj = raw?.decision && typeof raw.decision === 'object' ? (raw.decision as Record<string, unknown>) : null;
+  const ntfObj = raw?.notification_decision && typeof raw.notification_decision === 'object'
+    ? (raw.notification_decision as Record<string, unknown>) : null;
+  const rawSteps = Array.isArray(raw?.trace) ? raw.trace : (Array.isArray(ntfObj?.steps) ? ntfObj.steps : []);
+  const trace = rawSteps.map((item) => {
+    const s = (item ?? {}) as Record<string, unknown>;
+    const detail = typeof s.detail === 'string' ? s.detail : (typeof s.rule_id === 'string' ? s.rule_id : undefined);
+    return {
+      step: String(s.name ?? s.step ?? 'step'),
+      scope: typeof s.scope === 'string' ? s.scope : undefined,
+      matched: Boolean(s.matched),
+      ...(detail ? { detail } : {}),
+    };
+  });
+  return {
+    thread_id: String(raw?.thread_id ?? id),
+    decision: typeof raw?.decision === 'string' ? raw.decision : (decObj?.hidden ? 'hidden' : 'allow'),
+    reason: String(raw?.reason ?? raw?.why_hidden ?? decObj?.reason ?? ''),
+    audit_id: typeof raw?.audit_id === 'string' ? raw.audit_id : null,
+    trace,
+  };
 }
 
 export function fetchMe(): Promise<MeInfo> {
