@@ -10,6 +10,8 @@ import type {
   ReplayResult,
   UiSettings,
   UiSettingsV2Response,
+  WorkspaceSettings,
+  WorkspaceSettingsResult,
 } from './types';
 
 const enc = encodeURIComponent;
@@ -167,4 +169,41 @@ export async function replayMuteRules(
     restored: Number(raw?.restored ?? 0),
     samples: Array.isArray(raw?.samples) ? raw.samples : [],
   };
+}
+
+const DEFAULT_WORKSPACE: WorkspaceSettings = {
+  left_width: 260,
+  right_width: 340,
+  right_panel_open: true,
+  active_right_tab: 'passport',
+};
+
+function normalizeWorkspace(payload: unknown, degraded = false): WorkspaceSettingsResult {
+  const root = (payload ?? {}) as Record<string, unknown>;
+  const s = ((root.settings && typeof root.settings === 'object' ? root.settings : root) ?? {}) as Record<string, unknown>;
+  return {
+    settings: {
+      left_width: Number(s.left_width ?? DEFAULT_WORKSPACE.left_width),
+      right_width: Number(s.right_width ?? DEFAULT_WORKSPACE.right_width),
+      right_panel_open: s.right_panel_open === undefined ? true : Boolean(s.right_panel_open),
+      active_right_tab: s.active_right_tab === 'settings' ? 'settings' : 'passport',
+    },
+    rev: Number(root.rev ?? 0),
+    degraded_legacy_core: degraded,
+  };
+}
+
+export async function fetchWorkspaceSettings(): Promise<WorkspaceSettingsResult> {
+  try {
+    return normalizeWorkspace(await apiFetch<unknown>('/settings/ui/workspace'));
+  } catch (err) {
+    if (String(err).includes('404')) return normalizeWorkspace({}, true);
+    throw err;
+  }
+}
+
+export async function patchWorkspaceSettings(
+  patch: Partial<WorkspaceSettings> & { expected_rev?: number; viewport_width?: number },
+): Promise<WorkspaceSettingsResult> {
+  return normalizeWorkspace(await apiFetch<unknown>('/settings/ui/workspace', { method: 'PATCH', body: patch }));
 }

@@ -72,8 +72,9 @@ function getAppInfo() {
 }
 
 function isTrustedSender(event) {
-  const url = (event && event.senderFrame && event.senderFrame.url) || '';
-  return isAllowedNavigation(url, { devServerUrl, appRoot });
+  const frameUrl = event && event.senderFrame && typeof event.senderFrame.url === 'string' ? event.senderFrame.url : '';
+  if (!frameUrl) return false;
+  return isAllowedNavigation(frameUrl, { devServerUrl, appRoot });
 }
 
 async function pollHealth(attempt = 0) {

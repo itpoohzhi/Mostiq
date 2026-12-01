@@ -4,12 +4,21 @@ import os from 'node:os';
 import path from 'node:path';
 import { safeLlmFetch, assertSafeLlmUrl, isGigaGatewayUrl } from './egress-policy.js';
 import { getAppSetting, setAppSetting } from './notification-settings.js';
+import {
+  DEFAULT_GLOBAL_REASONING_EFFORT,
+  DEFAULT_ENRICH_TIMEOUT_MS,
+  REASONING_MODES,
+  normalizeReasoningEffort,
+  normalizeStoredSearchEffort,
+  resolveEffectiveReasoningEffort,
+  isFastReasoningMode,
+} from './llm-reasoning.js';
 import { DEFAULT_LLM_BASE_URL } from './llm.js';
 import { str, clampInt, fail } from './util.js';
 
 export const GIGAGATEWAY_BASE_URL = 'https://gigagateway.eye.salute.ru/litellm/v1';
 export const GIGAGATEWAY_DEFAULT_MODEL = 'web-access/deepseek/deepseek-v4.1-flash';
-const MAX_LLM_TIMEOUT_MS = 180_000;
+const MAX_LLM_TIMEOUT_MS = DEFAULT_ENRICH_TIMEOUT_MS;
 
 const memSecrets = new WeakMap();
 const hostKeyPath = () => path.join(os.homedir(), '.config', 'agy-isolated', 'gigagateway.key');
@@ -104,13 +113,31 @@ export async function writeLlmToken(deps = {}, token) {
   }
 }
 
+function validatePatchEffort(raw, { allowNull = false } = {}) {
+  if (allowNull && (raw === null || raw === '')) return null;
+  if (typeof raw !== 'string') throw fail(400, 'INVALID_REASONING_EFFORT', 'Некорректный reasoning_effort');
+  const norm = raw.trim().toLowerCase();
+  const mapped = norm === 'none' ? 'off' : norm;
+  if (!REASONING_MODES.includes(mapped)) {
+    throw fail(400, 'INVALID_REASONING_EFFORT', `Допустимые значения reasoning_effort: ${REASONING_MODES.join(', ')}`);
+  }
+  return mapped;
+}
+
 export function readLlmConfig(db, env = {}) {
   const raw = getAppSetting(db, 'llm_settings', {}) || {};
+  const globalEffort = normalizeReasoningEffort(raw.reasoning_effort, { fallback: DEFAULT_GLOBAL_REASONING_EFFORT });
+  const searchEffort = normalizeStoredSearchEffort(raw.search_reasoning_effort);
+  const effectiveSearchEffort = resolveEffectiveReasoningEffort(globalEffort, searchEffort);
   return {
     enabled: Boolean(raw.enabled), provider: str(raw.provider, 'local'),
     base_url: str(raw.base_url, str(env.MM_LLM_BASE_URL, DEFAULT_LLM_BASE_URL)),
     model: str(raw.model, str(env.MM_LLM_MODEL, 'qwen2.5:7b-instruct')),
-    timeout_ms: clampInt(raw.timeout_ms ?? 60000, 500, MAX_LLM_TIMEOUT_MS, 60000),
+    timeout_ms: clampInt(raw.timeout_ms ?? DEFAULT_ENRICH_TIMEOUT_MS, 500, MAX_LLM_TIMEOUT_MS, DEFAULT_ENRICH_TIMEOUT_MS),
+    reasoning_effort: globalEffort,
+    search_reasoning_effort: searchEffort,
+    effective_search_reasoning_effort: effectiveSearchEffort,
+    llm_fast_mode: isFastReasoningMode(effectiveSearchEffort),
   };
 }
 
@@ -126,10 +153,18 @@ export async function updateLlmConfig(deps, body = {}) {
   const patch = body && typeof body === 'object' ? body : {};
   const cur = readLlmConfig(db, env);
   const nextUrl = normalizeLlmBaseUrl(str(patch.base_url, cur.base_url));
+  const nextEffort = Object.hasOwn(patch, 'reasoning_effort')
+    ? validatePatchEffort(patch.reasoning_effort, { allowNull: false })
+    : cur.reasoning_effort;
+  const nextSearchEffort = Object.hasOwn(patch, 'search_reasoning_effort')
+    ? validatePatchEffort(patch.search_reasoning_effort, { allowNull: true })
+    : cur.search_reasoning_effort;
   const next = {
     enabled: patch.enabled === undefined ? Boolean(cur.enabled || nextUrl.trim()) : Boolean(patch.enabled),
     provider: str(patch.provider, cur.provider), base_url: nextUrl, model: str(patch.model, cur.model),
     timeout_ms: clampInt(patch.timeout_ms ?? cur.timeout_ms, 500, MAX_LLM_TIMEOUT_MS, cur.timeout_ms),
+    reasoning_effort: nextEffort,
+    search_reasoning_effort: nextSearchEffort,
   };
   if (Object.hasOwn(patch, 'token')) {
     if (patch.token !== null && typeof patch.token !== 'string') throw fail(400, 'BAD_TOKEN', 'token должен быть строкой или null');

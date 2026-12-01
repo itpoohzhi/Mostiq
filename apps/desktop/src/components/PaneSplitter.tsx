@@ -1,0 +1,52 @@
+import type { KeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
+
+interface Props {
+  side: 'left' | 'right';
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  dragging?: boolean;
+  testId?: string;
+  onStartDrag: (side: 'left' | 'right', event: ReactPointerEvent<HTMLDivElement>) => void;
+  onStep: (side: 'left' | 'right', delta: number) => void;
+  onReset: (side: 'left' | 'right') => void;
+}
+
+export default function PaneSplitter({ side, label, value, min, max, dragging = false, testId, onStartDrag, onStep, onReset }: Props) {
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step = event.shiftKey ? 48 : 16;
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      onStep(side, side === 'left' ? -step : step);
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      onStep(side, side === 'left' ? step : -step);
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      onStep(side, min - value);
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      onStep(side, max - value);
+    }
+  };
+
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={label}
+      aria-valuenow={Math.round(value)}
+      aria-valuemin={min}
+      aria-valuemax={max}
+      tabIndex={0}
+      data-testid={testId ?? `pane-splitter-${side}`}
+      data-side={side}
+      data-dragging={dragging ? 'true' : undefined}
+      className={`pane-splitter pane-splitter--${side}${dragging ? ' is-dragging' : ''}`}
+      onPointerDown={(e) => onStartDrag(side, e)}
+      onDoubleClick={() => onReset(side)}
+      onKeyDown={handleKeyDown}
+    />
+  );
+}

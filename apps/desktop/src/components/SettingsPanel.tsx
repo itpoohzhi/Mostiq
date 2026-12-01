@@ -34,7 +34,7 @@ export default function SettingsPanel(props: Props) {
   const { threadId, channelId, channelName, onChannelUpdated, theme, themeStatusText, onThemeChange, uiSettings, overridesEnabled = true } = props;
   const [channel, setChannel] = useState<ChannelSettings>({ channel_id: channelId ?? '', channel_name: channelName, notify_enabled: true, sound_enabled: false, is_alert: /^(alert|inc)/i.test(channelName) });
   const [policy, setPolicy] = useState<PolicySettings>({ silent_toasts: true, mention_override: true, mention_sound: true, alert_auto_detect: true });
-  const [llm, setLlm] = useState<LlmConfig>({ base_url: 'https://gigagateway.eye.salute.ru/litellm/v1', model: 'web-access/deepseek/deepseek-v4.1-flash', has_token: false, auto_enrich_enabled: false, auto_enrich_interval_min: 15, search_assist_enabled: true });
+  const [llm, setLlm] = useState<LlmConfig>({ base_url: 'https://gigagateway.eye.salute.ru/litellm/v1', model: 'web-access/deepseek/deepseek-v4.1-flash', has_token: false, auto_enrich_enabled: false, auto_enrich_interval_min: 15, search_assist_enabled: true, reasoning_effort: 'minimal', search_reasoning_effort: null });
   const [tokenDraft, setTokenDraft] = useState('');
   const [availableModels, setAvailableModels] = useState<string[]>([]);
   const [testResult, setTestResult] = useState<string | null>(null);
@@ -96,7 +96,7 @@ export default function SettingsPanel(props: Props) {
     const basePayload = { ...llm, enabled: Boolean(llm.base_url.trim()) };
     const payload = tokenDraft.trim() ? { ...basePayload, token: tokenDraft.trim() } : basePayload;
     const saved = await callApi(['saveLlmSettings', 'updateLlmSettings'], 'PATCH', '/settings/llm', payload, [payload]) as Partial<LlmConfig>;
-    setLlm((p) => ({ ...p, base_url: saved?.base_url ?? p.base_url, model: saved?.model ?? p.model, token_source: saved?.token_source ?? p.token_source, has_token: Boolean(saved?.has_token || tokenDraft.trim() || p.has_token) }));
+    setLlm((p) => ({ ...p, base_url: saved?.base_url ?? p.base_url, model: saved?.model ?? p.model, reasoning_effort: saved?.reasoning_effort ?? p.reasoning_effort, search_reasoning_effort: saved?.search_reasoning_effort !== undefined ? saved.search_reasoning_effort : p.search_reasoning_effort, token_source: saved?.token_source ?? p.token_source, has_token: Boolean(saved?.has_token || tokenDraft.trim() || p.has_token) }));
     setTokenDraft('');
     setTestResult('Настройки LLM сохранены');
   });

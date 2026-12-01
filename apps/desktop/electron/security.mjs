@@ -66,14 +66,18 @@ export function createBeforeRequestHandler({ allowedPorts = [DEFAULT_CORE_PORT] 
   return (details, callback) => callback({ cancel: !isLoopbackUrl(details && details.url, { allowedPorts }) });
 }
 
-// Внешние ссылки из рендерера: только https, без учётных данных в URL.
+// Внешние ссылки из рендерера: https: либо строго loopback http:, без учётных данных и длиной <= 2048.
+export const ALLOWED_EXTERNAL_HTTP_HOSTS = Object.freeze([]);
+
 export function parseSafeExternalUrl(raw) {
   const value = typeof raw === 'string' ? raw.trim() : '';
   if (!value || value.length > 2048) return null;
   try {
     const url = new URL(value);
-    if (url.protocol !== 'https:' || !url.hostname || url.username || url.password) return null;
-    return url.href;
+    if (!url.hostname || url.username || url.password) return null;
+    if (url.protocol === 'https:') return url.href;
+    if (url.protocol === 'http:' && isLoopbackHost(url.hostname)) return url.href;
+    return null;
   } catch {
     return null;
   }

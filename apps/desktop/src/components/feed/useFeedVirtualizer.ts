@@ -149,7 +149,10 @@ export function useFeedVirtualizer<T extends { message: { id: string } }>({
     if (highlightMessageId) {
       const finder = callbacksRef.current.findItemIndex;
       const idx = finder ? finder(items, highlightMessageId) : items.findIndex((it) => it.message.id === highlightMessageId);
-      if (idx >= 0) { targetIdx = idx; align = 'center'; callbacksRef.current.onRevealTarget?.(items[idx]); }
+      if (idx < 0) return;
+      targetIdx = idx;
+      align = 'center';
+      callbacksRef.current.onRevealTarget?.(items[idx]);
     }
     lastScrolledKeyRef.current = scrollKey;
     try { virtualizer.scrollToIndex(targetIdx, { align }); } catch { /* JSDOM */ }

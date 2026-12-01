@@ -42,6 +42,9 @@
   --swatch-sber-rail: #eaf7ee;
   --swatch-sber-surface: #ffffff;
   --swatch-sber-accent: #21a038;
+  --rail-divider: color-mix(in srgb, var(--rail-text, currentColor) 10%, transparent);
+  --splitter-hover: color-mix(in srgb, var(--accent-primary, #1c58d9) 55%, transparent);
+  --splitter-active: var(--accent-primary, #1c58d9);
 }
 
 :root[data-sidebar="compact"] { --sidebar-w: 220px; --sidebar-row-h: 44px; --sidebar-pad-x: 10px; --sidebar-pad-y: 6px; --sidebar-preview-lines: 0; }

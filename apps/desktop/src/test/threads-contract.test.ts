@@ -156,4 +156,28 @@ describe('C7.4 threads payload contract', () => {
     expect(viaHttp.messages).toEqual(viaBridge.messages);
     expect(viaHttp.last_is_me).toBe(viaBridge.last_is_me);
   });
+
+  it('передаёт focus_post_id, after_seq и прокидывает focus_found/has_more_after/sync_incomplete', async () => {
+    const fetchMock = stubHttpCore({
+      id: 't1',
+      me_user_id: 'u1',
+      focus_post_id: 'p50',
+      focus_found: true,
+      has_more_before: true,
+      has_more_after: true,
+      oldest_seq: 1,
+      newest_seq: 200,
+      partial_window: true,
+      sync_incomplete: true,
+      messages: [rawMessage({ id: 'p50', seq: 50 })],
+    });
+    const detail = await fetchThread('t1', { limit: 200, focusPostId: 'p50', afterSeq: 40 });
+    expect(String(fetchMock.mock.calls[0][0])).toBe('/api/v1/threads/t1?limit=200&after_seq=40&focus_post_id=p50');
+    expect(detail.focus_post_id).toBe('p50');
+    expect(detail.focus_found).toBe(true);
+    expect(detail.has_more_before).toBe(true);
+    expect(detail.has_more_after).toBe(true);
+    expect(detail.partial_window).toBe(true);
+    expect(detail.sync_incomplete).toBe(true);
+  });
 });

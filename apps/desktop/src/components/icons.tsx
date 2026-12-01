@@ -121,3 +121,20 @@ export function AlertTriangleIcon(props: IconProps) {
     </SvgIcon>
   );
 }
+
+export function GlobeIcon(props: IconProps) {
+  return <SvgIcon {...props}><circle cx="12" cy="12" r="9" /><path d="M3 12h18" /><path d="M12 3a13 13 0 0 1 0 18" /><path d="M12 3a13 13 0 0 0 0 18" /></SvgIcon>;
+}
+
+export function PencilIcon(props: IconProps) {
+  return <SvgIcon {...props}><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" /></SvgIcon>;
+}
+
+export function ChevronIcon(props: IconProps & { rotated?: boolean }) {
+  const { rotated, className, ...rest } = props;
+  return <SvgIcon {...rest} className={rotated ? `${className || ''} rotated`.trim() : className}><path d="m9 6 6 6-6 6" /></SvgIcon>;
+}
+
+export function SearchIcon(props: IconProps) {
+  return <SvgIcon {...props}><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></SvgIcon>;
+}

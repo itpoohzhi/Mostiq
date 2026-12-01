@@ -1,10 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { api, getBridge, type ExplainResult, type MuteRule, type ReplayResult } from '../api';
+import { api, getBridge, type ExplainResult, type MuteRule, type ReasoningMode, type ReplayResult } from '../api';
 import { displayChannelLabel } from '../lib/displayLabel';
+import LlmEffortSelect from './settings/LlmEffortSelect';
 
 export interface ChannelSettings { channel_id: string; channel_name: string; notify_enabled: boolean; sound_enabled: boolean; is_alert: boolean; }
 export interface PolicySettings { silent_toasts: boolean; mention_override: boolean; mention_sound: boolean; alert_auto_detect: boolean; }
-export interface LlmConfig { base_url: string; model: string; has_token: boolean; token_source?: 'saved' | 'env' | 'gigagateway_key_file' | 'none'; auto_enrich_enabled: boolean; auto_enrich_interval_min: number; search_assist_enabled: boolean; }
+export interface LlmConfig { base_url: string; model: string; has_token: boolean; token_source?: 'saved' | 'env' | 'gigagateway_key_file' | 'none'; auto_enrich_enabled: boolean; auto_enrich_interval_min: number; search_assist_enabled: boolean; reasoning_effort?: ReasoningMode; search_reasoning_effort?: ReasoningMode | null; }
 export interface MmSessionState { mm_url: string; has_session: boolean; status: string; user?: { username?: string } | null; last_sync_at?: number; }
 
 type ApiFn = (...args: unknown[]) => Promise<unknown>;
@@ -78,6 +79,7 @@ export function LlmSection({ llm, tokenDraft, availableModels = [], testResult, 
       <TextField label="Модель" ariaLabel="LLM Модель" list="mostiq-llm-models" value={llm.model} onChange={(v) => onChange({ model: v })}><datalist id="mostiq-llm-models">{modelOptions.map((m) => <option key={m} value={m} />)}</datalist></TextField>
       <TextField label="API Token (write-only)" type="password" ariaLabel="LLM Токен" placeholder={llm.has_token ? 'Токен подключён (введите для замены)' : 'Введите API-токен GigaGateway'} value={tokenDraft} onChange={onTokenChange} />
       <p className="muted-text" data-testid="llm-has-token">{tokenHint}</p>
+      <LlmEffortSelect reasoningEffort={llm.reasoning_effort ?? 'minimal'} searchReasoningEffort={llm.search_reasoning_effort ?? null} onChangeReasoning={(reasoning_effort) => onChange({ reasoning_effort })} onChangeSearchReasoning={(search_reasoning_effort) => onChange({ search_reasoning_effort })} />
       <CheckField label="Автообогащение паспортов" ariaLabel="Автообогащение паспорта" checked={llm.auto_enrich_enabled} onChange={(v) => onChange({ auto_enrich_enabled: v })} />
       <TextField label="Интервал автообогащения (мин)" type="number" min={1} ariaLabel="Интервал автообогащения" value={llm.auto_enrich_interval_min} onChange={(v) => onChange({ auto_enrich_interval_min: Number(v) || 1 })} />
       <CheckField label="LLM-ассистент в поиске" ariaLabel="LLM-ассистент поиска в настройках" checked={llm.search_assist_enabled} onChange={(v) => onChange({ search_assist_enabled: v })} />

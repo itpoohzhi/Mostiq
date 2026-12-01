@@ -10,20 +10,45 @@ function list<T>(payload: unknown, keys: string[]): T[] {
   return [];
 }
 
+export interface SearchMessagesResult {
+  hits: SearchHit[];
+  llm_answer: string | null;
+  llm_status?: string;
+  llm_fast_mode?: boolean;
+  llm_latency_ms?: number;
+  partial_results?: boolean;
+  search_aborted_reason?: string | null;
+}
+
 export async function searchMessages(
   q: string,
-  options: { limit?: number; llm?: boolean } = {},
-): Promise<{ hits: SearchHit[]; llm_answer: string | null; llm_status?: string }> {
+  options: { limit?: number; llm?: boolean; signal?: AbortSignal } = {},
+): Promise<SearchMessagesResult> {
   const params = new URLSearchParams({ q });
   if (options.limit != null) params.set('limit', String(options.limit));
   if (options.llm != null) params.set('llm', options.llm ? '1' : '0');
 
-  const raw = await apiFetch<unknown>(`/search?${params.toString()}`);
+  const req = apiFetch<unknown>(`/search?${params.toString()}`, { signal: options.signal });
+  const raw = options.signal
+    ? await Promise.race([
+      req,
+      new Promise<never>((_, reject) => {
+        if (options.signal?.aborted) reject(new DOMException('Aborted', 'AbortError'));
+        options.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
+      }),
+    ])
+    : await req;
+
   const record = (raw ?? {}) as Record<string, unknown>;
   const llm_answer = typeof record.llm_answer === 'string' ? record.llm_answer : null;
   const llm_status = typeof record.llm_status === 'string' ? record.llm_status : undefined;
+  const llm_fast_mode = typeof record.llm_fast_mode === 'boolean' ? record.llm_fast_mode : undefined;
+  const llm_latency_ms = typeof record.llm_latency_ms === 'number' ? record.llm_latency_ms : undefined;
+  const partial_results = typeof record.partial_results === 'boolean' ? record.partial_results : undefined;
+  const search_aborted_reason = typeof record.search_aborted_reason === 'string' ? record.search_aborted_reason : undefined;
+  const extra = { llm_answer, llm_status, llm_fast_mode, llm_latency_ms, partial_results, search_aborted_reason };
   const direct = list<SearchHit>(raw, ['hits', 'results', 'items']);
-  if (direct.length && (direct[0].message_id || direct[0].snippet)) return { hits: direct, llm_answer, llm_status };
+  if (direct.length && (direct[0].message_id || direct[0].snippet)) return { hits: direct, ...extra };
 
   const hits: SearchHit[] = [];
 
@@ -47,7 +72,7 @@ export async function searchMessages(
     }
   }
 
-  return { hits, llm_answer, llm_status };
+  return { hits, ...extra };
 }
 
 export function markSearchVisited(

@@ -1,5 +1,6 @@
 import { apiFetch } from './client';
 import type {
+  ChannelCategory,
   ChannelSummary,
   ExplainResult,
   MeInfo,
@@ -48,6 +49,8 @@ function normalizeSummary(value: Record<string, unknown>): ThreadSummary {
     last_ts: Number(value.last_ts ?? value.last_post_at ?? 0),
     last_post_at: Number(value.last_post_at ?? value.last_ts ?? 0),
     last_is_me: Boolean(value.last_is_me),
+    focus_post_id: value.focus_post_id ? String(value.focus_post_id) : (value.target_message_id ? String(value.target_message_id) : null),
+    target_message_id: value.target_message_id ? String(value.target_message_id) : (value.focus_post_id ? String(value.focus_post_id) : null),
     mentions_count: Number(value.mentions_count ?? 0),
     needs_reply: value.needs_reply == null ? undefined : Boolean(value.needs_reply),
     needs_reply_code: value.needs_reply_code ? String(value.needs_reply_code) : null,
@@ -145,11 +148,14 @@ export async function fetchInbox(
 
 export async function fetchThread(
   id: string,
-  options: { limit?: number; beforeSeq?: number | null; expandBursts?: boolean } = {},
+  options: { limit?: number; beforeSeq?: number | null; afterSeq?: number | null; aroundSeq?: number | null; focusPostId?: string | null; expandBursts?: boolean } = {},
 ): Promise<ThreadDetail> {
   const params = new URLSearchParams();
-  if (options.limit != null) params.set('limit', String(options.limit));
+  if (options.limit != null) params.set('limit', String(Math.min(200, Math.max(1, options.limit))));
   if (options.beforeSeq != null) params.set('before_seq', String(options.beforeSeq));
+  if (options.afterSeq != null) params.set('after_seq', String(options.afterSeq));
+  if (options.aroundSeq != null) params.set('around_seq', String(options.aroundSeq));
+  if (options.focusPostId) params.set('focus_post_id', options.focusPostId);
   if (options.expandBursts) params.set('expand_bursts', '1');
 
   const query = params.toString();
@@ -189,7 +195,13 @@ export async function fetchThread(
     needs_reply_reason: replyRec?.reason ? String(replyRec.reason) : null,
     total_posts: record.posts_count == null ? messages.length : Number(record.posts_count),
     has_more_before: Boolean(record.has_more_before),
+    has_more_after: Boolean(record.has_more_after),
     oldest_seq: record.oldest_seq == null ? null : Number(record.oldest_seq),
+    newest_seq: record.newest_seq == null ? null : Number(record.newest_seq),
+    focus_post_id: record.focus_post_id == null ? (options.focusPostId ?? null) : String(record.focus_post_id),
+    focus_found: record.focus_found == null ? undefined : Boolean(record.focus_found),
+    partial_window: record.partial_window == null ? undefined : Boolean(record.partial_window),
+    sync_incomplete: record.sync_incomplete == null ? undefined : Boolean(record.sync_incomplete),
     me_user_id: record.me_user_id == null ? null : String(record.me_user_id),
   };
 }
@@ -239,9 +251,13 @@ export function fetchMe(): Promise<MeInfo> {
   return apiFetch<MeInfo>('/me');
 }
 
-export async function fetchChannels(): Promise<{ channels: ChannelSummary[] }> {
+export async function fetchChannels(): Promise<{ channels: ChannelSummary[]; categories?: ChannelCategory[]; categories_source?: string }> {
   const raw = await apiFetch<unknown>('/channels');
-  return { channels: list<ChannelSummary>(raw, ['channels', 'items']) };
+  const rec = (raw ?? {}) as Record<string, unknown>;
+  const channels = list<ChannelSummary>(raw, ['channels', 'items']);
+  const categories = Array.isArray(rec.categories) ? rec.categories as ChannelCategory[] : undefined;
+  const categories_source = typeof rec.categories_source === 'string' ? rec.categories_source : undefined;
+  return { channels, ...(categories ? { categories } : {}), ...(categories_source ? { categories_source } : {}) };
 }
 
 export async function fetchChannelThreads(channelId: string): Promise<{ threads: ThreadSummary[] }> {

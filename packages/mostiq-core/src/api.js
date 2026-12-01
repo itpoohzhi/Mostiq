@@ -2,7 +2,8 @@
 import { buildInbox, threadView, explainThread, getMeInfo, listSearchVisited, markSearchVisited, clearSearchVisited, enrichSearchResult, listChannels, listChannelThreads } from './inbox.js';
 import { search } from './search.js';
 import { assistSearchWithExpansion } from './search-assist.js';
-import { getMmSession, saveMmSession, clearMmSession, syncMmReadOnly } from './mm-session.js';
+import { getMmSession, saveMmSession, clearMmSession, syncMmReadOnly, assertSafeMmUrl } from './mm-session.js';
+import { scheduleBackgroundThreadBackfill } from './mm-thread-backfill.js';
 import { getPassport, updatePassport } from './passport.js';
 import { setTriage } from './triage.js';
 import { createMuteRule, undoByAuditId, listMuteRules, replay, normalizeReplayRule } from './anti-noise.js';
@@ -12,7 +13,9 @@ import {
 } from './notifications.js';
 import { createLlmClient, enrichThread } from './llm.js';
 import { readLlmToken, readLlmConfig, buildLlmDto, updateLlmConfig, testLlmConfig } from './llm-settings.js';
+import { readSecretFile } from './secret-store.js';
 import { getUiSettings, getUiSettingsV2, updateUiSettings, updateUiSettingsV2 } from './ui-settings.js';
+import { getWorkspaceSettings, updateWorkspaceSettings } from './workspace-settings.js';
 import { getMeta } from './db.js';
 import { str, num, clampInt, fail } from './util.js';
 
@@ -39,6 +42,8 @@ export const ROUTES = [
   { method: 'PATCH', pattern: /^\/api\/v1\/settings\/notifications$/, name: 'patchNotificationSettings' },
   { method: 'GET', pattern: /^\/api\/v1\/settings\/ui$/, name: 'getUiSettings' },
   { method: 'PATCH', pattern: /^\/api\/v1\/settings\/ui$/, name: 'patchUiSettings' },
+  { method: 'GET', pattern: /^\/api\/v1\/settings\/ui\/workspace$/, name: 'getWorkspaceSettings' },
+  { method: 'PATCH', pattern: /^\/api\/v1\/settings\/ui\/workspace$/, name: 'patchWorkspaceSettings' },
   { method: 'GET', pattern: /^\/api\/v1\/settings\/llm$/, name: 'getLlmSettings' },
   { method: 'PATCH', pattern: /^\/api\/v1\/settings\/llm$/, name: 'patchLlmSettings' },
   { method: 'POST', pattern: /^\/api\/v1\/settings\/llm\/test$/, name: 'testLlmSettings' },
@@ -101,24 +106,41 @@ export function createHandlers(deps) {
       includeDone: flag(query, 'include_done'), limit: intParam(query, 'limit', 120, 1, 500) })),
     thread: ({ params, query }) => {
       const beforeRaw = query.get('before_seq');
+      const afterRaw = query.get('after_seq');
+      const aroundRaw = query.get('around_seq');
+      const focusPostId = str(query.get('focus_post_id') ?? query.get('target_message_id')).trim();
       const view = threadView(db, params[0], {
         now: now(), expandBursts: flag(query, 'expand_bursts'),
-        limit: query.has('limit') ? intParam(query, 'limit', 200, 1, 1000) : 200,
+        limit: query.has('limit') ? intParam(query, 'limit', 200, 1, 200) : 200,
         beforeSeq: beforeRaw ? intParam(query, 'before_seq', 0, 1, 1_000_000_000) : null,
+        afterSeq: afterRaw ? intParam(query, 'after_seq', 0, 1, 1_000_000_000) : null,
+        aroundSeq: aroundRaw ? intParam(query, 'around_seq', 0, 1, 1_000_000_000) : null,
+        focusPostId,
       });
       if (!view) throw fail(404, 'THREAD_NOT_FOUND', `Тред ${params[0]} не найден`);
+      if (view.sync_incomplete && deps.dataDir) {
+        const sess = getMmSession(db, deps.dataDir);
+        const mmTok = sess.has_session ? readSecretFile(deps.dataDir, 'mm-session-token') : '';
+        if (sess.has_session && mmTok) {
+          scheduleBackgroundThreadBackfill({ db, threadId: view.thread.root_post_id || view.thread.id, mmUrl: assertSafeMmUrl(sess.mm_url), token: mmTok, fetchImpl: deps.fetchImpl, emit });
+        }
+      }
       return ok(view);
     },
-    search: async ({ query }) => {
+    search: async ({ query, req }) => {
       const useLlm = flag(query, 'llm');
       const q = query.get('q') || '';
       const channelId = query.get('channel_id') || null;
-      let res = search(db, q, { limit: intParam(query, 'limit', 30, 1, 200), channelId });
+      let res = search(db, q, { limit: intParam(query, 'limit', 30, 1, 200), channelId, signal: req?.signal });
       if (useLlm) {
         const cfg = readLlmConfig(db, env);
         const token = await readLlmToken(deps);
-        const client = cfg.enabled ? (deps.hasCustomLlmClient ? deps.llmClient : createLlmClient({ baseUrl: cfg.base_url, apiKey: token, model: cfg.model, timeoutMs: cfg.timeout_ms })) : null;
-        res = await assistSearchWithExpansion({ db, query: q, searchResult: res, client, searchFn: search, channelId, timeoutMs: Math.min(cfg.timeout_ms || 12000, 15000) });
+        const client = cfg.enabled ? (deps.hasCustomLlmClient ? deps.llmClient : createLlmClient({ baseUrl: cfg.base_url, apiKey: token, model: cfg.model, timeoutMs: Math.min(cfg.timeout_ms || 8000, 8000), reasoningEffort: cfg.effective_search_reasoning_effort })) : null;
+        res = await assistSearchWithExpansion({
+          db, query: q, searchResult: res, client, searchFn: search, channelId,
+          timeoutMs: Math.min(cfg.timeout_ms || 8000, 8000),
+          fastMode: cfg.llm_fast_mode, reasoningEffort: cfg.effective_search_reasoning_effort, signal: req?.signal,
+        });
       }
       return ok(enrichSearchResult(db, res, { useLlm }));
     },
@@ -217,6 +239,8 @@ export function createHandlers(deps) {
     },
     getLlmSettings: async () => ok(await buildLlmDto(deps)),
     patchLlmSettings: async ({ body }) => ok(await updateLlmConfig(deps, body)),
+    getWorkspaceSettings: () => ok(getWorkspaceSettings(db)),
+    patchWorkspaceSettings: ({ body }) => ok(updateWorkspaceSettings(db, body?.settings || body, { now: now(), emit })),
     testLlmSettings: async ({ body }) => ok(await testLlmConfig(deps, body)),
     getMmSession: () => ok(getMmSession(db, deps.dataDir)),
     saveMmSession: async ({ body }) => ok(await saveMmSession(db, deps.dataDir, body, { fetchImpl: deps.fetchImpl })),

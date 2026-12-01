@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 import path from 'node:path';
 import {
@@ -11,12 +11,16 @@ import {
   isCloudPath,
   isCorporateWrite,
   isLoopbackUrl,
+  parseSafeExternalUrl,
   readApiToken,
   resolveDataDir,
   sanitizeApiRequest,
 } from '../../electron/security.mjs';
+import { CHANNELS, registerIpc } from '../../electron/ipc.mjs';
 import { createCoreSupervisor } from '../../electron/core-process.mjs';
 import { normalizeMmLoginUrl } from '../../electron/mm-auth.mjs';
+import { tokenizeUrlSegments } from '../lib/urlSegments';
+import { openSafeExternal, openSafeExternalDetailed } from '../components/menu/menuActions';
 
 describe('security.mjs: жёсткие инварианты', () => {
   it('webPreferences изолированы', () => {
@@ -146,5 +150,77 @@ describe('core-process.mjs: супервизор', () => {
     expect(supervisor.stop().state).toBe('stopped');
     expect(spawned).toHaveLength(1);
     expect(scheduled).toHaveLength(0);
+  });
+});
+
+describe('OPEN-02 & REQ-05: parseSafeExternalUrl, mm:open-external IPC и urlSegments', () => {
+  it('пропускает только https: и loopback http:, режет опасные схемы и credentials', () => {
+    expect(parseSafeExternalUrl('https://mm.sberdevices.ru/sberdevices/pl/abc')).toBe('https://mm.sberdevices.ru/sberdevices/pl/abc');
+    expect(parseSafeExternalUrl('http://127.0.0.1:8787/health')).toBe('http://127.0.0.1:8787/health');
+    expect(parseSafeExternalUrl('http://localhost:5273/app')).toBe('http://localhost:5273/app');
+    expect(parseSafeExternalUrl('http://[::1]:9000/a')).toBe('http://[::1]:9000/a');
+
+    for (const bad of [
+      'http://example.com/phish',
+      'https://user:secret@mm.sberdevices.ru/',
+      'javascript:alert(1)',
+      'data:text/html,<script>alert(1)</script>',
+      'file:///etc/passwd',
+      'blob:https://mm.sberdevices.ru/1',
+      'ftp://files.local/x',
+      'smb://corp/share',
+      `https://example.com/${'a'.repeat(2040)}`,
+    ]) {
+      expect(parseSafeExternalUrl(bad)).toBeNull();
+    }
+  });
+
+  it('registerIpc mm:open-external возвращает { ok, error_code } и блокирует untrusted sender', async () => {
+    const handlers = new Map<string, (ev: unknown, payload: unknown) => Promise<unknown>>();
+    const shell = { openExternal: vi.fn().mockResolvedValue(undefined) };
+    registerIpc({
+      ipcMain: { handle: (ch: string, fn: (ev: unknown, p: unknown) => Promise<unknown>) => handlers.set(ch, fn) },
+      shell,
+      client: { request: vi.fn() },
+      port: 8787,
+      track: 'mostiq',
+      dataDir: '/tmp/mm-test',
+      getStatus: () => ({}),
+      getAppInfo: () => ({}),
+      showNotificationToast: vi.fn(),
+      isTrustedSender: (ev: { trusted?: boolean }) => Boolean(ev?.trusted),
+      openMmAuth: vi.fn(),
+      clearMmAuth: vi.fn(),
+    });
+    const ext = handlers.get(CHANNELS.external)!;
+    expect(() => ext({ trusted: false }, { url: 'https://mm.sberdevices.ru/' })).toThrow(/Недоверенный отправитель/);
+
+    const denied = await ext({ trusted: true }, { url: 'http://evil.example/token=secret123' }) as { ok: boolean; error_code?: string };
+    expect(denied).toEqual({ ok: false, error_code: 'UNSAFE_EXTERNAL_URL' });
+    expect(JSON.stringify(denied)).not.toContain('secret123');
+    expect(shell.openExternal).not.toHaveBeenCalled();
+
+    const allowed = await ext({ trusted: true }, { url: 'https://mm.sberdevices.ru/pl/ok' });
+    expect(allowed).toEqual({ ok: true });
+    expect(shell.openExternal).toHaveBeenCalledOnce();
+  });
+
+  it('urlSegments корректно режет скобки/пунктуацию и блокирует внешний http, openSafeExternal не принимает {ok:false} за успех', async () => {
+    const segs = tokenizeUrlSegments('См. (https://en.wikipedia.org/wiki/Foo_(bar)), и <img src=x> http://evil.test/x');
+    expect(segs.filter((s) => s.kind === 'link')).toEqual([
+      { kind: 'link', text: 'https://en.wikipedia.org/wiki/Foo_(bar)', href: 'https://en.wikipedia.org/wiki/Foo_(bar)' },
+    ]);
+    expect(segs.some((s) => s.kind === 'blocked' && s.text === 'http://evil.test/x')).toBe(true);
+
+    const prevWin = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = {
+      desktopApi: { openExternal: vi.fn().mockResolvedValue({ ok: false, error_code: 'OPEN_EXTERNAL_FAILED' }) },
+    };
+    try {
+      expect(await openSafeExternal('https://mm.sberdevices.ru/pl/1')).toBe(false);
+      expect(await openSafeExternalDetailed('https://mm.sberdevices.ru/pl/1')).toEqual({ ok: false, error_code: 'OPEN_EXTERNAL_FAILED' });
+    } finally {
+      (globalThis as { window?: unknown }).window = prevWin;
+    }
   });
 });
