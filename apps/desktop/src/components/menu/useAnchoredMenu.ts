@@ -3,7 +3,7 @@ import { popoverManager, type PopoverCloseReason, type PopoverRole } from './pop
 
 export const MIN_VIEWPORT_PADDING = 8;
 export const DEFAULT_MENU_OFFSET = 4;
-export const DEFAULT_MAX_HEIGHT_RATIO = 0.85;
+export const DEFAULT_MAX_HEIGHT_RATIO = 0.72;
 export const DEFAULT_MAX_MENU_WIDTH = 320;
 
 export type MenuPlacement = 'bottom-end' | 'bottom-start' | 'top-end' | 'top-start' | 'right-start' | 'left-start';

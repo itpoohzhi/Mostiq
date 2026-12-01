@@ -84,6 +84,7 @@ export const MessageRow = memo(function MessageRow({
     <DotMenu
       items={menuItems}
       label="Действия с сообщением"
+      placement={self === true ? 'bottom-end' : 'bottom-start'}
       postId={message.id}
       testId={`msg-dot-menu-${message.id}`}
       menuTestId={`msg-dot-menu-surface-${message.id}`}

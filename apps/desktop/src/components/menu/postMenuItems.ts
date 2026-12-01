@@ -24,8 +24,8 @@ export interface PostMenuContext {
 
 const NO_MM_REASON = 'URL Mattermost не настроен или небезопасен';
 const NO_TEXT_REASON = 'Сообщение не содержит текста';
-const G3_REASON = 'Отдельное сообщение не хранится';
-const G3_NEXT_STEP = 'Используйте действие для треда';
+const G3_REASON = 'Только на уровне треда';
+const G3_NEXT_STEP = '';
 
 /** Подхватывает цитату контролируемым textarea DraftComposer (native setter + input) и фокусирует его. */
 function syncAndFocusDraft(value: string): void {
@@ -94,12 +94,12 @@ function buildCopyAndLinkItems(ctx: PostMenuContext, permalink: string): PostMen
 /** G3: post-level локального хранилища в ядре нет — пункты только объясняют ограничение. */
 function buildUnsupportedItems(): PostMenuEntry[] {
   const g3 = (id: string, label: string): PostMenuItem => ({
-    id, label, disabled: true, ariaDisabled: true, reason: G3_REASON, nextStep: G3_NEXT_STEP,
+    id, label, disabled: true, ariaDisabled: true, reason: G3_REASON, nextStep: G3_NEXT_STEP || undefined,
   });
   return [
     g3('save-message', 'Сохранить сообщение'),
     g3('hide-message', 'Скрыть сообщение'),
-    g3('local-unread-post', 'Локально непрочитанное (сообщение)'),
+    g3('local-unread-post', 'Локально непрочитанное (пост)'),
   ];
 }
 

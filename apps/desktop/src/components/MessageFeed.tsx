@@ -37,7 +37,7 @@ export interface MessageFeedProps {
 
 interface UndoToastState { message: string; onUndo: () => void }
 interface RowMenuProps {
-  message: ThreadMessage; threadKey: string; mmUrl: string; pinned: boolean; threadStatus?: string;
+  message: ThreadMessage; threadKey: string; mmUrl: string; pinned: boolean; threadStatus?: string; self: SelfState;
   scrollRef: RefObject<HTMLDivElement | null>;
   onQuoteToDraft?: (message: ThreadMessage) => void; onTriageThread?: (action: ThreadTriageAction) => void;
   onMarkAnswered?: () => void; onMarkNoReply?: () => void;
@@ -51,7 +51,7 @@ const selfAttr = (self: SelfState) => (self === null ? 'unknown' : String(self))
 const findGroupedIndex = (items: readonly GroupedFeedItem[], id: string) => items.findIndex((it) => it.id === id);
 
 const PostRowMenu = memo(function PostRowMenu({
-  message, threadKey, mmUrl, pinned, threadStatus, scrollRef,
+  message, threadKey, mmUrl, pinned, threadStatus, self, scrollRef,
   onQuoteToDraft, onTriageThread, onMarkAnswered, onMarkNoReply, onReload, onNotice, onUndoNotice,
 }: RowMenuProps) {
   const items = useMemo<PostMenuEntry[]>(() => buildPostMenuItems({
@@ -65,7 +65,7 @@ const PostRowMenu = memo(function PostRowMenu({
     if (entry.id === 'thread-no-reply' && onMarkNoReply) return { ...entry, onSelect: onMarkNoReply };
     return entry;
   }), [message, threadKey, mmUrl, pinned, threadStatus, onReload, onNotice, onUndoNotice, onQuoteToDraft, onTriageThread, onMarkAnswered, onMarkNoReply]);
-  return <DotMenu items={items} label="Действия с сообщением" postId={message.id} rowKey={message.id} ownerScrollRef={scrollRef} testId={`msg-dot-menu-${message.id}`} menuTestId={`msg-dot-menu-surface-${message.id}`} className="msg-dot-menu" />;
+  return <DotMenu items={items} label="Действия с сообщением" placement={self === true ? 'bottom-end' : 'bottom-start'} postId={message.id} rowKey={message.id} ownerScrollRef={scrollRef} testId={`msg-dot-menu-${message.id}`} menuTestId={`msg-dot-menu-surface-${message.id}`} className="msg-dot-menu" />;
 });
 
 function useLocalUndo(onUndoNotice?: UndoNoticeFn) {
@@ -124,7 +124,7 @@ export default function MessageFeed({
             const item = items[vRow.index];
             if (!item) return null;
             const threadKey = threadId || item.message.root_id || item.message.id;
-            const rowMenu = <PostRowMenu message={item.message} threadKey={threadKey} mmUrl={mmUrl} pinned={pinned} threadStatus={threadStatus} scrollRef={scrollRef} onQuoteToDraft={onQuoteToDraft} onTriageThread={onTriageThread} onMarkAnswered={onMarkAnswered} onMarkNoReply={onMarkNoReply} onReload={onReload} onNotice={onNotice} onUndoNotice={emitUndo} />;
+            const rowMenu = <PostRowMenu message={item.message} threadKey={threadKey} mmUrl={mmUrl} pinned={pinned} threadStatus={threadStatus} self={item.self} scrollRef={scrollRef} onQuoteToDraft={onQuoteToDraft} onTriageThread={onTriageThread} onMarkAnswered={onMarkAnswered} onMarkNoReply={onMarkNoReply} onReload={onReload} onNotice={onNotice} onUndoNotice={emitUndo} />;
             return (
               <div key={vRow.key} data-index={vRow.index} data-row-key={item.id} data-self={selfAttr(item.self)} data-group-position={item.groupPosition} ref={measureElement} className="feed-row" style={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${vRow.start}px)` }}>
                 <MessageBubble message={item.message} self={item.self} highlighted={item.id === activeHighlightId} groupPosition={item.groupPosition} replyQuote={item.quote} hasMoreBefore={hasMoreBefore} loadingMore={loadingMore} onJumpToMessage={handleJump} onLoadMore={onLoadMore} actionsSlot={rowMenu} />

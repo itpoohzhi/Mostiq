@@ -175,8 +175,8 @@ body {
   position: relative;
 }
 
-.thread-header { display: flex; flex-direction: column; gap: var(--space-1); flex-shrink: 0; }
-.thread-header-row { display: flex; align-items: center; gap: var(--space-2); flex-wrap: nowrap; min-height: 28px; }
+.thread-header { display: flex; flex-direction: column; gap: 2px; flex-shrink: 0; }
+.thread-header-row { display: flex; align-items: center; gap: var(--space-2); flex-wrap: nowrap; min-height: 24px; }
 .thread-header-row .dot-trigger { margin-left: auto; opacity: 0.72; }
 .sticky-passport { margin: 0; position: sticky; top: 0; z-index: var(--z-sticky); flex-shrink: 0; }
 .passport-row { display: flex; gap: var(--space-2); align-items: center; }
@@ -189,10 +189,10 @@ body {
 
 .triage-actions-wrap { display: flex; flex-direction: column; gap: 2px; flex-shrink: 0; }
 .triage-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
-.triage-actions button { min-height: 28px; padding: 2px var(--space-2); font-size: 12px; }
+.triage-actions button { min-height: 24px; padding: 1px var(--space-2); font-size: 12px; }
 .triage-reason { display: inline-flex; align-items: center; gap: var(--space-1); font-size: 11px; color: var(--text-secondary); }
 
-.feed-scroll, .message-feed { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding-right: var(--space-1); }
+.feed-scroll, .message-feed { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; border-top: 1px solid var(--border-subtle); padding-top: var(--space-2); padding-right: var(--space-1); }
 .feed-load-more { display: flex; justify-content: center; padding: var(--space-2) 0 var(--space-3); }
 .feed-row { display: flex; flex-direction: column; padding-bottom: var(--space-2); }
 

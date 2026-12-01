@@ -81,7 +81,6 @@ export default function StickyPassport({ passport, isAlert, isMuted, enriching, 
           {locked ? <LockIcon size={14} /> : <UnlockIcon size={14} />}
         </span>
         <strong className="sticky-passport-title" data-testid="sticky-passport-title">{title}</strong>
-        <span className={`status-pill status-pill--${statusMeta.tone}`} data-testid="sticky-passport-status">{statusMeta.label}</span>
         {alertActive && (
           <span className="badge badge-alert alert-badge" data-testid="sticky-alert-badge">
             <AlertTriangleIcon size={12} /><span>ALERT</span>
@@ -92,12 +91,15 @@ export default function StickyPassport({ passport, isAlert, isMuted, enriching, 
             <BellOffIcon size={12} /><span>MUTE</span>
           </span>
         )}
-        {onSummarize && (
-          <button type="button" className="btn-secondary" data-testid="summarize-thread-btn" disabled={enriching} title={enriching ? 'Идёт саммаризация треда' : undefined} onClick={onSummarize}>
-            {enriching ? 'Саммаризация…' : 'Саммаризировать'}
-          </button>
-        )}
-        <button type="button" className="btn-secondary" onClick={onOpenPassport}>Паспорт треда</button>
+        <span className="sticky-passport-actions">
+          <span className={`status-pill status-pill--${statusMeta.tone}`} data-testid="sticky-passport-status">{statusMeta.label}</span>
+          {onSummarize && (
+            <button type="button" className="btn-secondary" data-testid="summarize-thread-btn" disabled={enriching} title={enriching ? 'Идёт саммаризация треда' : undefined} onClick={onSummarize}>
+              {enriching ? 'Саммаризация…' : 'Саммаризировать'}
+            </button>
+          )}
+          <button type="button" className="btn-secondary" onClick={onOpenPassport}>Паспорт треда</button>
+        </span>
       </div>
       <div className="sticky-passport-meta">
         <span className="sticky-passport-place" data-testid="sticky-passport-place">
