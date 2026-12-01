@@ -1,27 +1,38 @@
 import { type ReactNode } from 'react';
+import type { UiAppearance } from '../../api/types';
+import { StyleKnobs } from './StyleKnobs';
 import { ThemePresetGrid } from './ThemePresetGrid';
 
 export interface AppearanceSectionProps {
   theme: string;
   onChange: (theme: string) => void;
+  appearance?: UiAppearance;
+  onAppearanceChange?: (patch: Partial<UiAppearance>) => void;
   statusText?: string | null;
+  degradedLegacyCore?: boolean;
   degraded_legacy_core?: boolean;
   knobsSlot?: ReactNode;
+  overridesSlot?: ReactNode;
   onResetToPreset?: () => void;
   disabled?: boolean;
 }
 
-/** Settings section for selecting and previewing the desktop UI theme. */
+/** Theme preset, appearance controls, reset action and persistence status. */
 export function AppearanceSection({
   theme,
   onChange,
+  appearance,
+  onAppearanceChange,
   statusText = null,
+  degradedLegacyCore = false,
   degraded_legacy_core = false,
   knobsSlot = null,
+  overridesSlot = null,
   onResetToPreset,
   disabled = false,
 }: AppearanceSectionProps) {
-  const status = statusText ?? (degraded_legacy_core ? 'Ядро не отвечает: настройки ограничены' : '');
+  const degraded = degradedLegacyCore || degraded_legacy_core;
+  const controlsDisabled = disabled || degraded;
 
   return (
     <section className="settings-section" data-testid="appearance-settings" aria-labelledby="appearance-heading">
@@ -34,14 +45,32 @@ export function AppearanceSection({
           disabled={disabled}
           aria-labelledby="appearance-themes-heading"
         />
-        {knobsSlot}
+        {degraded && (
+          <p className="settings-warning" role="status" data-testid="legacy-core-banner">
+            Ядро не поддерживает настройки вида — обновите ядро
+          </p>
+        )}
+        {appearance && onAppearanceChange ? (
+          <StyleKnobs
+            appearance={appearance}
+            onChange={onAppearanceChange}
+            disabled={controlsDisabled}
+            overridesSlot={overridesSlot}
+          />
+        ) : knobsSlot}
         {onResetToPreset && (
-          <button type="button" className="settings-action" onClick={onResetToPreset} disabled={disabled}>
+          <button
+            type="button"
+            className="settings-action"
+            onClick={onResetToPreset}
+            disabled={controlsDisabled}
+            data-testid="reset-preset-btn"
+          >
             Сбросить к пресету
           </button>
         )}
       </div>
-      <p className="settings-status" role="status" aria-live="polite" data-testid="theme-status">{status}</p>
+      <p className="settings-status" role="status" aria-live="polite" data-testid="theme-status">{statusText ?? ''}</p>
     </section>
   );
 }

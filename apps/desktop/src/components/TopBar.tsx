@@ -1,6 +1,6 @@
 import type { CoreStatus } from '../api';
 import { formatCoreStatusLabel } from '../lib/statusLabels';
-import type { UiTheme } from '../theme';
+import type { UiTheme, UiThemeInput } from '../theme';
 import { ThemeQuickToggle } from './ThemeQuickToggle';
 
 export interface TopBarProps {
@@ -8,7 +8,7 @@ export interface TopBarProps {
   meName: string;
   sidePanelOpen: boolean;
   mmUrl?: string;
-  theme: UiTheme;
+  theme: UiThemeInput;
   onThemeChange: (t: UiTheme) => void;
   themeStatusText?: string | null;
   onConnectMm: () => void;

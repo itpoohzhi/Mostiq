@@ -178,11 +178,12 @@ function routeUiSettings(call: MockCall, state: MockState): unknown {
       return { settings: state.uiAppearanceV2, capabilities: { schema: 2, overrides: true, presets: [] }, rev: 1 };
     }
     const nextTheme = body.theme;
-    if (nextTheme !== undefined && nextTheme !== 'mattermost' && nextTheme !== 'sber') {
+    const validThemes = new Set(['mattermost', 'sber', 'mattermost-denim', 'mattermost-quartz', 'mattermost-onyx', 'sber-corporate', 'telegram-classic']);
+    if (nextTheme !== undefined && (typeof nextTheme !== 'string' || !validThemes.has(nextTheme))) {
       throw new Error(`INVALID_THEME: ${String(nextTheme)}`);
     }
-    if (nextTheme === 'sber' || nextTheme === 'mattermost') {
-      state.uiSettings = { theme: nextTheme };
+    if (typeof nextTheme === 'string' && validThemes.has(nextTheme)) {
+      state.uiSettings = { theme: nextTheme as typeof state.uiSettings.theme };
     }
     return { settings: state.uiSettings };
   }

@@ -3,7 +3,7 @@ import uiPresets from '../../../../packages/mostiq-core/src/ui-presets.json';
 import { subscribeEvents } from '../api/client';
 import { fetchUiSettingsV2, updateUiSettingsV2, type UiSettingsV2Patch } from '../api/settings';
 import type { BubbleRadius, ContrastMode, CoreEvent, FeedStyle, SidebarMode, UiAppearance, UiDensity } from '../api/types';
-import { cacheTheme, normalizeTheme, readCachedTheme, type UiTheme } from '../theme';
+import { cacheTheme, normalizeTheme, readCachedTheme, type UiThemeInput } from '../theme';
 
 const APPEARANCE_KEY = 'mostiq_appearance';
 const POLL_MS = 30_000;
@@ -27,7 +27,7 @@ const resolvePreset = (value: unknown) => {
   const id = typeof value === 'string' ? (uiPresets.presets.some((p) => p.id === value) ? value : (uiPresets.legacyAliasMap as Record<string, string>)[value]) : undefined;
   return uiPresets.presets.find((p) => p.id === id) ?? uiPresets.presets[0];
 };
-export const toLegacyTheme = (presetId: string): UiTheme => (resolvePreset(presetId).legacyAlias === 'sber' ? 'sber' : 'mattermost');
+export const toLegacyTheme = (presetId: string): UiThemeInput => (resolvePreset(presetId).legacyAlias === 'sber' ? 'sber' : 'mattermost');
 const pick = <T extends string>(v: unknown, list: readonly string[], fb: T): T => (typeof v === 'string' && list.includes(v) ? v as T : fb);
 
 function normalizeAppearance(raw: unknown, presetId: string): UiAppearance {

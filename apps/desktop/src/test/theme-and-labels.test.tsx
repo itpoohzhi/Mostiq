@@ -46,16 +46,16 @@ describe('theme, FOUC prevention, useTheme reconciliation & labels', () => {
   });
 
   it('normalizeTheme и initFirstFrameTheme синхронно ставят data-theme без тёмного фолбэка', () => {
-    expect(normalizeTheme('dark')).toBe('mattermost');
-    expect(normalizeTheme('sber')).toBe('sber');
-    expect(initFirstFrameTheme()).toBe('mattermost');
-    expect(document.documentElement.dataset.theme).toBe('mattermost');
+    expect(normalizeTheme('dark')).toBe('mattermost-denim');
+    expect(normalizeTheme('sber')).toBe('sber-corporate');
+    expect(initFirstFrameTheme()).toBe('mattermost-denim');
+    expect(document.documentElement.dataset.theme).toBe('mattermost-denim');
 
-    cacheTheme('sber');
-    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('sber');
-    applyTheme('mattermost');
-    expect(initFirstFrameTheme()).toBe('sber');
-    expect(document.documentElement.dataset.theme).toBe('sber');
+    cacheTheme('sber-corporate');
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('sber-corporate');
+    applyTheme('mattermost-denim');
+    expect(initFirstFrameTheme()).toBe('sber-corporate');
+    expect(document.documentElement.dataset.theme).toBe('sber-corporate');
   });
 
   it('useTheme синхронизируется с Core, хранит 1-слотовую очередь офлайн и слушает SSE', async () => {
@@ -107,10 +107,10 @@ describe('theme, FOUC prevention, useTheme reconciliation & labels', () => {
     const mmCard = screen.getByTestId('theme-option-mattermost');
     expect(mmCard.getAttribute('aria-checked')).toBe('true');
     fireEvent.keyDown(mmCard, { key: 'ArrowRight' });
-    expect(onChange).toHaveBeenCalledWith('sber');
+    expect(onChange).toHaveBeenCalledWith('sber-corporate');
 
     fireEvent.click(screen.getByTestId('theme-toggle-sber'));
-    expect(onChange).toHaveBeenCalledWith('sber');
+    expect(onChange).toHaveBeenCalledWith('sber-corporate');
     expect(screen.getByTestId('theme-status').textContent).toBe('Тема сохранена');
   });
 

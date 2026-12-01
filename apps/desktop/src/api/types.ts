@@ -1,4 +1,4 @@
-import type { UiTheme } from '../theme';
+import type { UiTheme, UiThemeInput } from '../theme';
 
 export type TabKey = 'needs_reply' | 'mentions' | 'active' | 'pinned' | 'muted';
 
@@ -208,7 +208,7 @@ export interface LlmSettingsUpdate {
   token?: string;
 }
 
-export type { UiTheme };
+export type { UiTheme, UiThemeInput };
 
 export type SidebarMode = 'compact' | 'normal' | 'wide';
 export type FeedStyle = 'bubbles' | 'list';
@@ -232,7 +232,7 @@ export interface UiSettingsV2Response {
   rev: number;
 }
 
-export interface UiSettings { theme: UiTheme }
+export interface UiSettings { theme: UiThemeInput }
 
 export interface MeInfo {
   id: string;

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import AppearanceSection from './AppearanceSection';
 import { displayChannelLabel } from '../lib/displayLabel';
-import { DEFAULT_UI_THEME, type UiTheme } from '../theme';
+import { DEFAULT_UI_THEME, type UiTheme, type UiThemeInput } from '../theme';
 import {
   AntiNoiseSection, callApi, ChannelSection, LlmSection, MmConnectionSection, PolicySection,
   type ChannelSettings, type LlmConfig, type MmSessionState, type PolicySettings,
@@ -14,7 +14,7 @@ const noopThemeChange = () => {};
 interface Props {
   threadId: string | null; channelId: string | null; channelName: string;
   onChannelUpdated?: (settings: ChannelSettings) => void;
-  theme?: UiTheme; themeStatusText?: string | null; onThemeChange?: (next: UiTheme) => void;
+  theme?: UiThemeInput; themeStatusText?: string | null; onThemeChange?: (next: UiTheme) => void;
 }
 
 function applyCoreSessionEvent(ev: unknown, setMmSession: React.Dispatch<React.SetStateAction<MmSessionState>>, setMmSyncMsg: (msg: string) => void) {

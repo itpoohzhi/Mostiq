@@ -1,50 +1,32 @@
 import { memo } from 'react';
+import { parseMessageSegments, type MessageSegment } from '../../lib/messageFormat';
 
-export type MessageBodySegment =
-  | { kind: 'text'; content: string }
-  | { kind: 'code'; content: string; language?: string }
-  | { kind: 'json'; content: string };
+export type { MessageSegment, MessageSegmentKind } from '../../lib/messageFormat';
 
 export interface MessageBodyProps {
   text: string;
   className?: string;
 }
 
-/**
- * Splits raw message text into safe renderable segments.
- * Currently emits a single plain-text segment; fenced <pre><code> blocks
- * and JSON formatting plug in here using React text nodes only.
- */
-export function splitMessageSegments(text: string): MessageBodySegment[] {
-  const content = typeof text === 'string' ? text : '';
-  return [{ kind: 'text', content }];
-}
-
-function renderSegment(segment: MessageBodySegment, key: number, textClassName: string) {
-  if (segment.kind === 'code') {
+function renderSegment(segment: MessageSegment, key: number, textClassName: string) {
+  if (segment.kind === 'code' || segment.kind === 'json') {
+    const lang = segment.lang ?? (segment.kind === 'json' ? 'json' : undefined);
     return (
-      <pre key={key} className="message-code" data-lang={segment.language || undefined}>
-        <code>{segment.content}</code>
+      <pre key={key} className="msg-code" data-kind={segment.kind} data-lang={lang}>
+        <code>{segment.text}</code>
       </pre>
     );
   }
-  if (segment.kind === 'json') {
-    return (
-      <pre key={key} className="message-code message-json" data-lang="json">
-        <code>{segment.content}</code>
-      </pre>
-    );
-  }
-  return <p key={key} className={textClassName}>{segment.content}</p>;
+  return <p key={key} className={textClassName}>{segment.text}</p>;
 }
 
-/** Renders message body content safely via React text nodes (no HTML injection). */
+/** Renders message body segments strictly via React text nodes (zero HTML injection). */
 export const MessageBody = memo(function MessageBody({ text, className }: MessageBodyProps) {
   const textClassName = className ? `message-text ${className}` : 'message-text';
-  const segments = splitMessageSegments(text);
+  const segments = parseMessageSegments(text);
 
   if (segments.length === 1 && segments[0].kind === 'text') {
-    return <p className={textClassName}>{segments[0].content}</p>;
+    return <p className={textClassName}>{segments[0].text}</p>;
   }
 
   return (

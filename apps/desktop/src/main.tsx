@@ -1,6 +1,14 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import './tokens.css';
+import './styles/themes/denim.css';
+import './styles/themes/quartz.css';
+import './styles/themes/onyx.css';
+import './styles/themes/sber.css';
+import './styles/themes/telegram.css';
+import './styles/menu.css';
+import './styles/bubbles.css';
 import './styles.css';
 import { initFirstFrameTheme } from './theme';
 
