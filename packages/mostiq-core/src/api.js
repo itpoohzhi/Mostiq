@@ -12,7 +12,7 @@ import {
 } from './notifications.js';
 import { createLlmClient, enrichThread } from './llm.js';
 import { readLlmToken, readLlmConfig, buildLlmDto, updateLlmConfig, testLlmConfig } from './llm-settings.js';
-import { getUiSettings, updateUiSettings } from './ui-settings.js';
+import { getUiSettings, getUiSettingsV2, updateUiSettings, updateUiSettingsV2 } from './ui-settings.js';
 import { getMeta } from './db.js';
 import { str, num, clampInt, fail } from './util.js';
 
@@ -68,6 +68,17 @@ export function matchRoute(pathname, method) {
 const ok = (body) => ({ status: 200, body });
 const flag = (query, name) => ['1', 'true', 'yes'].includes(str(query.get(name)).toLowerCase());
 const intParam = (query, name, def, min, max) => clampInt(query.get(name) ?? def, min, max, def);
+
+const UI_PATCH_ERRORS = new Set([
+  'INVALID_THEME', 'SETTING_SECRET_FORBIDDEN', 'INVALID_APPEARANCE',
+  'OVERRIDE_KEY_FORBIDDEN', 'OVERRIDE_VALUE_INVALID', 'OVERRIDE_CONTRAST_LOW', 'UNKNOWN_SCHEMA',
+]);
+
+function unknownSchema(value) {
+  return { status: 400, body: { error: {
+    code: 'UNKNOWN_SCHEMA', message: `Неизвестная схема настроек UI: ${str(value)}`,
+  } } };
+}
 
 function replayContext(body = {}) {
   const ctx = body.context || body.ctx || {};
@@ -172,15 +183,34 @@ export function createHandlers(deps) {
       emit('settings.updated', { scope: 'notifications', settings });
       return ok({ settings });
     },
-    getUiSettings: () => ok({ settings: getUiSettings(db) }),
+    getUiSettings: ({ query }) => {
+      const schema = query.get('schema');
+      if (query.has('schema') && schema !== '1' && schema !== '2') return unknownSchema(schema);
+      // v1 остаётся байт-в-байт прежним; v2 — чистое чтение (допускает readOnly-снапшот).
+      return ok(schema === '2' ? getUiSettingsV2(db) : { settings: getUiSettings(db) });
+    },
     patchUiSettings: ({ body }) => {
       try {
-        const settings = updateUiSettings(db, body, { now: typeof now === 'function' ? now() : now });
-        emit('settings.updated', { scope: 'ui', settings });
-        return ok({ settings });
+        const settings = body?.settings || body;
+        const at = typeof now === 'function' ? now() : now;
+        const isV2 = settings && typeof settings === 'object' && !Array.isArray(settings)
+          && (settings.schema_version === 2 || Object.hasOwn(settings, 'appearance'));
+        if (isV2) {
+          const v2 = updateUiSettingsV2(db, settings, { now: at });
+          if (v2.changed !== false) {
+            // Эмитим строго после COMMIT; старое v1-событие не меняет shape.
+            emit('settings.updated', { scope: 'ui', settings: getUiSettings(db) });
+            emit('settings.updated', { scope: 'ui_v2', settings: v2.settings, rev: v2.rev });
+          }
+          return ok({ settings: v2.settings, capabilities: v2.capabilities, rev: v2.rev });
+        }
+        const legacy = updateUiSettings(db, body, { now: at });
+        // Старый SSE-контракт v1: одно событие scope=ui.
+        emit('settings.updated', { scope: 'ui', settings: legacy });
+        return ok({ settings: legacy });
       } catch (err) {
-        if (err?.statusCode === 400 || err?.code === 'INVALID_THEME' || err?.code === 'SETTING_SECRET_FORBIDDEN') {
-          return { status: 400, body: { error: { code: err.code || 'BAD_REQUEST', message: err.message } } };
+        if (UI_PATCH_ERRORS.has(err?.code)) {
+          return { status: 400, body: { error: { code: err.code, message: err.message } } };
         }
         throw err;
       }
