@@ -3,6 +3,7 @@
 import { getMeta, setMeta } from './db.js';
 import { getAppSetting, setAppSetting } from './notification-settings.js';
 import { readSecretFile, writeSecretFile, deleteSecretFile, hasSecretFile } from './secret-store.js';
+import { writeIdentity, clearIdentity, readSessionEpoch } from './identity.js';
 import { str, num, lower, jsonText, fail, clampInt } from './util.js';
 
 export const DEFAULT_MM_URL = 'https://mm.sberdevices.ru';
@@ -103,8 +104,11 @@ export async function saveMmSession(db, dataDir, payload = {}, { fetchImpl = glo
       db.prepare(`INSERT INTO users(id,username,first_name,last_name,display_name,nickname) VALUES(?,?,?,?,?,?)
         ON CONFLICT(id) DO UPDATE SET username=excluded.username, first_name=excluded.first_name, last_name=excluded.last_name, display_name=excluded.display_name, nickname=excluded.nickname`)
         .run(user.id, str(user.username), str(user.first_name), str(user.last_name), `${str(user.first_name)} ${str(user.last_name)}`.trim() || str(user.username), str(user.nickname));
-      setAppSetting(db, 'mm_me_user_id', user.id);
-      if (!str(getMeta(db, 'me_user_id'))) setMeta(db, 'me_user_id', user.id);
+      if (!str(getMeta(db, 'me_user_id'))) {
+        writeIdentity(db, user.id);
+      } else {
+        setAppSetting(db, 'mm_me_user_id', user.id);
+      }
     }
   }
   return getMmSession(db, dataDir);
@@ -123,10 +127,12 @@ export async function restoreMmSession(db, dataDir, { fetchImpl = globalThis.fet
 export function clearMmSession(db, dataDir) {
   deleteSecretFile(dataDir, MM_TOKEN_FILE);
   setAppSetting(db, 'mm_user', null);
+  clearIdentity(db);
   return getMmSession(db, dataDir);
 }
 
 export async function syncMmReadOnly(db, dataDir, { fetchImpl = globalThis.fetch, maxChannels = 10, perPage = 30 } = {}) {
+  const startEpoch = readSessionEpoch(db);
   const session = getMmSession(db, dataDir);
   const token = readSecretFile(dataDir, MM_TOKEN_FILE);
   if (!token) throw fail(401, 'MM_NOT_CONNECTED', 'Сессия Mattermost не подключена');
@@ -146,8 +152,10 @@ export async function syncMmReadOnly(db, dataDir, { fetchImpl = globalThis.fetch
     END`);
   const upsertUser = db.prepare(`INSERT INTO users(id,username,first_name,last_name,display_name,nickname) VALUES(?,?,?,?,?,?)
     ON CONFLICT(id) DO UPDATE SET username=excluded.username, first_name=excluded.first_name, last_name=excluded.last_name, display_name=excluded.display_name, nickname=excluded.nickname`);
-  const insPost = db.prepare(`INSERT OR IGNORE INTO posts(seq,id,thread_id,channel_id,user_id,create_at,update_at,message,message_lower,type,props_json,file_ids_json,is_burst,burst_id)
-    VALUES(?,?,?,?,?,?,?,?,?,?,'{}','[]',0,NULL)`);
+  const insPost = db.prepare(`INSERT INTO posts(seq,id,thread_id,channel_id,user_id,create_at,update_at,message,message_lower,type,props_json,file_ids_json,is_burst,burst_id)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0,NULL)
+    ON CONFLICT(id) DO UPDATE SET props_json=excluded.props_json, file_ids_json=excluded.file_ids_json,
+    message=excluded.message, message_lower=excluded.message_lower, update_at=MAX(posts.update_at, excluded.update_at)`);
   const upsertThread = db.prepare(`INSERT INTO threads(id,channel_id,root_post_id,author_id,title,reply_count,participants_json,first_post_at,last_post_at,unread_count,mentions_count,is_following)
     VALUES(?,?,?,?,?,1,'[]',?,?,1,0,0) ON CONFLICT(id) DO UPDATE SET last_post_at=MAX(threads.last_post_at, excluded.last_post_at), reply_count=threads.reply_count+1, unread_count=threads.unread_count+1`);
   const insFts = db.prepare(`INSERT OR IGNORE INTO posts_fts(post_id,thread_id,message_lower) VALUES(?,?,?)`);
@@ -173,17 +181,32 @@ export async function syncMmReadOnly(db, dataDir, { fetchImpl = globalThis.fetch
           if (nice) label = nice;
         }
       }
+
+      if (startEpoch !== readSessionEpoch(db)) {
+        return { ok: false, stale: true, reason: 'STALE_SESSION_EPOCH' };
+      }
       insCh.run(ch.id, str(ch.type, 'O'), str(ch.name), label);
       channelsSynced += 1;
       const postData = await mmFetchGet(mmUrl, `/api/v4/channels/${encodeURIComponent(ch.id)}/posts?per_page=${pageLimit}`, token, { fetchImpl });
+      if (startEpoch !== readSessionEpoch(db)) {
+        return { ok: false, stale: true, reason: 'STALE_SESSION_EPOCH' };
+      }
       const postMap = postData?.posts && typeof postData.posts === 'object' ? postData.posts : {};
       const orderIds = Array.isArray(postData?.order) ? [...postData.order].reverse() : Object.keys(postMap);
       const posts = orderIds.map((id) => postMap[id]).filter(Boolean).sort((a, b) => num(a.create_at) - num(b.create_at));
       for (const p of posts) {
-        const tid = str(p.root_id) || str(p.id);
+        const rootId = str(p.root_id);
+        const tid = rootId || str(p.id);
         const msg = str(p.message);
         const msgLower = lower(msg);
-        const res = insPost.run(nextSeq + 1, p.id, tid, ch.id, str(p.user_id), num(p.create_at), num(p.update_at), msg, msgLower, str(p.type));
+        const rawProps = p.props && typeof p.props === 'object' && !Array.isArray(p.props) ? p.props : {};
+        const cleanProps = {
+          ...(typeof rawProps.reply_to_post_id === 'string' && rawProps.reply_to_post_id ? { reply_to_post_id: rawProps.reply_to_post_id } : {}),
+          ...(rootId ? { root_id: rootId } : {}),
+          ...(Array.isArray(rawProps.attachments) ? { attachments: rawProps.attachments } : {}),
+        };
+        const fileIds = Array.isArray(p.file_ids) ? p.file_ids.filter((v) => typeof v === 'string' && v) : [];
+        const res = insPost.run(nextSeq + 1, p.id, tid, ch.id, str(p.user_id), num(p.create_at), num(p.update_at), msg, msgLower, str(p.type), jsonText(cleanProps, {}), jsonText(fileIds, []));
         if (res.changes > 0) {
           nextSeq += 1;
           postsSynced += 1;
@@ -194,11 +217,17 @@ export async function syncMmReadOnly(db, dataDir, { fetchImpl = globalThis.fetch
       }
     }
   }
+  if (startEpoch !== readSessionEpoch(db)) {
+    return { ok: false, stale: true, reason: 'STALE_SESSION_EPOCH' };
+  }
   const nowTs = Date.now();
   setAppSetting(db, 'mm_last_sync_at', nowTs);
   if (me?.id) {
-    setAppSetting(db, 'mm_me_user_id', str(me.id));
-    if (!str(getMeta(db, 'me_user_id'))) setMeta(db, 'me_user_id', str(me.id));
+    if (!str(getMeta(db, 'me_user_id'))) {
+      writeIdentity(db, str(me.id), { epoch: readSessionEpoch(db), expectedEpoch: startEpoch });
+    } else if (startEpoch === readSessionEpoch(db)) {
+      setAppSetting(db, 'mm_me_user_id', str(me.id));
+    }
   }
   return { ok: true, channels_synced: channelsSynced, posts_synced: postsSynced, last_sync_at: nowTs };
 }
