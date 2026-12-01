@@ -225,7 +225,7 @@
 :root[data-sidebar="compact"] :is(.thread-list, .rail-pane) .rail-row.channel-item { min-height: var(--channel-row-h); padding: 0; }
 :root[data-sidebar="compact"] .rail-row .thread-preview { display: none; }
 :root[data-sidebar="compact"] .rail-row .thread-meta-row { flex-wrap: nowrap; gap: var(--space-1); }
-:root[data-sidebar="compact"] .rail-row .thread-meta { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-sidebar="compact"] .rail-row .thread-meta { display: block; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :root[data-sidebar="compact"] .rail-row .reply-pill { flex-shrink: 0; font-size: 10px; padding: 1px var(--space-1); }
 
 :root[data-sidebar="normal"] :is(.thread-list, .rail-pane) .rail-row.thread-item { min-height: var(--sidebar-row-h); padding: 0; }

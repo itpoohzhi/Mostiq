@@ -24,8 +24,8 @@ export interface PostMenuContext {
 
 const NO_MM_REASON = 'URL Mattermost не настроен или небезопасен';
 const NO_TEXT_REASON = 'Сообщение не содержит текста';
-const G3_REASON = 'Локальное хранилище на уровне отдельного сообщения не поддерживается ядром';
-const G3_NEXT_STEP = 'Закрепите или верните в триаж весь тред целиком';
+const G3_REASON = 'Отдельное сообщение не хранится';
+const G3_NEXT_STEP = 'Используйте действие для треда';
 
 /** Подхватывает цитату контролируемым textarea DraftComposer (native setter + input) и фокусирует его. */
 function syncAndFocusDraft(value: string): void {

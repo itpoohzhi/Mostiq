@@ -44,10 +44,10 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: 2px var(--space-2);
   width: 100%;
-  min-height: 32px;
-  padding: var(--space-2);
+  min-height: 28px;
+  padding: 5px var(--space-2);
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
@@ -117,9 +117,9 @@
   margin: 0;
   padding-left: calc(16px + var(--space-2));
   color: var(--text-secondary);
-  font-size: var(--caption-size);
+  font-size: 11px;
   font-weight: 400;
-  line-height: 1.35;
+  line-height: 1.25;
   white-space: normal;
   overflow-wrap: anywhere;
   opacity: 1;

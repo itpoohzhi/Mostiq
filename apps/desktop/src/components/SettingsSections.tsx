@@ -80,7 +80,7 @@ export function LlmSection({ llm, tokenDraft, availableModels = [], testResult, 
       <p className="muted-text" data-testid="llm-has-token">{tokenHint}</p>
       <CheckField label="Автообогащение паспортов" ariaLabel="Автообогащение паспорта" checked={llm.auto_enrich_enabled} onChange={(v) => onChange({ auto_enrich_enabled: v })} />
       <TextField label="Интервал автообогащения (мин)" type="number" min={1} ariaLabel="Интервал автообогащения" value={llm.auto_enrich_interval_min} onChange={(v) => onChange({ auto_enrich_interval_min: Number(v) || 1 })} />
-      <CheckField label="Search Assist (llm=1)" ariaLabel="LLM-ассистент поиска в настройках" checked={llm.search_assist_enabled} onChange={(v) => onChange({ search_assist_enabled: v })} />
+      <CheckField label="LLM-ассистент в поиске" ariaLabel="LLM-ассистент поиска в настройках" checked={llm.search_assist_enabled} onChange={(v) => onChange({ search_assist_enabled: v })} />
       <div className="noise-actions"><button type="button" onClick={onSave}>Сохранить LLM</button><button type="button" onClick={onTest}>Проверить подключение</button></div>
       {testResult && <p data-testid="llm-test-result">{testResult}</p>}
     </section>
