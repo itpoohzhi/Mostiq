@@ -12,7 +12,7 @@ interface TargetCallbacks<T> {
   onRevealTarget?: (item: T) => void;
 }
 
-export interface UseFeedVirtualizerOptions<T extends { id: string }> {
+export interface UseFeedVirtualizerOptions<T extends { message: { id: string } }> {
   items: readonly T[];
   scrollRef: RefObject<HTMLDivElement | null>;
   threadId?: string | null;
@@ -50,9 +50,9 @@ function readLayoutSignature(): string {
   return [dataset.density ?? '', dataset.feed ?? '', dataset.bubbleRadius ?? '', style.getPropertyValue('--bubble-pad-y'), style.getPropertyValue('--bubble-pad-x'), style.getPropertyValue('--feed-gap'), style.getPropertyValue('--bubble-max-w')].join('|');
 }
 
-function findShiftedAnchor<T extends { id: string }>(items: readonly T[], anchors: readonly AnchorEntry[], findItemIndex?: (list: readonly T[], id: string) => number) {
+function findShiftedAnchor<T extends { message: { id: string } }>(items: readonly T[], anchors: readonly AnchorEntry[], findItemIndex?: (list: readonly T[], id: string) => number) {
   for (const anchor of anchors) {
-    let nextIndex = items.findIndex((item) => item.id === anchor.id);
+    let nextIndex = items.findIndex((item) => item.message.id === anchor.id);
     if (nextIndex < 0 && findItemIndex) nextIndex = findItemIndex(items, anchor.id);
     if (nextIndex > anchor.index) return { prevStart: anchor.start, nextIndex };
   }
@@ -103,11 +103,11 @@ function useLayoutRemeasure(scrollRef: RefObject<HTMLDivElement | null>, measure
   }, [layoutPropKey, scheduleMeasure]);
 }
 
-function usePrependAnchor<T extends { id: string }>(scrollRef: RefObject<HTMLDivElement | null>, virtualizer: Virtualizer<HTMLDivElement, HTMLElement>, items: readonly T[], threadId: string | null, callbacksRef: MutableRefObject<TargetCallbacks<T>>) {
+function usePrependAnchor<T extends { message: { id: string } }>(scrollRef: RefObject<HTMLDivElement | null>, virtualizer: Virtualizer<HTMLDivElement, HTMLElement>, items: readonly T[], threadId: string | null, callbacksRef: MutableRefObject<TargetCallbacks<T>>) {
   const snapshotRef = useRef<AnchorSnapshot | null>(null);
   useLayoutEffect(() => {
     const prev = snapshotRef.current, scrollEl = scrollRef.current;
-    if (scrollEl && prev && prev.threadId === threadId && items.length > 0 && prev.anchors.length > 0 && items[0]?.id !== prev.anchors[0].id) {
+    if (scrollEl && prev && prev.threadId === threadId && items.length > 0 && prev.anchors.length > 0 && items[0]?.message.id !== prev.anchors[0].id) {
       const shifted = findShiftedAnchor(items, prev.anchors, callbacksRef.current.findItemIndex);
       const nextStart = shifted ? virtualizer.getOffsetForIndex(shifted.nextIndex, 'start')?.[0] : undefined;
       if (shifted && typeof nextStart === 'number' && nextStart > shifted.prevStart) {
@@ -118,14 +118,14 @@ function usePrependAnchor<T extends { id: string }>(scrollRef: RefObject<HTMLDiv
     }
     const anchors: AnchorEntry[] = [];
     for (let i = 0; i < Math.min(items.length, 3); i += 1) {
-      anchors.push({ id: items[i].id, index: i, start: virtualizer.getOffsetForIndex(i, 'start')?.[0] ?? 0 });
+      anchors.push({ id: items[i].message.id, index: i, start: virtualizer.getOffsetForIndex(i, 'start')?.[0] ?? 0 });
     }
     snapshotRef.current = { threadId, anchors };
   }, [items, threadId, scrollRef, virtualizer, callbacksRef]);
 }
 
 /** Virtualizer hook for MessageFeed: width/density rAF remeasure, prepend anchor preservation, and target scrolling. */
-export function useFeedVirtualizer<T extends { id: string }>({
+export function useFeedVirtualizer<T extends { message: { id: string } }>({
   items, scrollRef, threadId = null, highlightMessageId = null, scrollNonce = 0,
   density, feedStyle, overscan = 8, findItemIndex, onRevealTarget,
 }: UseFeedVirtualizerOptions<T>): UseFeedVirtualizerResult {
@@ -136,7 +136,7 @@ export function useFeedVirtualizer<T extends { id: string }>({
     count: items.length, getScrollElement: () => scrollRef.current, estimateSize: () => estimateRowHeight(density),
     measureElement: measureRowElement, overscan, initialRect: FEED_INITIAL_RECT,
     observeElementRect: (inst, cb) => (typeof ResizeObserver === 'undefined' ? (cb(FEED_INITIAL_RECT), () => {}) : defaultObserveElementRect(inst, cb)),
-    getItemKey: (index) => items[index]?.id ?? index,
+    getItemKey: (index) => items[index].message.id,
   });
   useLayoutRemeasure(scrollRef, () => virtualizer.measure(), `${density ?? ''}|${feedStyle ?? ''}`);
   usePrependAnchor(scrollRef, virtualizer, items, threadId, callbacksRef);
@@ -147,7 +147,7 @@ export function useFeedVirtualizer<T extends { id: string }>({
     let targetIdx = items.length - 1, align: 'center' | 'end' = 'end';
     if (highlightMessageId) {
       const finder = callbacksRef.current.findItemIndex;
-      const idx = finder ? finder(items, highlightMessageId) : items.findIndex((it) => it.id === highlightMessageId);
+      const idx = finder ? finder(items, highlightMessageId) : items.findIndex((it) => it.message.id === highlightMessageId);
       if (idx >= 0) { targetIdx = idx; align = 'center'; callbacksRef.current.onRevealTarget?.(items[idx]); }
     }
     lastScrolledKeyRef.current = scrollKey;
