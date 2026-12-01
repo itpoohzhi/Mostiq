@@ -4,6 +4,7 @@ import { popoverManager, type PopoverCloseReason, type PopoverRole } from './pop
 export const MIN_VIEWPORT_PADDING = 8;
 export const DEFAULT_MENU_OFFSET = 4;
 export const DEFAULT_MAX_HEIGHT_RATIO = 0.6;
+export const DEFAULT_MAX_MENU_WIDTH = 320;
 
 export type MenuPlacement = 'bottom-end' | 'bottom-start' | 'top-end' | 'top-start' | 'right-start' | 'left-start';
 export interface RectLike { top: number; left: number; right: number; bottom: number; width: number; height: number; }
@@ -48,7 +49,7 @@ function computeVertical(t: RectLike, m: SizeLike, v: SizeLike, placement: 'bott
   const maxHeight = Math.max(0, Math.min(ratioCap, availY >= 96 ? availY : vpH, vpH));
   const effH = Math.min(m.height, maxHeight);
   const rawTop = sideY === 'bottom' ? t.bottom + offset : t.top - offset - effH;
-  const maxWidth = Math.max(0, v.width - pad * 2);
+  const maxWidth = Math.max(0, Math.min(DEFAULT_MAX_MENU_WIDTH, v.width - pad * 2));
   const effW = Math.min(m.width, maxWidth);
   const endLeft = t.right - effW;
   const flipX = prefAlign === 'end'
@@ -68,7 +69,7 @@ function computeHorizontal(t: RectLike, m: SizeLike, v: SizeLike, placement: 'ri
   const spaceLeft = t.left - offset - pad;
   const flipX = prefX === 'right' ? m.width > spaceRight && spaceLeft > spaceRight : m.width > spaceLeft && spaceRight > spaceLeft;
   const sideX: 'right' | 'left' = flipX ? (prefX === 'right' ? 'left' : 'right') : prefX;
-  const maxWidth = Math.max(0, v.width - pad * 2);
+  const maxWidth = Math.max(0, Math.min(DEFAULT_MAX_MENU_WIDTH, v.width - pad * 2));
   const maxHeight = Math.max(0, Math.min(ratioCap, v.height - pad * 2));
   const effW = Math.min(m.width, maxWidth);
   const effH = Math.min(m.height, maxHeight);
