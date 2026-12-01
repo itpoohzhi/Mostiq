@@ -14,12 +14,16 @@ const NON_GET_RE = /\bmethod\s*[:=]\s*['"`](POST|PUT|PATCH|DELETE)['"`]/gi;
 const MM_PATH_RE = /\/api\/v4\//;
 const RAW_FETCH_RE = /(?<![A-Za-z0-9_$.])(fetch|mmFetch|XMLHttpRequest|sendBeacon)\s*[(.]/;
 
-function parseOutArg(argv) {
+function parseArg(argv, flag) {
   for (let i = 0; i < argv.length; i += 1) {
-    if (argv[i] === '--out' && argv[i + 1]) return argv[i + 1];
-    if (argv[i].startsWith('--out=')) return argv[i].slice('--out='.length);
+    if (argv[i] === flag && argv[i + 1]) return argv[i + 1];
+    if (argv[i].startsWith(`${flag}=`)) return argv[i].slice(flag.length + 1);
   }
   return null;
+}
+
+function parseOutArg(argv) {
+  return parseArg(argv, '--out');
 }
 
 function walkFiles(relDir, exts, { excludeTests = true } = {}) {
@@ -199,13 +203,16 @@ function checkNoSecretKeyTrap(violations) {
 }
 
 function run() {
-  const outPath = parseOutArg(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  const outPath = parseOutArg(argv);
+  const baseRef = parseArg(argv, '--base') || process.env.LOC_GATE_BASE || '';
   const violations = [];
   const tsxFiles = walkFiles('apps/desktop/src', ['tsx', 'jsx']);
   for (const full of tsxFiles) scanNestedButtons(toPosix(relative(ROOT, full)), readFileSync(full, 'utf8'), violations);
   const htmlChecked = checkHtmlInjection(violations);
   const hexGate = runSubGate('hex-gate', [join(ROOT, 'scripts/hex-gate.mjs')], violations);
-  const locGate = runSubGate('loc-gate', [join(ROOT, 'scripts/loc-gate.mjs'), '--strict-tsx'], violations);
+  const locArgs = [join(ROOT, 'scripts/loc-gate.mjs'), '--strict-tsx', ...(baseRef ? [`--base=${baseRef}`] : [])];
+  const locGate = runSubGate('loc-gate', locArgs, violations);
   const mmReadonly = checkReadOnlyMattermost(violations);
   checkUnsupportedMenuA11y(violations);
   checkNoSecretKeyTrap(violations);

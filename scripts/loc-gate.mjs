@@ -133,7 +133,8 @@ function main() {
     const { checked, violations, gitOk } = strictTsxViolations(files, base);
     const label = gitOk ? `base=${base}` : 'git unavailable, all .tsx';
     if (!emitBaseline) {
-      console.log(`  strict-tsx: ${checked.length} changed/new .tsx checked (${label}), violations: ${violations.length}`);
+      const maxCheckedLoc = checked.reduce((acc, p) => Math.max(acc, files[p] || 0), 0);
+      console.log(`  strict-tsx: ${checked.length} changed/new .tsx checked (${label}, maxLoc=${maxCheckedLoc}), violations: ${violations.length}`);
     }
     for (const v of violations) {
       console.error(`loc-gate: STRICT-TSX FAIL ${v.path} (${v.loc} > ${TSX_CAP} LOC)`);
@@ -144,7 +145,7 @@ function main() {
     console.error(`loc-gate: FAIL ${monoliths.length} file(s) exceed hard cap ${HARD_CAP} LOC`);
     exitCode = 1;
   } else if (!emitBaseline && exitCode === 0) {
-    console.log('loc-gate: OK');
+    console.log('loc-gate: PASS(DEGRADED: NO_AST)');
   }
   process.exit(exitCode);
 }
