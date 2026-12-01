@@ -74,28 +74,25 @@ function HeaderRow({ passport, isAlert, isMuted, enriching, onSummarize, menuIte
 
 export default function ThreadHeader(props: ThreadHeaderProps) {
   const { passport, isAlert, isMuted, enriching, onSummarize, onOpenPassport } = props;
-  if (!passport) {
-    return (
-      <div className="thread-header" data-testid="thread-header">
-        <StickyPassport passport={null} onOpenPassport={onOpenPassport} />
-      </div>
-    );
-  }
-  const alertActive = Boolean(isAlert ?? passport.is_alert);
-  const mutedActive = Boolean(isMuted ?? passport.is_muted);
-  const menuItems = buildThreadMenuItems({
-    threadId: passport.thread_id, mmUrl: props.mmUrl, postId: props.postId,
-    channelId: props.channelId ?? passport.channel_id ?? '', userId: props.userId,
-    pinned: props.pinned, status: passport.status, channelNotifyEnabled: props.channelNotifyEnabled,
-    quoteAuthor: props.quoteAuthor, quoteText: props.quoteText,
-    onReload: props.onReload, onNotice: props.onNotice, onUndoNotice: props.onUndoNotice,
-  });
+  const alertActive = Boolean(isAlert ?? passport?.is_alert);
+  const mutedActive = Boolean(isMuted ?? passport?.is_muted);
+  const menuItems = passport
+    ? buildThreadMenuItems({
+        threadId: passport.thread_id, mmUrl: props.mmUrl, postId: props.postId,
+        channelId: props.channelId ?? passport.channel_id ?? '', userId: props.userId,
+        pinned: props.pinned, status: passport.status, channelNotifyEnabled: props.channelNotifyEnabled,
+        quoteAuthor: props.quoteAuthor, quoteText: props.quoteText,
+        onReload: props.onReload, onNotice: props.onNotice, onUndoNotice: props.onUndoNotice,
+      })
+    : null;
   return (
     <div className="thread-header" data-testid="thread-header">
-      <HeaderRow
-        passport={passport} isAlert={alertActive} isMuted={mutedActive}
-        enriching={Boolean(enriching)} onSummarize={onSummarize} menuItems={menuItems}
-      />
+      {passport && menuItems ? (
+        <HeaderRow
+          passport={passport} isAlert={alertActive} isMuted={mutedActive}
+          enriching={Boolean(enriching)} onSummarize={onSummarize} menuItems={menuItems}
+        />
+      ) : null}
       <StickyPassport
         passport={passport} isAlert={isAlert} isMuted={isMuted} enriching={enriching}
         onSummarize={onSummarize} onOpenPassport={onOpenPassport}

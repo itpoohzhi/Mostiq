@@ -96,19 +96,22 @@ describe('Sticky Passport & Панель Паспорта', () => {
   });
 });
 
-describe('Burst Coalescing', () => {
-  it('сворачивает серию сообщений и раскрывает в один клик', async () => {
+describe('Визуальная группировка сообщений в ленте', () => {
+  it('показывает все сообщения серии в чате с groupPosition без аккордеона', async () => {
     renderApp();
-    const toggle = await screen.findByTestId('burst-toggle');
-    expect(toggle.textContent).toContain('4 сообщения от Иван');
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByText('Сборка упала')).toBeNull();
+    await screen.findByText('Сборка упала');
+    expect(screen.queryByTestId('burst-toggle')).toBeNull();
+    expect(screen.getByText('Логи тут')).toBeTruthy();
+    expect(screen.getByText('Откатил коммит')).toBeTruthy();
+    expect(screen.getByText('Проверьте стенд')).toBeTruthy();
     expect(screen.getByText('Стенд свободен, запускаю')).toBeTruthy();
 
-    fireEvent.click(toggle);
-    await screen.findByText('Сборка упала');
-    expect(screen.getByText('Проверьте стенд')).toBeTruthy();
-    expect(screen.getByTestId('burst-toggle').getAttribute('aria-expanded')).toBe('true');
+    const rows = document.querySelectorAll('.feed-row');
+    expect(Array.from(rows).map((el) => el.getAttribute('data-group-position'))).toEqual([
+      'first', 'middle', 'middle', 'last', 'single',
+    ]);
+    expect(rows[0]?.getAttribute('data-self')).toBe('false');
+    expect(rows[4]?.getAttribute('data-self')).toBe('true');
   });
 });
 

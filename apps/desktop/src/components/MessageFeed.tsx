@@ -1,41 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { ThreadMessage } from '../api';
-import { displayAuthorLabel } from '../lib/displayLabel';
-import { CheckCheckIcon } from './icons';
-import { formatTime, isOwnMessage, MessageRow } from './feed/MessageRow';
+import { buildGroupedFeed, type GroupedFeedItem, type SelfState } from '../lib/feedGrouping';
+import { MessageBubble } from './feed/MessageBubble';
+import SelfUnknownBanner from './feed/SelfUnknownBanner';
 import { useFeedVirtualizer } from './feed/useFeedVirtualizer';
-
-export interface BurstItem { kind: 'burst'; id: string; author: string; messages: ThreadMessage[]; startTs: number; endTs: number }
-export interface SingleItem { kind: 'message'; id: string; message: ThreadMessage }
-export type FeedItem = BurstItem | SingleItem;
-
-export function plural(count: number, forms: [string, string, string]): string {
-  const mod10 = count % 10;
-  const mod100 = count % 100;
-  if (mod10 === 1 && mod100 !== 11) return forms[0];
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return forms[1];
-  return forms[2];
-}
-
-// Burst Coalescing: подряд идущие сообщения одного автора в окне 2 минуты.
-export function coalesceBursts(messages: ThreadMessage[], windowMs = 120000, minSize = 3): FeedItem[] {
-  const groups: ThreadMessage[][] = [];
-  for (const message of messages) {
-    const last = groups[groups.length - 1];
-    const prev = last ? last[last.length - 1] : null;
-    if (prev && prev.author === message.author && Math.abs(message.ts - prev.ts) <= windowMs) last.push(message);
-    else groups.push([message]);
-  }
-  return groups.flatMap((group): FeedItem[] => (
-    group.length >= minSize
-      ? [{ kind: 'burst', id: `burst-${group[0].id}`, author: group[0].author, messages: group, startTs: group[0].ts, endTs: group[group.length - 1].ts }]
-      : group.map((message) => ({ kind: 'message', id: message.id, message }))
-  ));
-}
-
-function findFeedItemIndex(items: readonly FeedItem[], messageId: string): number {
-  return items.findIndex((it) => (it.kind === 'message' ? it.id === messageId : it.id === messageId || it.messages.some((m) => m.id === messageId)));
-}
+import { DotMenu } from './menu/DotMenu';
+import { UNDO_WINDOW_MS, type ThreadTriageAction, type UndoNoticeFn } from './menu/menuActions';
+import { buildPostMenuItems, type PostMenuEntry } from './menu/postMenuItems';
 
 export interface MessageFeedProps {
   messages: ThreadMessage[];
@@ -47,57 +18,97 @@ export interface MessageFeedProps {
   hasMoreBefore?: boolean;
   loadingMore?: boolean;
   canMarkReply?: boolean;
+  mmUrl?: string;
+  pinned?: boolean;
+  threadStatus?: string;
+  density?: string;
+  feedStyle?: string;
+  onQuoteToDraft?: (message: ThreadMessage) => void;
+  onJumpToMessage?: (targetId: string) => void;
+  onTriageThread?: (action: ThreadTriageAction) => void;
   onMarkAnswered?: () => void;
   onMarkNoReply?: () => void;
   onLoadMore?: () => void;
+  onReload?: () => void;
+  onNotice?: (message: string) => void;
+  onUndoNotice?: UndoNoticeFn;
+  onConnectMm?: () => void;
 }
 
-function BurstCard({ item, open, meUserId, highlightMessageId, canMarkReply, onToggle, onMarkAnswered, onMarkNoReply }: {
-  item: BurstItem; open: boolean; meUserId?: string | null; highlightMessageId?: string | null;
-  canMarkReply?: boolean; onToggle: () => void; onMarkAnswered?: () => void; onMarkNoReply?: () => void;
-}) {
-  const label = `${item.messages.length} ${plural(item.messages.length, ['сообщение', 'сообщения', 'сообщений'])}`;
-  const burstMine = item.messages[0] ? isOwnMessage(item.messages[0], meUserId) : false;
-  return (
-    <div className={burstMine ? 'burst burst-mine' : 'burst burst-other'} data-testid="burst">
-      <button type="button" className="burst-toggle" data-testid="burst-toggle" aria-expanded={open} onClick={onToggle}>
-        {open ? 'Свернуть' : 'Развернуть'}
-        {burstMine ? <>{' · '}<CheckCheckIcon size={13} aria-hidden />{' Вы'}</> : null}
-        {` · ${label} от ${displayAuthorLabel(item.author)}`}
-      </button>
-      <span className="muted-text msg-time tabular-nums">{formatTime(item.startTs)}–{formatTime(item.endTs)}</span>
-      {open && item.messages.map((message) => (
-        <MessageRow key={message.id} message={message} meUserId={meUserId} highlighted={message.id === highlightMessageId} canMarkReply={canMarkReply} onMarkAnswered={onMarkAnswered} onMarkNoReply={onMarkNoReply} />
-      ))}
-    </div>
-  );
+interface UndoToastState { message: string; onUndo: () => void }
+interface RowMenuProps {
+  message: ThreadMessage; threadKey: string; mmUrl: string; pinned: boolean; threadStatus?: string;
+  scrollRef: RefObject<HTMLDivElement | null>;
+  onQuoteToDraft?: (message: ThreadMessage) => void; onTriageThread?: (action: ThreadTriageAction) => void;
+  onMarkAnswered?: () => void; onMarkNoReply?: () => void;
+  onReload?: () => void; onNotice?: (message: string) => void; onUndoNotice: UndoNoticeFn;
 }
 
-function FeedRowContent({ item, expanded, meUserId, highlightMessageId, canMarkReply, onToggleBurst, onMarkAnswered, onMarkNoReply }: {
-  item: FeedItem; expanded: boolean; meUserId: string | null; highlightMessageId: string | null;
-  canMarkReply: boolean; onToggleBurst: (id: string) => void; onMarkAnswered?: () => void; onMarkNoReply?: () => void;
-}) {
-  if (item.kind === 'message') {
-    return <MessageRow message={item.message} meUserId={meUserId} highlighted={item.id === highlightMessageId} canMarkReply={canMarkReply} onMarkAnswered={onMarkAnswered} onMarkNoReply={onMarkNoReply} />;
-  }
-  return <BurstCard item={item} open={expanded} meUserId={meUserId} highlightMessageId={highlightMessageId} canMarkReply={canMarkReply} onToggle={() => onToggleBurst(item.id)} onMarkAnswered={onMarkAnswered} onMarkNoReply={onMarkNoReply} />;
+const NOOP = () => {};
+const UNDO_TOAST_STYLE = { position: 'fixed', right: 'var(--space-4)', bottom: 'var(--space-4)', zIndex: 60 } as const;
+const TRIAGE_BY_ID: Readonly<Record<string, ThreadTriageAction>> = { 'thread-answered': 'answered', 'thread-no-reply': 'no_reply_needed', 'thread-reopen': 'reopen' };
+const selfAttr = (self: SelfState) => (self === null ? 'unknown' : String(self));
+const findGroupedIndex = (items: readonly GroupedFeedItem[], id: string) => items.findIndex((it) => it.id === id);
+
+const PostRowMenu = memo(function PostRowMenu({
+  message, threadKey, mmUrl, pinned, threadStatus, scrollRef,
+  onQuoteToDraft, onTriageThread, onMarkAnswered, onMarkNoReply, onReload, onNotice, onUndoNotice,
+}: RowMenuProps) {
+  const items = useMemo<PostMenuEntry[]>(() => buildPostMenuItems({
+    message, threadId: threadKey, mmUrl, pinned, status: threadStatus, onReload, onNotice, onUndoNotice,
+  }).map((entry) => {
+    if (entry.kind === 'separator') return entry;
+    if (entry.id === 'quote-to-draft' && onQuoteToDraft) return { ...entry, onSelect: () => { entry.onSelect?.(); onQuoteToDraft(message); } };
+    const action = entry.id === 'thread-pin-toggle' ? (pinned ? 'unpin' : 'pin') : TRIAGE_BY_ID[entry.id];
+    if (action && onTriageThread) return { ...entry, onSelect: () => onTriageThread(action) };
+    if (entry.id === 'thread-answered' && onMarkAnswered) return { ...entry, onSelect: onMarkAnswered };
+    if (entry.id === 'thread-no-reply' && onMarkNoReply) return { ...entry, onSelect: onMarkNoReply };
+    return entry;
+  }), [message, threadKey, mmUrl, pinned, threadStatus, onReload, onNotice, onUndoNotice, onQuoteToDraft, onTriageThread, onMarkAnswered, onMarkNoReply]);
+  return <DotMenu items={items} label="Действия с сообщением" postId={message.id} rowKey={message.id} ownerScrollRef={scrollRef} testId={`msg-dot-menu-${message.id}`} menuTestId={`msg-dot-menu-surface-${message.id}`} className="msg-dot-menu" />;
+});
+
+function useLocalUndo(onUndoNotice?: UndoNoticeFn) {
+  const [undo, setUndo] = useState<UndoToastState | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const emitUndo = useCallback<UndoNoticeFn>((notice) => {
+    if (onUndoNotice) { onUndoNotice(notice); return; }
+    if (timerRef.current) clearTimeout(timerRef.current);
+    setUndo({ message: notice.message, onUndo: notice.onUndo });
+    timerRef.current = setTimeout(() => setUndo(null), Math.max(notice.durationMs, UNDO_WINDOW_MS));
+  }, [onUndoNotice]);
+  const triggerUndo = useCallback(() => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    const action = undo?.onUndo;
+    setUndo(null);
+    action?.();
+  }, [undo]);
+  useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current); }, []);
+  return { undo, emitUndo, triggerUndo };
 }
 
 export default function MessageFeed({
   messages, threadId = null, meUserId = null, highlightMessageId = null, scrollNonce = 0, totalPosts,
-  hasMoreBefore = false, loadingMore = false, canMarkReply = false, onMarkAnswered, onMarkNoReply, onLoadMore,
+  hasMoreBefore = false, loadingMore = false, mmUrl = '', pinned = false, threadStatus, density, feedStyle,
+  onQuoteToDraft, onJumpToMessage, onTriageThread, onMarkAnswered, onMarkNoReply, onLoadMore, onReload, onNotice, onUndoNotice, onConnectMm,
 }: MessageFeedProps) {
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const scrollRef = useRef<HTMLDivElement>(null);
-  const items = useMemo(() => coalesceBursts(messages), [messages]);
-  const { virtualItems, totalSize, measureElement } = useFeedVirtualizer({
-    items, scrollRef, threadId, highlightMessageId, scrollNonce, findItemIndex: findFeedItemIndex,
-    onRevealTarget: (hit) => { if (hit.kind === 'burst') setExpanded((prev) => ({ ...prev, [hit.id]: true })); },
+  const [jumpTargetId, setJumpTargetId] = useState<string | null>(null);
+  const items = useMemo(() => buildGroupedFeed(messages, meUserId), [messages, meUserId]);
+  const { virtualizer, virtualItems, totalSize, measureElement } = useFeedVirtualizer({
+    items, scrollRef, threadId: threadId ?? (highlightMessageId ? '__feed__' : null), highlightMessageId, scrollNonce, density, feedStyle, findItemIndex: findGroupedIndex,
   });
-  useEffect(() => { setExpanded({}); }, [threadId]);
-  const toggleBurst = (id: string) => setExpanded((prev) => ({ ...prev, [id]: !prev[id] }));
+  const { undo, emitUndo, triggerUndo } = useLocalUndo(onUndoNotice);
+  useEffect(() => { setJumpTargetId(null); }, [threadId, highlightMessageId, scrollNonce]);
+  const handleJump = useCallback((targetId: string) => {
+    const idx = findGroupedIndex(items, targetId);
+    if (idx >= 0) { setJumpTargetId(targetId); try { virtualizer.scrollToIndex(idx, { align: 'center' }); } catch { /* JSDOM */ } }
+    onJumpToMessage?.(targetId);
+  }, [items, virtualizer, onJumpToMessage]);
+  const activeHighlightId = jumpTargetId ?? highlightMessageId;
   return (
     <div ref={scrollRef} className="feed-scroll" aria-label="Лента сообщений" data-testid="message-feed-scroll">
+      <SelfUnknownBanner meUserId={meUserId} onConnectMm={onConnectMm ?? NOOP} />
       {hasMoreBefore && onLoadMore && (
         <div className="feed-load-more">
           <button type="button" onClick={onLoadMore} disabled={loadingMore}>
@@ -111,14 +122,18 @@ export default function MessageFeed({
         <div className="feed-virtual-canvas" style={{ height: `${totalSize}px`, position: 'relative', width: '100%' }}>
           {virtualItems.map((vRow) => {
             const item = items[vRow.index];
-            return item ? (
-              <div key={vRow.key} data-index={vRow.index} ref={measureElement} className="feed-row" style={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${vRow.start}px)` }}>
-                <FeedRowContent item={item} expanded={Boolean(expanded[item.id])} meUserId={meUserId} highlightMessageId={highlightMessageId} canMarkReply={canMarkReply} onToggleBurst={toggleBurst} onMarkAnswered={onMarkAnswered} onMarkNoReply={onMarkNoReply} />
+            if (!item) return null;
+            const threadKey = threadId || item.message.root_id || item.message.id;
+            const rowMenu = <PostRowMenu message={item.message} threadKey={threadKey} mmUrl={mmUrl} pinned={pinned} threadStatus={threadStatus} scrollRef={scrollRef} onQuoteToDraft={onQuoteToDraft} onTriageThread={onTriageThread} onMarkAnswered={onMarkAnswered} onMarkNoReply={onMarkNoReply} onReload={onReload} onNotice={onNotice} onUndoNotice={emitUndo} />;
+            return (
+              <div key={vRow.key} data-index={vRow.index} data-row-key={item.id} data-self={selfAttr(item.self)} data-group-position={item.groupPosition} ref={measureElement} className="feed-row" style={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${vRow.start}px)` }}>
+                <MessageBubble message={item.message} self={item.self} highlighted={item.id === activeHighlightId} groupPosition={item.groupPosition} replyQuote={item.quote} hasMoreBefore={hasMoreBefore} loadingMore={loadingMore} onJumpToMessage={handleJump} onLoadMore={onLoadMore} actionsSlot={rowMenu} />
               </div>
-            ) : null;
+            );
           })}
         </div>
       )}
+      {undo && (<div className="toast" role="status" data-testid="msg-undo-toast" style={UNDO_TOAST_STYLE}><span className="toast__body">{undo.message}</span><button type="button" className="btn-secondary" data-testid="msg-undo-btn" onClick={triggerUndo}>Отменить</button></div>)}
     </div>
   );
 }

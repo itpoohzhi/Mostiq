@@ -1,11 +1,22 @@
 import type { ThreadMessage } from '../api/types';
 import { resolveSelf, type SelfState } from './isSelf';
+import { extractReplyQuote, type ReplyQuote } from './replyQuote';
 
 export type FeedGroupPosition = 'single' | 'first' | 'middle' | 'last';
+export type { ReplyQuote, SelfState };
 
 export interface GroupedFeedItem {
+  id: string;
   message: ThreadMessage;
+  self: SelfState;
+  groupPosition: FeedGroupPosition;
   position: FeedGroupPosition;
+  quote: ReplyQuote | null;
+}
+
+interface PendingEntry {
+  message: ThreadMessage;
+  key: string;
   self: SelfState;
 }
 
@@ -13,55 +24,61 @@ function text(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-/** Общий id обязателен; author используется только при отсутствии обоих id. */
-function sameAuthor(previous: ThreadMessage, current: ThreadMessage): boolean {
-  const previousId = text(previous.user_id);
-  const currentId = text(current.user_id);
-  if (previousId || currentId) return Boolean(previousId && currentId && previousId === currentId);
-  const previousAuthor = text(previous.author);
-  return Boolean(previousAuthor && previousAuthor === text(current.author));
+/** Канонический ключ автора: user_id имеет приоритет; author используется только без user_id. */
+export function authorKey(message: ThreadMessage): string {
+  const userId = text(message.user_id);
+  if (userId) return `u:${userId}`;
+  const author = text(message.author);
+  return author ? `a:${author}` : '';
 }
 
-function sameGroup(
-  previous: ThreadMessage,
-  current: ThreadMessage,
-  previousSelf: SelfState,
-  currentSelf: SelfState,
-  windowMs: number,
-): boolean {
-  return previousSelf === currentSelf && sameAuthor(previous, current) &&
-    Number.isFinite(previous.ts) && Number.isFinite(current.ts) &&
-    Math.abs(current.ts - previous.ts) <= windowMs;
+function sameGroup(previous: PendingEntry, current: PendingEntry, windowMs: number): boolean {
+  if (previous.self !== current.self) return false;
+  if (!previous.key || previous.key !== current.key) return false;
+  if (!Number.isFinite(previous.message.ts) || !Number.isFinite(current.message.ts)) return false;
+  return Math.abs(current.message.ts - previous.message.ts) <= windowMs;
 }
 
-function position(group: ThreadMessage[], index: number): FeedGroupPosition {
-  if (group.length === 1) return 'single';
+function resolveGroupPosition(length: number, index: number, minSize: number): FeedGroupPosition {
+  if (length < Math.max(2, minSize)) return 'single';
   if (index === 0) return 'first';
-  return index === group.length - 1 ? 'last' : 'middle';
+  return index === length - 1 ? 'last' : 'middle';
 }
 
-/** Возвращает каждое сообщение: группировка лишь визуальная, без коллапса. */
+function indexById(messages: readonly ThreadMessage[]): Map<string, ThreadMessage> {
+  const byId = new Map<string, ThreadMessage>();
+  for (const message of messages) {
+    const id = text(message.id);
+    if (id) byId.set(id, message);
+  }
+  return byId;
+}
+
+/** Возвращает элемент для каждого сообщения (minSize=2): визуальная группировка без аккордеона. */
 export function buildGroupedFeed(
   messages: readonly ThreadMessage[],
   meUserId?: string | null,
   windowMs = 120000,
+  minSize = 2,
 ): GroupedFeedItem[] {
-  const groups: ThreadMessage[][] = [];
-  const selfByMessage = new Map<ThreadMessage, SelfState>();
+  const byId = indexById(messages);
+  const groups: PendingEntry[][] = [];
   for (const message of messages) {
-    const self = resolveSelf(message, meUserId);
-    selfByMessage.set(message, self);
+    const entry: PendingEntry = { message, key: authorKey(message), self: resolveSelf(message, meUserId) };
     const group = groups[groups.length - 1];
     const previous = group?.[group.length - 1];
-    if (previous && group && sameGroup(previous, message, selfByMessage.get(previous) ?? null, self, windowMs)) {
-      group.push(message);
-    } else {
-      groups.push([message]);
-    }
+    if (previous && group && sameGroup(previous, entry, windowMs)) group.push(entry);
+    else groups.push([entry]);
   }
-  return groups.flatMap((group) => group.map((message, index) => ({
-    message,
-    position: position(group, index),
-    self: selfByMessage.get(message) ?? null,
-  })));
+  return groups.flatMap((group) => group.map(({ message, self }, index) => {
+    const groupPosition = resolveGroupPosition(group.length, index, minSize);
+    return {
+      id: message.id,
+      message,
+      self,
+      groupPosition,
+      position: groupPosition,
+      quote: extractReplyQuote(message, byId),
+    };
+  }));
 }
