@@ -145,11 +145,12 @@ export async function fetchInbox(
 
 export async function fetchThread(
   id: string,
-  options: { limit?: number; beforeSeq?: number | null } = {},
+  options: { limit?: number; beforeSeq?: number | null; expandBursts?: boolean } = {},
 ): Promise<ThreadDetail> {
   const params = new URLSearchParams();
   if (options.limit != null) params.set('limit', String(options.limit));
   if (options.beforeSeq != null) params.set('before_seq', String(options.beforeSeq));
+  if (options.expandBursts) params.set('expand_bursts', '1');
 
   const query = params.toString();
   const raw = await apiFetch<unknown>(

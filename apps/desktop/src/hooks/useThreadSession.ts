@@ -64,7 +64,7 @@ function useInboxAndThread(tab: TabKey, reloadKey: number, autoEnrichEnabled: bo
   useEffect(() => {
     if (!selectedId) { setDetail(null); setPassport(null); return; }
     let alive = true;
-    api.thread(selectedId, { limit: target.messageId ? 500 : 200 }).then((threadData) => {
+    api.thread(selectedId, { limit: target.messageId ? 500 : 200, expandBursts: true }).then((threadData) => {
       if (!alive) return;
       setError(null); setDetail(threadData);
       const merged = mergePassport(null, threadData.passport as ExtendedPassport);
@@ -146,7 +146,7 @@ function useSessionActions(data: ReturnType<typeof useInboxAndThread>, setNotifi
     if (!selectedId || !detail?.has_more_before || !detail?.oldest_seq || loadingMore) return;
     setLoadingMore(true);
     try {
-      const older = await api.thread(selectedId, { limit: 200, beforeSeq: detail.oldest_seq });
+      const older = await api.thread(selectedId, { limit: 200, beforeSeq: detail.oldest_seq, expandBursts: true });
       data.setDetail((prev) => (!prev || prev.id !== selectedId ? prev : {
         ...prev, messages: [...older.messages, ...prev.messages].slice(0, 1500), has_more_before: older.has_more_before, oldest_seq: older.oldest_seq,
       }));
