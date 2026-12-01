@@ -45,18 +45,18 @@ export function evaluateNeedsReply(db, t, channel, {
   }
 
   if (passport?.status === 'needs_reply') {
-    return { needsReply: true, code: 'manual', reason: '📌 Помечено вручную: нужен ответ' };
+    return { needsReply: true, code: 'manual', reason: 'Помечено вручную: нужен ответ' };
   }
 
   const myLastAt = findMyLastPostAt(db, t.id, meId);
   const cutoff = Math.max(myLastAt, answeredAt);
 
   if (str(channel?.type) === 'D' && lastPostAt > answeredAt) {
-    return { needsReply: true, code: 'direct', reason: '💬 Личное сообщение' };
+    return { needsReply: true, code: 'direct', reason: 'Личное сообщение' };
   }
 
   if ((meUsername && hasMentionAfter(db, t.id, meId, meUsername, cutoff)) || (!meUsername && num(t?.mentions_count, 0) > 0 && cutoff === 0)) {
-    const label = meUsername ? `📣 Вас упомянули (@${meUsername})` : '📣 Вас упомянули';
+    const label = meUsername ? `Вас упомянули (@${meUsername})` : 'Вас упомянули';
     return { needsReply: true, code: 'mention', reason: label };
   }
 
@@ -65,7 +65,7 @@ export function evaluateNeedsReply(db, t, channel, {
     return {
       needsReply: true,
       code: 'reply_to_me',
-      reason: isMyThread ? '↩️ Ответ в вашем треде' : '↩️ Ответ на ваше сообщение',
+      reason: isMyThread ? 'Ответ в вашем треде' : 'Ответ на ваше сообщение',
     };
   }
 

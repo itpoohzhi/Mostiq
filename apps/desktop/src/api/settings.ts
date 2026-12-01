@@ -7,6 +7,7 @@ import type {
   MuteScope,
   NotificationSettings,
   ReplayResult,
+  UiSettings,
 } from './types';
 
 const enc = encodeURIComponent;
@@ -27,79 +28,72 @@ function unwrap<T>(payload: unknown, key: string): T {
     : payload as T;
 }
 
+async function fetchSettingsRecord<T>(path: string): Promise<T> {
+  return unwrap<T>(await apiFetch<unknown>(path), 'settings');
+}
+
+async function patchSettingsRecord<T, P = Partial<T>>(path: string, patch: P): Promise<T> {
+  return unwrap<T>(await apiFetch<unknown>(path, { method: 'PATCH', body: patch }), 'settings');
+}
+
 export async function fetchNotificationSettings(): Promise<NotificationSettings> {
-  const raw = await apiFetch<unknown>('/settings/notifications');
-  return unwrap<NotificationSettings>(raw, 'settings');
+  return fetchSettingsRecord<NotificationSettings>('/settings/notifications');
 }
 
 export async function updateNotificationSettings(
   patch: Partial<NotificationSettings>,
 ): Promise<NotificationSettings> {
-  const raw = await apiFetch<unknown>('/settings/notifications', {
-    method: 'PATCH',
-    body: patch,
-  });
-  return unwrap<NotificationSettings>(raw, 'settings');
+  return patchSettingsRecord<NotificationSettings>('/settings/notifications', patch);
 }
 
 export async function updateChannelNotifications(
   channelId: string,
   patch: Partial<ChannelNotificationSetting>,
 ): Promise<ChannelNotificationSetting> {
-  const raw = await apiFetch<unknown>(
-    `/channels/${enc(channelId)}/notifications`,
-    { method: 'PATCH', body: patch },
-  );
+  const raw = await apiFetch<unknown>(`/channels/${enc(channelId)}/notifications`, {
+    method: 'PATCH',
+    body: patch,
+  });
   return unwrap<ChannelNotificationSetting>(raw, 'channel');
 }
 
 export async function detectAlertChannels(
   payload: Record<string, unknown> = {},
 ): Promise<ChannelNotificationSetting[]> {
-  const raw = await apiFetch<unknown>('/channels/detect-alerts', {
-    method: 'POST',
-    body: payload,
-  });
+  const raw = await apiFetch<unknown>('/channels/detect-alerts', { method: 'POST', body: payload });
   return list<ChannelNotificationSetting>(raw, ['channels', 'items', 'results']);
 }
 
 export async function fetchLlmSettings(): Promise<LlmSettings> {
-  const raw = await apiFetch<unknown>('/settings/llm');
-  return unwrap<LlmSettings>(raw, 'settings');
+  return fetchSettingsRecord<LlmSettings>('/settings/llm');
 }
 
-export async function updateLlmSettings(
-  patch: LlmSettingsUpdate,
-): Promise<LlmSettings> {
-  const raw = await apiFetch<unknown>('/settings/llm', {
-    method: 'PATCH',
-    body: patch,
-  });
-  return unwrap<LlmSettings>(raw, 'settings');
+export async function updateLlmSettings(patch: LlmSettingsUpdate): Promise<LlmSettings> {
+  return patchSettingsRecord<LlmSettings, LlmSettingsUpdate>('/settings/llm', patch);
 }
 
-export function testLlmSettings(
-  payload: LlmSettingsUpdate = {},
-): Promise<Record<string, unknown>> {
+export async function fetchUiSettings(): Promise<UiSettings> {
+  return fetchSettingsRecord<UiSettings>('/settings/ui');
+}
+
+export async function updateUiSettings(patch: Partial<UiSettings>): Promise<UiSettings> {
+  return patchSettingsRecord<UiSettings>('/settings/ui', patch);
+}
+
+export function testLlmSettings(payload: LlmSettingsUpdate = {}): Promise<Record<string, unknown>> {
   return apiFetch('/settings/llm/test', { method: 'POST', body: payload });
 }
 
 export async function listMuteRules(): Promise<{ rules: MuteRule[] }> {
-  const raw = await apiFetch<unknown>('/mute-rules');
-  return { rules: list<MuteRule>(raw, ['rules', 'items']) };
+  return { rules: list<MuteRule>(await apiFetch<unknown>('/mute-rules'), ['rules', 'items']) };
 }
 
-export function createMuteRule(
-  rule: Omit<MuteRule, 'id'>,
-): Promise<{ rule: MuteRule; audit_id: string }> {
+export function createMuteRule(rule: Omit<MuteRule, 'id'>): Promise<{ rule: MuteRule; audit_id: string }> {
   return apiFetch('/mute-rules', { method: 'POST', body: rule });
 }
 
 export function undoMuteAudit(auditId: string): Promise<{ ok: boolean }> {
-  return apiFetch(`/mute-rules/undo/${enc(auditId)}`, {
-    method: 'POST',
-    body: {},
-  });
+  return apiFetch(`/mute-rules/undo/${enc(auditId)}`, { method: 'POST', body: {} });
 }
 
 export async function replayMuteRules(
@@ -109,7 +103,6 @@ export async function replayMuteRules(
     method: 'POST',
     body: { dry_run: true, ...payload },
   });
-
   return {
     dry_run: true,
     affected: Number(raw?.affected ?? 0),

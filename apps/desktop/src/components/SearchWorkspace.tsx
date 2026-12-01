@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import type { SearchHit } from '../api';
+import { displayThreadTitle } from '../lib/displayLabel';
 
 export type SearchHitItem = SearchHit & {
   visited?: boolean;
@@ -74,10 +75,19 @@ export default function SearchWorkspace({
           LLM-ассистент (llm=1)
         </label>
       </div>
-      {error && <p role="alert" className="error">{error}</p>}
+      {error && (
+        <div role="alert" className="empty-card error">
+          <p>Не удалось выполнить поиск: {error}</p>
+          <p className="empty-hint">Убедитесь, что ядро запущено, и повторите запрос.</p>
+        </div>
+      )}
       {loading && <p className="muted-text">Ищу…</p>}
-      {!ready && <p className="muted-text">Введите минимум 2 символа</p>}
-      {ready && !loading && groups.length === 0 && <p className="empty">Ничего не найдено</p>}
+      {!ready && <p className="muted-text">Введите минимум 2 символа для поиска по тредам</p>}
+      {ready && !loading && !error && groups.length === 0 && (
+        <div className="empty-card">
+          <p className="empty">Совпадений не найдено. Уточните запрос или отключите фильтр.</p>
+        </div>
+      )}
       {llmAnswer && (
         <div className="search-llm-answer" data-testid="search-llm-answer">
           {llmAnswer}
@@ -86,7 +96,7 @@ export default function SearchWorkspace({
       <div className="search-results">
         {groups.map(([threadId, group]) => (
           <section className="search-group" data-testid="search-group" key={threadId}>
-            <h3>{group.title}</h3>
+            <h3>{displayThreadTitle({ title: group.title })}</h3>
             <ul>
               {group.hits.map((hit) => {
                 const visited = Boolean(visitedIds[hit.message_id] || hit.visited || hit.is_visited);

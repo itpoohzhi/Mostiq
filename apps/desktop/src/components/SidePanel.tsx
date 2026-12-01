@@ -2,6 +2,7 @@ import SearchWorkspace, { type SearchHitItem } from './SearchWorkspace';
 import PassportPanel from './PassportPanel';
 import SettingsPanel, { type ChannelSettings } from './SettingsPanel';
 import type { ExtendedPassport } from './StickyPassport';
+import type { UiTheme } from '../theme';
 
 export type SidePanelTab = 'search' | 'passport' | 'settings';
 
@@ -25,6 +26,9 @@ interface Props {
   onEnrichPassport: () => void;
   threadId: string | null;
   onChannelUpdated?: (settings: ChannelSettings) => void;
+  theme: UiTheme;
+  themeStatusText?: string | null;
+  onThemeChange: (next: UiTheme) => void;
 }
 
 const SIDE_TABS: { key: SidePanelTab; label: string }[] = [
@@ -81,6 +85,9 @@ export default function SidePanel(props: Props) {
             channelId={passport?.channel_id ?? null}
             channelName={passport?.channel_name ?? ''}
             onChannelUpdated={props.onChannelUpdated}
+            theme={props.theme}
+            themeStatusText={props.themeStatusText}
+            onThemeChange={props.onThemeChange}
           />
         )}
       </div>

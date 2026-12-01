@@ -1,6 +1,8 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { observeElementRect as defaultObserveElementRect, useVirtualizer } from '@tanstack/react-virtual';
 import type { ThreadMessage } from '../api';
+import { displayAuthorLabel } from '../lib/displayLabel';
+import { BellOffIcon, CheckCheckIcon, CheckIcon } from './icons';
 
 export interface BurstItem {
   kind: 'burst';
@@ -58,6 +60,16 @@ function formatTime(ts: number): string {
   return new Date(ts).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
 }
 
+function formatTimeMeta(ts: number): { short: string; iso: string; full: string } {
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return { short: '', iso: '', full: '' };
+  return {
+    short: d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }),
+    iso: d.toISOString(),
+    full: d.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+  };
+}
+
 function isOwnMessage(message: ThreadMessage): boolean {
   return Boolean(message.is_me) || message.user_id === 'me';
 }
@@ -77,28 +89,21 @@ const MessageRow = memo(function MessageRow({
 }) {
   const mine = isOwnMessage(message);
   const cls = [mine ? 'message message-mine' : 'message message-other', highlighted ? 'message-highlighted' : ''].filter(Boolean).join(' ');
+  const timeMeta = formatTimeMeta(message.ts);
   return (
     <article className={cls} data-message-id={message.id} data-highlighted={highlighted ? 'true' : undefined}>
       <header>
-        {mine ? <span className="me-pill">Вы ✓✓</span> : null}
-        <strong>{message.author}</strong>
-        <span className="muted-text">{formatTime(message.ts)}</span>
+        {mine ? <span className="me-pill" aria-label="Отправлено из вашей сессии"><span>Вы</span><CheckCheckIcon size={13} aria-hidden /></span> : null}
+        <strong>{displayAuthorLabel(message.author)}</strong>
+        <time className="muted-text msg-time tabular-nums" dateTime={timeMeta.iso} title={timeMeta.full} style={{ fontVariantNumeric: 'tabular-nums' }}>{timeMeta.short}</time>
         {!mine && canMarkReply && (onMarkAnswered || onMarkNoReply) && (
           <span className="msg-reply-actions">
-            {onMarkAnswered && (
-              <button type="button" className="msg-action-btn" data-testid="msg-answered-btn" onClick={onMarkAnswered}>
-                ✓ Ответил
-              </button>
-            )}
-            {onMarkNoReply && (
-              <button type="button" className="msg-action-btn" data-testid="msg-no-reply-btn" onClick={onMarkNoReply}>
-                ✕ Без ответа
-              </button>
-            )}
+            {onMarkAnswered && <button type="button" className="msg-action-btn" data-testid="msg-answered-btn" onClick={onMarkAnswered}><CheckIcon size={13} aria-hidden /><span>Ответил</span></button>}
+            {onMarkNoReply && <button type="button" className="msg-action-btn" data-testid="msg-no-reply-btn" onClick={onMarkNoReply}><BellOffIcon size={13} aria-hidden /><span>Без ответа</span></button>}
           </span>
         )}
       </header>
-      <p>{message.text}</p>
+      <p className="message-text" style={{ overflowWrap: 'anywhere' }}>{message.text}</p>
     </article>
   );
 });
@@ -187,7 +192,12 @@ export default function MessageFeed({
           </button>
         </div>
       )}
-      {items.length === 0 && <p className="empty">Сообщений нет</p>}
+      {items.length === 0 && (
+        <div className="empty-card">
+          <p className="empty">Сообщений нет</p>
+          <p className="empty-hint">В этом треде пока нет сообщений для отображения.</p>
+        </div>
+      )}
       {items.length > 0 && (
         <div
           className="feed-virtual-canvas"
@@ -225,9 +235,11 @@ export default function MessageFeed({
                         aria-expanded={open}
                         onClick={() => setExpanded((prev) => ({ ...prev, [item.id]: !prev[item.id] }))}
                       >
-                        {open ? 'Свернуть' : 'Развернуть'} · {burstMine ? '✓ Вы · ' : ''}{label} от {item.author}
+                        {open ? 'Свернуть' : 'Развернуть'}
+                        {burstMine ? <>{' · '}<CheckCheckIcon size={13} aria-hidden />{' Вы'}</> : null}
+                        {` · ${label} от ${displayAuthorLabel(item.author)}`}
                       </button>
-                      <span className="muted-text">
+                      <span className="muted-text msg-time tabular-nums" style={{ fontVariantNumeric: 'tabular-nums' }}>
                         {formatTime(item.startTs)}–{formatTime(item.endTs)}
                       </span>
                       {open && item.messages.map((message) => <MessageRow key={message.id} message={message} highlighted={message.id === highlightMessageId} canMarkReply={canMarkReply} onMarkAnswered={onMarkAnswered} onMarkNoReply={onMarkNoReply} />)}
