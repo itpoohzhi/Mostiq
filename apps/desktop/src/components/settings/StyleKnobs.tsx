@@ -1,10 +1,15 @@
 import { type ReactNode } from 'react';
 import type { UiAppearance } from '../../api/types';
+import { OverrideEditor } from './OverrideEditor';
 
 export interface StyleKnobsProps {
   appearance: UiAppearance;
   onChange: (patch: Partial<UiAppearance>) => void;
   disabled?: boolean;
+  saving?: boolean;
+  errorText?: string | null;
+  overridesEnabled?: boolean;
+  onSetOverride?: (name: string, value: string | null) => void | Promise<void>;
   overridesSlot?: ReactNode;
 }
 
@@ -63,7 +68,10 @@ const RADIUS_OPTIONS: readonly Choice<UiAppearance['bubble_radius']>[] = [
 ];
 
 /** Appearance controls backed by the v2 UI settings contract. */
-export function StyleKnobs({ appearance, onChange, disabled = false, overridesSlot = null }: StyleKnobsProps) {
+export function StyleKnobs({
+  appearance, onChange, disabled = false, saving = false, errorText = null,
+  overridesEnabled = true, onSetOverride, overridesSlot = null,
+}: StyleKnobsProps) {
   const highContrast = appearance.contrast === 'high';
   return (
     <div className="style-knobs" data-testid="style-knobs">
@@ -91,7 +99,16 @@ export function StyleKnobs({ appearance, onChange, disabled = false, overridesSl
       >
         Повышенный контраст
       </button>
-      {overridesSlot}
+      {onSetOverride ? (
+        <OverrideEditor
+          overrides={appearance.overrides}
+          onSetOverride={onSetOverride}
+          overridesEnabled={overridesEnabled}
+          disabled={disabled}
+          saving={saving}
+          errorText={errorText}
+        />
+      ) : overridesSlot}
     </div>
   );
 }

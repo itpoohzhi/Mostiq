@@ -1,0 +1,140 @@
+// Пункты меню чата/треда: только реально существующие локальные действия ядра.
+// Ни одного write-пункта Mattermost (правки, удаления, реакций, пересылки, серверных пинов и read-отметок) — даже disabled.
+import type { MenuActionItem, MenuSeparatorItem } from './MenuSurface';
+import { apiFetch } from '../../api/client';
+import { enrichThreadPassport, explainThread } from '../../api/threads';
+import {
+  applyMuteWithUndo, applyThreadTriageWithUndo, appendReplyQuoteToDraft,
+  buildSafePermalink, copyToClipboardSafe, openSafeExternal,
+  type MenuMuteScope, type ThreadMenuAction, type UndoNoticeFn,
+} from './menuActions';
+
+export interface ThreadMenuItem extends MenuActionItem { ariaDisabled?: boolean }
+export type ThreadMenuEntry = ThreadMenuItem | MenuSeparatorItem;
+
+export interface ThreadMenuContext {
+  threadId: string;
+  mmUrl?: string; postId?: string;
+  channelId?: string; userId?: string;
+  pinned?: boolean; status?: string;
+  channelNotifyEnabled?: boolean;
+  quoteAuthor?: string; quoteText?: string;
+  onReload?: () => void;
+  onNotice?: (message: string) => void;
+  onUndoNotice?: UndoNoticeFn;
+}
+
+const NO_TARGET_REASON = 'Недостаточно данных о цели';
+const NO_MM_REASON = 'URL Mattermost не настроен или небезопасен';
+
+function formatExplainNotice(raw: unknown): string {
+  const rec = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  if (typeof rec.why_hidden === 'string' && rec.why_hidden) return rec.why_hidden;
+  if (typeof rec.reason === 'string' && rec.reason) return rec.reason;
+  if (rec.decision && typeof rec.decision === 'object') {
+    const r = (rec.decision as Record<string, unknown>).reason;
+    if (typeof r === 'string' && r) return r;
+  }
+  return typeof rec.decision === 'string' && rec.decision ? rec.decision : 'Explain: правил скрытия не найдено';
+}
+
+function buildMuteSubmenu({ threadId, channelId = '', userId = '', onReload, onNotice, onUndoNotice }: ThreadMenuContext): ThreadMenuItem {
+  const targets = { threadId, channelId, userId };
+  const mute = (scope: MenuMuteScope, label: string, hasTarget: boolean): ThreadMenuItem => ({
+    id: `mute-${scope}`, label, disabled: !hasTarget, reason: hasTarget ? undefined : NO_TARGET_REASON,
+    onSelect: () => { void applyMuteWithUndo(scope, targets, onReload, onUndoNotice); },
+  });
+  return {
+    id: 'mute', label: 'Мьют', children: [
+      mute('thread', 'Тред', Boolean(threadId)),
+      mute('user_in_channel', 'Пользователь в канале', Boolean(userId && channelId)),
+      mute('user_global', 'Глобально', Boolean(userId)),
+      mute('channel', 'Канал', Boolean(channelId)),
+      { kind: 'separator', id: 'sep-explain' },
+      {
+        id: 'explain', label: 'Explain — почему скрыт',
+        onSelect: () => {
+          void explainThread(threadId).then((r) => onNotice?.(formatExplainNotice(r))).catch(() => onNotice?.('Explain недоступен'));
+        },
+      },
+    ],
+  };
+}
+
+function buildChannelNotifySubmenu({ channelId = '', channelNotifyEnabled = true, onReload, onNotice }: ThreadMenuContext): ThreadMenuItem {
+  const notify = (enabled: boolean): ThreadMenuItem => ({
+    id: enabled ? 'channel-notify-on' : 'channel-notify-off',
+    label: enabled ? 'Включены' : 'Выключены',
+    checked: channelNotifyEnabled === enabled,
+    onSelect: () => {
+      if (!channelId) return;
+      void apiFetch(`/channels/${encodeURIComponent(channelId)}/notifications`, {
+        method: 'PATCH', body: { notify_enabled: enabled ? 1 : 0 },
+      }).then(() => { onReload?.(); }).catch(() => onNotice?.('Не удалось изменить уведомления канала'));
+    },
+  });
+  return {
+    id: 'channel-notify', label: 'Уведомления канала', disabled: !channelId,
+    reason: channelId ? undefined : 'Канал треда неизвестен', children: [notify(true), notify(false)],
+  };
+}
+
+function buildLinkItems(permalink: string, onNotice?: (message: string) => void): ThreadMenuEntry[] {
+  return [
+    {
+      id: 'copy-mm-link', label: 'Скопировать ссылку MM', disabled: !permalink, reason: permalink ? undefined : NO_MM_REASON,
+      onSelect: () => {
+        void copyToClipboardSafe(permalink).then((ok) => onNotice?.(ok ? 'Ссылка скопирована' : 'Не удалось скопировать ссылку'));
+      },
+    },
+    {
+      id: 'open-mm', label: 'Открыть в Mattermost', disabled: !permalink, reason: permalink ? undefined : NO_MM_REASON,
+      onSelect: () => {
+        void openSafeExternal(permalink).then((ok) => { if (!ok) onNotice?.('Мост открытия ссылок недоступен'); });
+      },
+    },
+  ];
+}
+
+function buildTriageItems({ threadId, pinned = false, status, quoteAuthor, quoteText, onReload, onNotice, onUndoNotice }: ThreadMenuContext): ThreadMenuEntry[] {
+  const triage = (id: string, label: string, action: ThreadMenuAction): ThreadMenuItem => ({
+    id, label, onSelect: () => { void applyThreadTriageWithUndo(threadId, action, status, pinned, onReload, onUndoNotice); },
+  });
+  const quote: ThreadMenuEntry[] = quoteText ? [{
+    id: 'quote-to-draft', label: 'Цитировать в черновик',
+    onSelect: () => { appendReplyQuoteToDraft(threadId, quoteAuthor ?? '', quoteText); onNotice?.('Цитата добавлена в локальный черновик'); },
+  }] : [];
+  return [
+    triage('pin-toggle', pinned ? 'Открепить' : 'Закрепить (локально)', pinned ? 'unpin' : 'pin'),
+    ...quote, { kind: 'separator', id: 'sep-triage' },
+    triage('answered', 'Ответил', 'answered'), triage('no-reply', 'Без ответа', 'no_reply_needed'),
+    triage('reopen', 'Вернуть в «Нужен ответ»', 'reopen'), triage('done', 'Готово', 'done'), triage('snooze', 'Отложить', 'snooze'),
+  ];
+}
+
+export function buildThreadMenuItems(ctx: ThreadMenuContext): ThreadMenuEntry[] {
+  const { threadId, mmUrl = '', onReload, onNotice } = ctx;
+  const permalink = buildSafePermalink(mmUrl, ctx.postId || threadId);
+  return [
+    ...buildTriageItems(ctx),
+    { kind: 'separator', id: 'sep-mute' },
+    buildMuteSubmenu(ctx),
+    buildChannelNotifySubmenu(ctx),
+    {
+      id: 'ai-summary', label: 'AI-саммаризация треда',
+      onSelect: () => {
+        void enrichThreadPassport(threadId)
+          .then(() => { onReload?.(); onNotice?.('Саммаризация треда обновлена'); })
+          .catch(() => onNotice?.('Ошибка саммаризации — проверьте Настройки → LLM'));
+      },
+    },
+    { kind: 'separator', id: 'sep-links' },
+    ...buildLinkItems(permalink, onNotice),
+    { kind: 'separator', id: 'sep-g3' },
+    {
+      id: 'local-unread', label: 'Локально непрочитанное (тред)', disabled: true, ariaDisabled: true,
+      reason: 'Отдельная отметка непрочитанности треда не поддерживается ядром',
+      nextStep: 'Вернуть в «Нужен ответ»',
+    },
+  ];
+}

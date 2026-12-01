@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
-import { api } from '../api';
-import AppearanceSection from './AppearanceSection';
+import { api, type UiAppearance } from '../api';
+import AppearanceSection from './settings/AppearanceSection';
+import OverrideEditor from './settings/OverrideEditor';
+import type { UseUiSettingsResult } from '../hooks/useUiSettings';
 import { displayChannelLabel } from '../lib/displayLabel';
-import { DEFAULT_UI_THEME, type UiTheme, type UiThemeInput } from '../theme';
+import { DEFAULT_UI_THEME, normalizeTheme, type UiTheme, type UiThemeInput } from '../theme';
 import {
   AntiNoiseSection, callApi, ChannelSection, LlmSection, MmConnectionSection, PolicySection,
   type ChannelSettings, type LlmConfig, type MmSessionState, type PolicySettings,
@@ -15,29 +17,24 @@ interface Props {
   threadId: string | null; channelId: string | null; channelName: string;
   onChannelUpdated?: (settings: ChannelSettings) => void;
   theme?: UiThemeInput; themeStatusText?: string | null; onThemeChange?: (next: UiTheme) => void;
+  uiSettings?: UseUiSettingsResult; overridesEnabled?: boolean;
+  appearance?: UiAppearance; degradedLegacyCore?: boolean; saving?: boolean; errorText?: string | null;
+  onSelectPreset?: (id: string) => void; onUpdateAppearance?: (patch: Partial<UiAppearance>) => void;
+  onSetOverride?: (name: string, val: string | null) => void; onResetToPreset?: () => void;
 }
 
 function applyCoreSessionEvent(ev: unknown, setMmSession: React.Dispatch<React.SetStateAction<MmSessionState>>, setMmSyncMsg: (msg: string) => void) {
   const p = ev as { type?: string; body?: string } & Partial<MmSessionState>;
-  if (p?.type === 'mm.session.updated') {
-    setMmSession((prev) => ({ ...prev, ...p }));
-    if (p.has_session) setMmSyncMsg('Сессия подключена, выполняется синхронизация…');
-  } else if (p?.type === 'mm.synced') {
-    setMmSyncMsg(p.body || 'Синхронизация Mattermost завершена');
-  } else if (p?.type === 'mm.auth.cancelled') {
-    setMmSyncMsg('Окно входа закрыто без авторизации');
-  }
+  if (p?.type === 'mm.session.updated') { setMmSession((prev) => ({ ...prev, ...p })); if (p.has_session) setMmSyncMsg('Сессия подключена, выполняется синхронизация…'); }
+  else if (p?.type === 'mm.synced') setMmSyncMsg(p.body || 'Синхронизация Mattermost завершена');
+  else if (p?.type === 'mm.auth.cancelled') setMmSyncMsg('Окно входа закрыто без авторизации');
 }
 
-export default function SettingsPanel({ threadId, channelId, channelName, onChannelUpdated, theme, themeStatusText, onThemeChange }: Props) {
-  const [channel, setChannel] = useState<ChannelSettings>({
-    channel_id: channelId ?? '', channel_name: channelName, notify_enabled: true, sound_enabled: false, is_alert: /^(alert|inc)/i.test(channelName),
-  });
+export default function SettingsPanel(props: Props) {
+  const { threadId, channelId, channelName, onChannelUpdated, theme, themeStatusText, onThemeChange, uiSettings, overridesEnabled = true } = props;
+  const [channel, setChannel] = useState<ChannelSettings>({ channel_id: channelId ?? '', channel_name: channelName, notify_enabled: true, sound_enabled: false, is_alert: /^(alert|inc)/i.test(channelName) });
   const [policy, setPolicy] = useState<PolicySettings>({ silent_toasts: true, mention_override: true, mention_sound: true, alert_auto_detect: true });
-  const [llm, setLlm] = useState<LlmConfig>({
-    base_url: 'https://gigagateway.eye.salute.ru/litellm/v1', model: 'web-access/deepseek/deepseek-v4.1-flash',
-    has_token: false, auto_enrich_enabled: false, auto_enrich_interval_min: 15, search_assist_enabled: true,
-  });
+  const [llm, setLlm] = useState<LlmConfig>({ base_url: 'https://gigagateway.eye.salute.ru/litellm/v1', model: 'web-access/deepseek/deepseek-v4.1-flash', has_token: false, auto_enrich_enabled: false, auto_enrich_interval_min: 15, search_assist_enabled: true });
   const [tokenDraft, setTokenDraft] = useState('');
   const [availableModels, setAvailableModels] = useState<string[]>([]);
   const [testResult, setTestResult] = useState<string | null>(null);
@@ -130,9 +127,15 @@ export default function SettingsPanel({ threadId, channelId, channelName, onChan
   });
 
   const safeChannel = { ...channel, channel_name: channel.channel_name.trim() ? displayChannelLabel(channel.channel_name) : '' };
+  const activeAppearance = uiSettings?.appearance ?? props.appearance;
+  const activeSetOverride = uiSettings?.setOverride ?? props.onSetOverride;
+  const activeDegraded = uiSettings?.degradedLegacyCore ?? props.degradedLegacyCore ?? false;
+  const activeSaving = uiSettings?.saving ?? props.saving ?? false;
+  const activeErr = uiSettings?.errorText ?? props.errorText ?? null;
+  const onPreset = (id: string) => (uiSettings?.setPreset ? void uiSettings.setPreset(id) : props.onSelectPreset ? props.onSelectPreset(id) : (onThemeChange ?? noopThemeChange)(normalizeTheme(id)));
   return (
     <section className="settings-panel" data-testid="settings-panel">
-      <AppearanceSection theme={theme ?? DEFAULT_UI_THEME} statusText={themeStatusText ?? null} onChange={onThemeChange ?? noopThemeChange} />
+      <AppearanceSection theme={normalizeTheme(uiSettings?.theme ?? theme ?? DEFAULT_UI_THEME)} appearance={activeAppearance} onAppearanceChange={uiSettings?.updateAppearance ?? props.onUpdateAppearance} statusText={uiSettings?.statusText ?? themeStatusText ?? null} degradedLegacyCore={activeDegraded} onResetToPreset={uiSettings?.resetToPreset ?? props.onResetToPreset} onChange={onPreset} overridesSlot={activeAppearance && activeSetOverride ? <OverrideEditor overrides={activeAppearance.overrides} onSetOverride={activeSetOverride} overridesEnabled={overridesEnabled} disabled={activeDegraded} saving={activeSaving} errorText={activeErr} /> : null} />
       {error && <p role="alert" className="error">{error}</p>}
       <MmConnectionSection session={mmSession} syncMsg={mmSyncMsg} onUrlChange={(mm_url) => setMmSession((p) => ({ ...p, mm_url }))} onLogin={onLogin} onSync={onSync} onLogout={onLogout} />
       <ChannelSection channel={safeChannel} onToggle={updateChannel} onDetectAlerts={detectAlerts} />

@@ -1,16 +1,23 @@
 import { memo, type ReactNode } from 'react';
 import type { ThreadMessage } from '../../api';
 import { displayAuthorLabel } from '../../lib/displayLabel';
+import type { FeedGroupPosition } from '../../lib/feedGrouping';
 import type { SelfState } from '../../lib/isSelf';
 import { MessageBody } from './MessageBody';
+import { ReplyQuote, type ReplyQuoteData } from './ReplyQuote';
 
-export type MessageGroupPosition = 'single' | 'first' | 'middle' | 'last';
+export type MessageGroupPosition = FeedGroupPosition;
 
 export interface MessageBubbleProps {
   message: ThreadMessage;
   self?: SelfState;
   highlighted?: boolean;
   groupPosition?: MessageGroupPosition;
+  replyQuote?: ReplyQuoteData | null;
+  hasMoreBefore?: boolean;
+  loadingMore?: boolean;
+  onJumpToMessage?: (targetId: string) => void;
+  onLoadMore?: () => void;
   quoteSlot?: ReactNode;
   actionsSlot?: ReactNode;
 }
@@ -36,37 +43,55 @@ export function formatTimeMeta(ts: number): { short: string; iso: string; full: 
   };
 }
 
-function authorColor(userId?: string): string {
-  const value = userId ?? '';
+function authorSlot(userId?: string, author?: string): number {
+  const value = (userId ?? author ?? '').trim();
   let hash = 0;
   for (let index = 0; index < value.length; index += 1) {
     hash = (Math.imul(hash, 31) + value.charCodeAt(index)) >>> 0;
   }
-  return `var(--author-${(hash % 8) + 1})`;
+  return (hash % 8) + 1;
 }
 
 function selfDataValue(self: SelfState): 'true' | 'false' | 'unknown' {
-  return self === null ? 'unknown' : String(self) as 'true' | 'false';
+  return self === null ? 'unknown' : (String(self) as 'true' | 'false');
 }
 
-function buildBubbleClassName(self: SelfState, highlighted: boolean): string {
+function buildBubbleClassName(
+  self: SelfState,
+  highlighted: boolean,
+  groupPosition: MessageGroupPosition,
+): string {
   return [
     'message',
     self === true ? 'message-mine' : 'message-other',
+    `message-group-${groupPosition}`,
     highlighted ? 'message-highlighted' : '',
   ].filter(Boolean).join(' ');
 }
 
-export const MessageBubble = memo(function MessageBubble({
-  message,
-  self = null,
-  highlighted = false,
-  groupPosition = 'single',
-  quoteSlot,
-  actionsSlot,
-}: MessageBubbleProps) {
+function resolveQuoteNode(props: Pick<MessageBubbleProps, 'quoteSlot' | 'replyQuote' | 'hasMoreBefore' | 'loadingMore' | 'onJumpToMessage' | 'onLoadMore'>): ReactNode {
+  if (props.quoteSlot !== undefined) return props.quoteSlot;
+  if (!props.replyQuote) return null;
+  return (
+    <ReplyQuote
+      quote={props.replyQuote}
+      hasMoreBefore={props.hasMoreBefore}
+      loadingMore={props.loadingMore}
+      onJumpToMessage={props.onJumpToMessage}
+      onLoadMore={props.onLoadMore}
+    />
+  );
+}
+
+export const MessageBubble = memo(function MessageBubble(props: MessageBubbleProps) {
+  const {
+    message, self = null, highlighted = false, groupPosition = 'single', actionsSlot,
+  } = props;
   const time = formatTimeMeta(message.ts);
-  const className = buildBubbleClassName(self, highlighted);
+  const className = buildBubbleClassName(self, highlighted, groupPosition);
+  const showAuthor = groupPosition === 'single' || groupPosition === 'first';
+  const slot = authorSlot(message.user_id, message.author);
+  const quoteNode = resolveQuoteNode(props);
 
   return (
     <article
@@ -75,20 +100,25 @@ export const MessageBubble = memo(function MessageBubble({
       data-highlighted={highlighted ? 'true' : undefined}
       data-self={selfDataValue(self)}
       data-group-position={groupPosition}
+      data-author-slot={slot}
     >
-      <header>
+      {quoteNode}
+      <header className="message-header">
         {self === true ? (
-          <span className="me-pill" aria-label="Отправлено из вашей сессии">✓✓ Вы</span>
+          <span className="me-pill" data-testid="msg-self-badge" aria-label="Отправлено из вашей сессии">
+            ✓✓ Вы
+          </span>
         ) : null}
-        <strong style={{ color: authorColor(message.user_id) }}>
-          {displayAuthorLabel(message.author)}
-        </strong>
+        {showAuthor ? (
+          <strong className="message-author" style={{ color: `var(--author-${slot})` }}>
+            {displayAuthorLabel(message.author)}
+          </strong>
+        ) : null}
         <time className="muted-text msg-time tabular-nums" dateTime={time.iso} title={time.full}>
           {time.short}
         </time>
         {actionsSlot}
       </header>
-      {quoteSlot}
       <MessageBody text={message.text} />
     </article>
   );

@@ -23,8 +23,8 @@
   /* Borders */
   --border-subtle: rgba(63, 67, 80, 0.12);
   --border-default: rgba(63, 67, 80, 0.16);
-  --border-strong: rgba(63, 67, 80, 0.22);
-  --border-focus: rgba(28, 88, 217, 0.50);
+  --border-strong: #858a94;
+  --border-focus: #1c58d9;
 
   /* Text */
   --text-primary: #3f4350;
