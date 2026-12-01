@@ -37,11 +37,11 @@ interface HeaderRowProps {
   menuItems: ThreadMenuEntry[];
 }
 
-function HeaderRow({ passport, isAlert, isMuted, enriching, onSummarize, menuItems }: HeaderRowProps) {
+function HeaderRow({ passport, isAlert, isMuted, menuItems }: Omit<HeaderRowProps, 'enriching' | 'onSummarize'>) {
   const title = displayThreadTitle({ passport_title: passport.title, is_dm: passport.is_dm });
   const place = displayChannelLabel(passport);
   return (
-    <header className="thread-header-row sticky-passport-row" data-testid="thread-header-row">
+    <header className="thread-header-row" data-testid="thread-header-row">
       <strong className="thread-header-title sticky-passport-title" data-testid="thread-header-title">{title}</strong>
       <span className="thread-header-place sticky-passport-place" data-testid="thread-header-place">
         {passport.is_dm ? <MessageSquareIcon size={12} /> : <HashIcon size={12} />}<span>{place}</span>
@@ -55,14 +55,6 @@ function HeaderRow({ passport, isAlert, isMuted, enriching, onSummarize, menuIte
         <span className="badge badge-muted muted-badge" data-testid="thread-header-mute-badge">
           <BellOffIcon size={12} /><span>MUTE</span>
         </span>
-      )}
-      {onSummarize && (
-        <button
-          type="button" className="btn-secondary" data-testid="thread-header-summarize-btn"
-          disabled={enriching} title={enriching ? 'Идёт саммаризация треда' : 'AI-саммаризация треда'} onClick={onSummarize}
-        >
-          {enriching ? 'Саммаризация…' : 'AI-саммаризация'}
-        </button>
       )}
       <DotMenu
         items={menuItems} label="Меню чата" testId="chat-header-dot-menu"
@@ -89,8 +81,7 @@ export default function ThreadHeader(props: ThreadHeaderProps) {
     <div className="thread-header" data-testid="thread-header">
       {passport && menuItems ? (
         <HeaderRow
-          passport={passport} isAlert={alertActive} isMuted={mutedActive}
-          enriching={Boolean(enriching)} onSummarize={onSummarize} menuItems={menuItems}
+          passport={passport} isAlert={alertActive} isMuted={mutedActive} menuItems={menuItems}
         />
       ) : null}
       <StickyPassport

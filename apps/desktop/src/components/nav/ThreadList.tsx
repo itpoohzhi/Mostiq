@@ -11,7 +11,14 @@ export interface ThreadListProps {
 }
 
 const INITIAL_RECT = { width: 220, height: 680 };
-const SIDEBAR_ROW_HEIGHT: Record<string, number> = { compact: 44, normal: 64, wide: 88 };
+const SIDEBAR_ROW_HEIGHT: Record<string, number> = { compact: 52, normal: 68, wide: 92 };
+
+function measureRow(element: HTMLElement, entry: ResizeObserverEntry | undefined): number {
+  const block = entry?.borderBoxSize?.[0]?.blockSize;
+  if (block && block > 0) return Math.round(block);
+  const h = element.getBoundingClientRect().height;
+  return h > 0 ? Math.round(h) : estimateRowHeight();
+}
 
 function readSidebarMode(): string {
   return typeof document === 'undefined' ? 'normal' : document.documentElement?.dataset?.sidebar ?? 'normal';
@@ -74,6 +81,7 @@ export function ThreadList({ threads, selectedId, onSelect, threadMenu }: Thread
     count: threads.length,
     getScrollElement: () => listRef.current,
     estimateSize: estimateRowHeight,
+    measureElement: measureRow,
     overscan: 6,
     initialRect: INITIAL_RECT,
     observeElementRect: (instance, cb) => {

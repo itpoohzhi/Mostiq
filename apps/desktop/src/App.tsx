@@ -55,7 +55,7 @@ export default function App() {
 
   const { passport, selectedThread, detail, selectedId } = session;
   const channelKey = passport?.channel_id || passport?.channel_name || '';
-  const channelCfg = channelKey ? channelOverrides[channelKey] : undefined;
+  const channelCfg = channelOverrides[passport?.channel_id ?? ''] ?? channelOverrides[passport?.channel_name ?? ''];
   const isAlert = Boolean(channelCfg?.is_alert ?? passport?.is_alert ?? /^(alert|inc)/i.test(passport?.channel_name ?? ''));
   const isMuted = Boolean((channelCfg && !channelCfg.notify_enabled) || passport?.is_muted || (selectedThread as { muted?: boolean } | undefined)?.muted);
   const meUserId = detail?.me_user_id ?? null;
@@ -127,7 +127,11 @@ export default function App() {
             passport={passport} enriching={session.enriching} onSavePassport={session.savePassport} onEnrichPassport={session.enrich}
             threadId={selectedId} theme={activeTheme} themeStatusText={uiSettings.statusText}
             onThemeChange={(t) => void uiSettings.setPreset(t)} uiSettings={uiSettings}
-            onChannelUpdated={(cfg) => { const key = cfg.channel_id || cfg.channel_name; if (key) setChannelOverrides((prev) => ({ ...prev, [key]: cfg })); }}
+            onChannelUpdated={(cfg) => setChannelOverrides((prev) => ({
+              ...prev,
+              ...(cfg.channel_id ? { [cfg.channel_id]: cfg } : {}),
+              ...(cfg.channel_name ? { [cfg.channel_name]: cfg } : {}),
+            }))}
           />
         )}
       </div>

@@ -118,7 +118,7 @@ describe('Визуальная группировка сообщений в ле
 describe('Persistent Search Workspace & Cmd+K', () => {
   it('ищет по тредам, помечает hit как visited и сохраняет состояние при переключении вкладок', async () => {
     const mock = renderApp();
-    await screen.findByTestId('sticky-passport');
+    await screen.findByTestId('sticky-passport-title');
 
     fireEvent.keyDown(window, { key: 'k', metaKey: true });
     const workspace = await screen.findByTestId('search-workspace');
@@ -145,7 +145,7 @@ describe('Persistent Search Workspace & Cmd+K', () => {
 describe('Настройки: Channel alert/mute, Anti-Noise & LLM (has_token)', () => {
   it('управляет каналами, 4-уровневым Anti-Noise и LLM-конфигурацией без утечки токена', async () => {
     const mock = renderApp();
-    await screen.findByTestId('sticky-passport');
+    await screen.findByTestId('sticky-passport-title');
 
     fireEvent.click(within(screen.getByTestId('side-panel')).getByRole('tab', { name: 'Настройки' }));
     const settings = await screen.findByTestId('settings-panel');
@@ -192,7 +192,7 @@ describe('Настройки: Channel alert/mute, Anti-Noise & LLM (has_token)',
 
   it('помечает тред «Ответил» и «Ответ не требуется» через TriageBar', async () => {
     const mock = renderApp();
-    await screen.findByTestId('sticky-passport');
+    await screen.findByTestId('sticky-passport-title');
 
     fireEvent.click(screen.getByTestId('triage-answered-btn'));
     await waitFor(() => {

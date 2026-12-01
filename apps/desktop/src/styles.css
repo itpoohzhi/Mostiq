@@ -105,17 +105,17 @@ body {
 
 .layout, .workspace-grid { position: relative; display: grid; flex: 1; min-height: 0; overflow: hidden; }
 .layout { grid-template-columns: var(--sidebar-w, 220px) minmax(0, 1fr); }
-.workspace-grid { grid-template-columns: minmax(240px, var(--sidebar-w, 220px)) minmax(0, 1fr) clamp(340px, 28vw, 420px); }
+.workspace-grid { grid-template-columns: minmax(210px, var(--sidebar-w, 220px)) minmax(0, 1fr) clamp(310px, 26vw, 400px); }
 
 .thread-list { min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: var(--space-2); }
-.thread-list ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.thread-list ul { list-style: none; margin: 0; padding: 0; display: block; }
 .thread-item {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: stretch;
   text-align: left;
   width: 100%;
-  min-height: var(--threadrow-min-h);
+  min-height: var(--sidebar-row-h, 44px);
   gap: var(--space-1);
 }
 
@@ -170,12 +170,15 @@ body {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  padding: 0 var(--space-5) var(--space-3);
-  gap: var(--space-2);
+  padding: var(--space-1) var(--space-4) var(--space-2);
+  gap: var(--space-1);
   position: relative;
 }
 
-.sticky-passport { margin: var(--space-3) 0 0; position: sticky; top: 0; z-index: var(--z-sticky); flex-shrink: 0; }
+.thread-header { display: flex; flex-direction: column; gap: var(--space-1); flex-shrink: 0; }
+.thread-header-row { display: flex; align-items: center; gap: var(--space-2); flex-wrap: nowrap; min-height: 28px; }
+.thread-header-row .dot-trigger { margin-left: auto; opacity: 0.72; }
+.sticky-passport { margin: 0; position: sticky; top: 0; z-index: var(--z-sticky); flex-shrink: 0; }
 .passport-row { display: flex; gap: var(--space-2); align-items: center; }
 .passport-title { flex: 1; font-weight: 700; color: var(--text-primary); min-width: 0; overflow-wrap: anywhere; }
 .lock[aria-pressed="true"] { border-color: var(--status-warning); background: var(--badge-wait-bg); color: var(--badge-wait-fg); }
@@ -184,9 +187,10 @@ body {
 .lock-hint { color: var(--status-warning); font-size: 12px; margin: var(--space-1) 0 0; }
 .pains { margin: 0; padding-left: 18px; color: var(--text-secondary); }
 
-.triage-actions-wrap { display: flex; flex-direction: column; gap: var(--space-1); flex-shrink: 0; }
-.triage-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.triage-reason { display: inline-flex; align-items: center; gap: var(--space-1); font-size: 12px; color: var(--text-secondary); }
+.triage-actions-wrap { display: flex; flex-direction: column; gap: 2px; flex-shrink: 0; }
+.triage-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.triage-actions button { min-height: 28px; padding: 2px var(--space-2); font-size: 12px; }
+.triage-reason { display: inline-flex; align-items: center; gap: var(--space-1); font-size: 11px; color: var(--text-secondary); }
 
 .feed-scroll, .message-feed { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding-right: var(--space-1); }
 .feed-load-more { display: flex; justify-content: center; padding: var(--space-2) 0 var(--space-3); }
