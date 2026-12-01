@@ -82,17 +82,22 @@ export function NavTabs({ value, navMode = 'inbox', onChange, onToggleChannels, 
   useLayoutEffect(() => {
     const el = tabsRef.current;
     if (!el) return;
+    let rafId = 0;
     const measure = (observed?: number) => {
       const width = observed && observed > 0 ? observed : (el.clientWidth || Math.round(el.getBoundingClientRect().width));
       const next = width > 0 ? Math.max(1, width - TABS_PAD_X) : 0;
       setAvailableWidth((prev) => (Math.abs(prev - next) > 1 ? next : prev));
     };
     measure();
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver((entries) => measure(entries[0]?.contentRect?.width)) : null;
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect?.width;
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => measure(w));
+    }) : null;
     ro?.observe(el);
     const onResize = () => measure();
     window.addEventListener('resize', onResize);
-    return () => { ro?.disconnect(); window.removeEventListener('resize', onResize); };
+    return () => { cancelAnimationFrame(rafId); ro?.disconnect(); window.removeEventListener('resize', onResize); };
   }, []);
 
   const { visible, overflow } = useMemo(() => partitionTabs(allItems, availableWidth, tabWidthsRef.current), [allItems, availableWidth]);

@@ -68,7 +68,8 @@ body {
   color: var(--text-secondary);
 }
 
-.topbar-me, .me-indicator { font-size: 12px; font-weight: 600; color: var(--topbar-muted); white-space: nowrap; }
+.topbar-me, .me-indicator { font-size: 12px; font-weight: 600; color: var(--topbar-muted); white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 780px) { .brand-sub, .core-status { display: none; } }
 .topbar-actions > button { min-height: 30px; padding: var(--space-1) var(--space-3); background: var(--topbar-btn-bg); border-color: var(--topbar-btn-border); color: var(--topbar-fg); }
 .topbar-actions > button:hover:not(:disabled) { background: var(--topbar-btn-hover); border-color: var(--topbar-btn-border); }
 

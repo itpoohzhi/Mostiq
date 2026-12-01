@@ -26,6 +26,7 @@ export default function PassportLinksText({ text, onNotice }: Props) {
             <a
               key={`${idx}-${seg.href}`}
               href={seg.href}
+              rel="noopener noreferrer"
               className="passport-link"
               data-testid="passport-external-link"
               onClick={(e) => handleOpen(seg.href, e)}
