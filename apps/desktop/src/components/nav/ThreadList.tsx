@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { observeElementRect as defaultObserveElementRect, useVirtualizer } from '@tanstack/react-virtual';
 import { type ThreadSummary } from '../../api';
+import { remeasureVirtualContainer } from '../../lib/virtualRemeasure';
 import { ThreadRowItem } from './ThreadRow';
 
 export interface ThreadListProps {
@@ -90,7 +91,7 @@ export function ThreadList({ threads, selectedId, onSelect, threadMenu }: Thread
     },
     getItemKey: (index) => threads[index]?.id ?? index,
   });
-  useLayoutRemeasure(listRef, () => virtualizer.measure());
+  useLayoutRemeasure(listRef, () => remeasureVirtualContainer(virtualizer, listRef.current));
 
   return (
     <aside ref={listRef} className="thread-list" aria-label="Треды">

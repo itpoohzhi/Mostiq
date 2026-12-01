@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type MutableRefObject, type RefObject } from 'react';
 import { observeElementRect as defaultObserveElementRect, useVirtualizer, type VirtualItem, type Virtualizer } from '@tanstack/react-virtual';
+import { remeasureVirtualContainer } from '../../lib/virtualRemeasure';
 
 export const FEED_INITIAL_RECT = { width: 820, height: 640 } as const;
 const DENSITY_ESTIMATE: Record<string, number> = { compact: 76, cozy: 92, roomy: 112 };
@@ -138,7 +139,7 @@ export function useFeedVirtualizer<T extends { message: { id: string } }>({
     observeElementRect: (inst, cb) => (typeof ResizeObserver === 'undefined' ? (cb(FEED_INITIAL_RECT), () => {}) : defaultObserveElementRect(inst, cb)),
     getItemKey: (index) => items[index].message.id,
   });
-  useLayoutRemeasure(scrollRef, () => virtualizer.measure(), `${density ?? ''}|${feedStyle ?? ''}`);
+  useLayoutRemeasure(scrollRef, () => remeasureVirtualContainer(virtualizer, scrollRef.current), `${density ?? ''}|${feedStyle ?? ''}`);
   usePrependAnchor(scrollRef, virtualizer, items, threadId, callbacksRef);
   useEffect(() => {
     if (!threadId || items.length === 0) return;
