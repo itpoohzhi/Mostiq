@@ -91,13 +91,24 @@ export function useWorkspaceLayout(containerRef: RefObject<HTMLElement | null>, 
   }, []);
 
   useEffect(() => {
+    let rafId = 0;
     const updateVw = () => setViewportWidth(readViewportWidth(containerRef.current));
+    const scheduleVw = () => {
+      if (typeof requestAnimationFrame === 'function') {
+        cancelAnimationFrame(rafId);
+        rafId = requestAnimationFrame(updateVw);
+      } else updateVw();
+    };
     updateVw();
     const el = containerRef.current;
-    const ro = el && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => updateVw()) : null;
+    const ro = el && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleVw) : null;
     if (el) ro?.observe(el);
-    window.addEventListener('resize', updateVw);
-    return () => { ro?.disconnect(); window.removeEventListener('resize', updateVw); };
+    window.addEventListener('resize', scheduleVw);
+    return () => {
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
+      ro?.disconnect();
+      window.removeEventListener('resize', scheduleVw);
+    };
   }, [containerRef]);
 
   const layout = useMemo(
