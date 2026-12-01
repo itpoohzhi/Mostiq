@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { observeElementRect as defaultObserveElementRect, useVirtualizer } from '@tanstack/react-virtual';
 import type { ThreadMessage } from '../api';
 import { displayAuthorLabel } from '../lib/displayLabel';
 import { CheckCheckIcon } from './icons';
 import { formatTime, isOwnMessage, MessageRow } from './feed/MessageRow';
+import { useFeedVirtualizer } from './feed/useFeedVirtualizer';
 
 export interface BurstItem { kind: 'burst'; id: string; author: string; messages: ThreadMessage[]; startTs: number; endTs: number }
 export interface SingleItem { kind: 'message'; id: string; message: ThreadMessage }
@@ -31,6 +31,10 @@ export function coalesceBursts(messages: ThreadMessage[], windowMs = 120000, min
       ? [{ kind: 'burst', id: `burst-${group[0].id}`, author: group[0].author, messages: group, startTs: group[0].ts, endTs: group[group.length - 1].ts }]
       : group.map((message) => ({ kind: 'message', id: message.id, message }))
   ));
+}
+
+function findFeedItemIndex(items: readonly FeedItem[], messageId: string): number {
+  return items.findIndex((it) => (it.kind === 'message' ? it.id === messageId : it.id === messageId || it.messages.some((m) => m.id === messageId)));
 }
 
 export interface MessageFeedProps {
@@ -69,6 +73,16 @@ function BurstCard({ item, open, meUserId, highlightMessageId, canMarkReply, onT
   );
 }
 
+function FeedRowContent({ item, expanded, meUserId, highlightMessageId, canMarkReply, onToggleBurst, onMarkAnswered, onMarkNoReply }: {
+  item: FeedItem; expanded: boolean; meUserId: string | null; highlightMessageId: string | null;
+  canMarkReply: boolean; onToggleBurst: (id: string) => void; onMarkAnswered?: () => void; onMarkNoReply?: () => void;
+}) {
+  if (item.kind === 'message') {
+    return <MessageRow message={item.message} meUserId={meUserId} highlighted={item.id === highlightMessageId} canMarkReply={canMarkReply} onMarkAnswered={onMarkAnswered} onMarkNoReply={onMarkNoReply} />;
+  }
+  return <BurstCard item={item} open={expanded} meUserId={meUserId} highlightMessageId={highlightMessageId} canMarkReply={canMarkReply} onToggle={() => onToggleBurst(item.id)} onMarkAnswered={onMarkAnswered} onMarkNoReply={onMarkNoReply} />;
+}
+
 export default function MessageFeed({
   messages, threadId = null, meUserId = null, highlightMessageId = null, scrollNonce = 0, totalPosts,
   hasMoreBefore = false, loadingMore = false, canMarkReply = false, onMarkAnswered, onMarkNoReply, onLoadMore,
@@ -76,40 +90,12 @@ export default function MessageFeed({
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const scrollRef = useRef<HTMLDivElement>(null);
   const items = useMemo(() => coalesceBursts(messages), [messages]);
-  const lastScrolledKeyRef = useRef<string | null>(null);
-  const virtualizer = useVirtualizer({
-    count: items.length,
-    getScrollElement: () => scrollRef.current,
-    estimateSize: () => 92,
-    overscan: 8,
-    initialRect: { width: 820, height: 640 },
-    observeElementRect: (instance, cb) => {
-      if (typeof ResizeObserver === 'undefined') { cb({ width: 820, height: 640 }); return () => {}; }
-      return defaultObserveElementRect(instance, cb);
-    },
-    getItemKey: (index) => items[index]?.id ?? index,
+  const { virtualItems, totalSize, measureElement } = useFeedVirtualizer({
+    items, scrollRef, threadId, highlightMessageId, scrollNonce, findItemIndex: findFeedItemIndex,
+    onRevealTarget: (hit) => { if (hit.kind === 'burst') setExpanded((prev) => ({ ...prev, [hit.id]: true })); },
   });
-
   useEffect(() => { setExpanded({}); }, [threadId]);
-  useEffect(() => {
-    if (!threadId || items.length === 0) return;
-    const scrollKey = `${threadId}:${highlightMessageId ?? ''}:${scrollNonce}`;
-    if (lastScrolledKeyRef.current === scrollKey) return;
-    let targetIdx = items.length - 1;
-    let align: 'center' | 'end' = 'end';
-    if (highlightMessageId) {
-      const idx = items.findIndex((it) => (it.kind === 'message' ? it.id === highlightMessageId : it.messages.some((m) => m.id === highlightMessageId)));
-      if (idx >= 0) {
-        targetIdx = idx; align = 'center';
-        const hitItem = items[idx];
-        if (hitItem?.kind === 'burst') setExpanded((prev) => ({ ...prev, [hitItem.id]: true }));
-      }
-    }
-    lastScrolledKeyRef.current = scrollKey;
-    try { virtualizer.scrollToIndex(targetIdx, { align }); } catch { /* JSDOM */ }
-  }, [threadId, highlightMessageId, scrollNonce, items, virtualizer]);
-
-  const virtualRows = virtualizer.getVirtualItems();
+  const toggleBurst = (id: string) => setExpanded((prev) => ({ ...prev, [id]: !prev[id] }));
   return (
     <div ref={scrollRef} className="feed-scroll" aria-label="Лента сообщений" data-testid="message-feed-scroll">
       {hasMoreBefore && onLoadMore && (
@@ -122,19 +108,14 @@ export default function MessageFeed({
       {items.length === 0 ? (
         <div className="empty-card"><p className="empty">Сообщений нет</p><p className="empty-hint">В этом треде пока нет сообщений для отображения.</p></div>
       ) : (
-        <div className="feed-virtual-canvas" style={{ height: `${virtualizer.getTotalSize()}px`, position: 'relative', width: '100%' }}>
-          {virtualRows.map((vRow) => {
+        <div className="feed-virtual-canvas" style={{ height: `${totalSize}px`, position: 'relative', width: '100%' }}>
+          {virtualItems.map((vRow) => {
             const item = items[vRow.index];
-            if (!item) return null;
-            return (
-              <div key={vRow.key} data-index={vRow.index} ref={virtualizer.measureElement} className="feed-row" style={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${vRow.start}px)` }}>
-                {item.kind === 'message' ? (
-                  <MessageRow message={item.message} meUserId={meUserId} highlighted={item.id === highlightMessageId} canMarkReply={canMarkReply} onMarkAnswered={onMarkAnswered} onMarkNoReply={onMarkNoReply} />
-                ) : (
-                  <BurstCard item={item} open={Boolean(expanded[item.id])} meUserId={meUserId} highlightMessageId={highlightMessageId} canMarkReply={canMarkReply} onToggle={() => setExpanded((prev) => ({ ...prev, [item.id]: !prev[item.id] }))} onMarkAnswered={onMarkAnswered} onMarkNoReply={onMarkNoReply} />
-                )}
+            return item ? (
+              <div key={vRow.key} data-index={vRow.index} ref={measureElement} className="feed-row" style={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${vRow.start}px)` }}>
+                <FeedRowContent item={item} expanded={Boolean(expanded[item.id])} meUserId={meUserId} highlightMessageId={highlightMessageId} canMarkReply={canMarkReply} onToggleBurst={toggleBurst} onMarkAnswered={onMarkAnswered} onMarkNoReply={onMarkNoReply} />
               </div>
-            );
+            ) : null;
           })}
         </div>
       )}
