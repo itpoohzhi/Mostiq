@@ -47,14 +47,15 @@ export default function SettingsPanel({
     alert_auto_detect: true,
   });
   const [llm, setLlm] = useState<LlmConfig>({
-    base_url: 'https://litellm.eye.salute.ru/v1',
-    model: 'gpt-4o-mini',
+    base_url: 'https://gigagateway.eye.salute.ru/litellm/v1',
+    model: 'web-access/deepseek/deepseek-v4.1-flash',
     has_token: false,
     auto_enrich_enabled: false,
     auto_enrich_interval_min: 15,
     search_assist_enabled: true,
   });
   const [tokenDraft, setTokenDraft] = useState('');
+  const [availableModels, setAvailableModels] = useState<string[]>([]);
   const [testResult, setTestResult] = useState<string | null>(null);
   const [mmSession, setMmSession] = useState<MmSessionState>({ mm_url: 'https://mm.sberdevices.ru', has_session: false, status: 'disconnected' });
   const [mmSyncMsg, setMmSyncMsg] = useState<string | null>(null);
@@ -96,32 +97,18 @@ export default function SettingsPanel({
   useEffect(() => {
     let alive = true;
     api.muteRules().then((res) => { if (alive) setRules(res.rules); }).catch(() => {});
-    callApi(['getLlmSettings', 'llmSettings'], 'GET', '/settings/llm')
-      .then((res) => {
-        if (!alive || !res || typeof res !== 'object') return;
-        const data = res as Partial<LlmConfig>;
-        setLlm((prev) => ({
-          base_url: data.base_url ?? prev.base_url,
-          model: data.model ?? prev.model,
-          has_token: Boolean(data.has_token),
-          auto_enrich_enabled: data.auto_enrich_enabled ?? prev.auto_enrich_enabled,
-          auto_enrich_interval_min: data.auto_enrich_interval_min ?? prev.auto_enrich_interval_min,
-          search_assist_enabled: data.search_assist_enabled ?? prev.search_assist_enabled,
-        }));
-      })
-      .catch(() => {});
-    callApi(['getNotificationPolicy', 'notificationPolicy'], 'GET', '/settings/notifications')
-      .then((res) => {
-        if (!alive || !res || typeof res !== 'object') return;
-        setPolicy((prev) => ({ ...prev, ...(res as Partial<PolicySettings>) }));
-      })
-      .catch(() => {});
-    callApi([], 'GET', '/mm/session')
-      .then((res) => {
-        if (!alive || !res || typeof res !== 'object') return;
-        setMmSession((prev) => ({ ...prev, ...(res as Partial<MmSessionState>) }));
-      })
-      .catch(() => {});
+    const loadLlm = callApi(['getLlmSettings', 'llmSettings'], 'GET', '/settings/llm').then((res) => {
+      if (!alive || !res || typeof res !== 'object') return;
+      const d = res as Partial<LlmConfig>;
+      setLlm((prev) => ({ ...prev, ...d, has_token: Boolean(d.has_token) }));
+    }).catch(() => {});
+    const loadPolicy = callApi(['getNotificationPolicy', 'notificationPolicy'], 'GET', '/settings/notifications').then((res) => {
+      if (alive && res && typeof res === 'object') setPolicy((prev) => ({ ...prev, ...(res as Partial<PolicySettings>) }));
+    }).catch(() => {});
+    const loadMm = callApi([], 'GET', '/mm/session').then((res) => {
+      if (alive && res && typeof res === 'object') setMmSession((prev) => ({ ...prev, ...(res as Partial<MmSessionState>) }));
+    }).catch(() => {});
+    void Promise.all([loadLlm, loadPolicy, loadMm]);
     const w = window as unknown as { mostiq?: { onCoreEvent?: (cb: (p: unknown) => void) => () => void } };
     const unsub = w.mostiq?.onCoreEvent?.((ev: unknown) => {
       const p = ev as { type?: string; body?: string } & Partial<MmSessionState>;
@@ -176,16 +163,35 @@ export default function SettingsPanel({
   const saveLlm = () => run(async () => {
     const basePayload = { ...llm, enabled: Boolean(llm.base_url.trim()) };
     const payload = tokenDraft.trim() ? { ...basePayload, token: tokenDraft.trim() } : basePayload;
-    const saved = await callApi(['saveLlmSettings', 'updateLlmSettings'], 'PATCH', '/settings/llm', payload, [payload]);
-    const hasToken = Boolean((saved as Partial<LlmConfig>)?.has_token || tokenDraft.trim() || llm.has_token);
-    setLlm((prev) => ({ ...prev, has_token: hasToken }));
+    const saved = await callApi(['saveLlmSettings', 'updateLlmSettings'], 'PATCH', '/settings/llm', payload, [payload]) as Partial<LlmConfig>;
+    const hasToken = Boolean(saved?.has_token || tokenDraft.trim() || llm.has_token);
+    setLlm((prev) => ({
+      ...prev,
+      base_url: saved?.base_url ?? prev.base_url,
+      model: saved?.model ?? prev.model,
+      token_source: saved?.token_source ?? prev.token_source,
+      has_token: hasToken,
+    }));
     setTokenDraft('');
+    setTestResult('Настройки LLM сохранены');
   });
 
   const testLlm = () => run(async () => {
-    const res = await callApi(['testLlmSettings'], 'POST', '/settings/llm/test', llm, [llm]);
-    const ok = (res as { ok?: boolean })?.ok !== false;
-    setTestResult(ok ? 'Подключение успешно' : 'Ошибка подключения');
+    const payload = tokenDraft.trim() ? { ...llm, token: tokenDraft.trim() } : llm;
+    const res = await callApi(['testLlmSettings'], 'POST', '/settings/llm/test', payload, [payload]) as {
+      ok?: boolean; status?: number; error?: string; latency_ms?: number; available_models?: string[];
+    };
+    const ok = res?.ok !== false;
+    if (Array.isArray(res?.available_models) && res.available_models.length) {
+      setAvailableModels(res.available_models);
+    }
+    if (ok) {
+      const countTxt = res?.available_models?.length ? ` · ${res.available_models.length} мод.` : '';
+      const msTxt = res?.latency_ms != null ? ` · ${res.latency_ms} мс` : '';
+      setTestResult(`Подключение успешно${countTxt}${msTxt}`);
+    } else {
+      setTestResult(`Ошибка подключения: ${res?.error || (res?.status ? `HTTP ${res.status}` : 'проверьте URL, токен или EYE VPN')}`);
+    }
   });
 
   const safeChannel = { ...channel, channel_name: channel.channel_name.trim() ? displayChannelLabel(channel.channel_name) : '' };
@@ -277,7 +283,7 @@ export default function SettingsPanel({
           ))}
         </ul>
       </section>
-      <LlmSection llm={llm} tokenDraft={tokenDraft} testResult={testResult} onChange={(patch) => setLlm((prev) => ({ ...prev, ...patch }))} onTokenChange={setTokenDraft} onSave={saveLlm} onTest={testLlm} />
+      <LlmSection llm={llm} tokenDraft={tokenDraft} availableModels={availableModels} testResult={testResult} onChange={(patch) => setLlm((prev) => ({ ...prev, ...patch }))} onTokenChange={setTokenDraft} onSave={saveLlm} onTest={testLlm} />
     </section>
   );
 }

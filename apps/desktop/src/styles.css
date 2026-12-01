@@ -24,8 +24,9 @@ body {
   height: var(--topbar-h);
   min-height: var(--topbar-h);
   padding: 0 var(--space-4);
-  background: var(--surface-primary);
-  border-bottom: 1px solid var(--border-subtle);
+  background: var(--topbar-bg);
+  color: var(--topbar-fg);
+  border-bottom: 1px solid var(--topbar-border);
   flex-shrink: 0;
   z-index: 15;
 }
@@ -33,8 +34,8 @@ body {
 .topbar-left, .topbar-actions { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .topbar-left { flex: 1 1 auto; overflow: visible; }
 .topbar-actions { flex-shrink: 0; }
-.brand { display: inline-flex; align-items: baseline; gap: var(--space-1); font-size: 16px; font-weight: 700; white-space: nowrap; color: var(--text-primary); }
-.brand-sub { font-size: 12px; font-weight: 400; color: var(--text-muted); }
+.brand { display: inline-flex; align-items: baseline; gap: var(--space-1); font-size: 16px; font-weight: 700; white-space: nowrap; color: var(--topbar-fg); }
+.brand-sub { font-size: 12px; font-weight: 400; color: var(--topbar-muted); }
 
 .core-status {
   display: inline-flex;
@@ -42,12 +43,12 @@ body {
   gap: var(--space-1);
   font-size: 12px;
   font-weight: 600;
-  color: var(--text-secondary);
+  color: var(--topbar-muted);
   white-space: nowrap;
 }
 
 .topbar-tech-details { position: relative; flex-shrink: 0; }
-.topbar-tech-details summary { cursor: pointer; list-style: none; padding: 2px var(--space-2); border-radius: var(--radius-control); border: 1px solid var(--border-subtle); }
+.topbar-tech-details summary { cursor: pointer; list-style: none; padding: 2px var(--space-2); border-radius: var(--radius-control); border: 1px solid var(--topbar-btn-border); color: var(--topbar-muted); background: var(--topbar-btn-bg); }
 .topbar-tech-details[open] .topbar-tech-body {
   position: absolute;
   top: calc(100% + 4px);
@@ -67,8 +68,9 @@ body {
   color: var(--text-secondary);
 }
 
-.topbar-me, .me-indicator { font-size: 12px; font-weight: 600; color: var(--text-secondary); white-space: nowrap; }
-.topbar button, .topbar-actions button { min-height: 30px; padding: var(--space-1) var(--space-3); }
+.topbar-me, .me-indicator { font-size: 12px; font-weight: 600; color: var(--topbar-muted); white-space: nowrap; }
+.topbar-actions > button { min-height: 30px; padding: var(--space-1) var(--space-3); background: var(--topbar-btn-bg); border-color: var(--topbar-btn-border); color: var(--topbar-fg); }
+.topbar-actions > button:hover:not(:disabled) { background: var(--topbar-btn-hover); border-color: var(--topbar-btn-border); }
 
 .tabs {
   display: flex;
@@ -99,6 +101,7 @@ body {
   color: var(--accent-text);
   border-bottom: 2px solid var(--accent-bar);
 }
+.tabs-divider { width: 1px; height: 20px; background: var(--border-default); flex-shrink: 0; margin: 0 var(--space-1); }
 
 .layout, .workspace-grid { position: relative; display: grid; flex: 1; min-height: 0; overflow: hidden; }
 .layout { grid-template-columns: 300px minmax(0, 1fr); }
@@ -222,3 +225,11 @@ body {
 .burst.burst-mine { align-self: flex-end; background: var(--surface-mine); }
 .burst .message { max-width: 100%; width: 100%; }
 .burst-toggle { align-self: flex-start; display: inline-flex; align-items: center; gap: var(--space-1); border-style: dashed; }
+
+:root[data-theme="mattermost"] .thread-list .thread-item { border-radius: var(--radius-control); padding: 8px 10px; min-height: 58px; }
+:root[data-theme="mattermost"] .feed-row { padding-bottom: 0; }
+:root[data-theme="mattermost"] .message { max-width: 100%; width: 100%; align-self: stretch; border: none; border-bottom: 1px solid var(--border-subtle); border-radius: 0; padding: 10px 14px; background: var(--surface-primary); }
+:root[data-theme="mattermost"] .message:hover { background: var(--surface-hover); }
+:root[data-theme="mattermost"] .message.message-mine { align-self: stretch; background: var(--surface-mine); border-color: var(--border-subtle); box-shadow: inset 3px 0 0 var(--accent-bar); }
+:root[data-theme="mattermost"] .burst { max-width: 100%; width: 100%; align-self: stretch; border-radius: var(--radius-control); border-style: solid; border-color: var(--border-subtle); margin: 4px 0; }
+:root[data-theme="mattermost"] .burst.burst-mine { align-self: stretch; box-shadow: inset 3px 0 0 var(--accent-bar); }

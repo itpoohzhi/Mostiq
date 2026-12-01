@@ -83,7 +83,7 @@ export function createHandlers(deps) {
   const { db, now, emit, env } = deps;
   return {
     health: () => ok({ ok: true, service: 'mostiq-core', read_only_mm: true, sound_enabled: false,
-      data_dir: deps.dataDir, llm_base_url: deps.llmClient ? deps.llmClient.baseUrl : null, time: now() }),
+      data_dir: deps.dataDir, llm_base_url: deps.llmClient ? deps.llmClient.baseUrl : readLlmConfig(db, env).base_url, time: now() }),
     me: () => ok(getMeInfo(db)),
     inbox: ({ query }) => ok(buildInbox(db, { now: now(), tab: str(query.get('tab'), 'all'),
       includeHidden: flag(query, 'include_hidden') || query.get('tab') === 'muted',
@@ -135,11 +135,11 @@ export function createHandlers(deps) {
       emit('passport.updated', { thread_id: params[0], title_source: result.passport.title_source });
       return ok(result);
     },
-    enrich: async ({ params }) => {
+    enrich: async ({ params, body }) => {
       const cfg = readLlmConfig(db, env);
-      const token = await readLlmToken(deps);
+      const token = await readLlmToken({ ...deps, baseUrl: cfg.base_url });
       const client = (deps.hasCustomLlmClient && deps.llmClient) ? deps.llmClient : createLlmClient({ baseUrl: cfg.base_url, model: cfg.model, apiKey: token || env?.MM_LLM_API_KEY, timeoutMs: cfg.timeout_ms, env });
-      const result = await enrichThread(db, params[0], { client, now: now() });
+      const result = await enrichThread(db, params[0], { client, now: now(), force: body?.force !== false });
       emit('passport.enriched', { thread_id: params[0], title_applied: result.title_applied, title_protected: result.title_protected });
       emit('passport.updated', { thread_id: params[0], title_source: result.passport?.title_source || 'llm', title_applied: result.title_applied });
       return ok(result);
@@ -187,7 +187,7 @@ export function createHandlers(deps) {
     },
     getLlmSettings: async () => ok(await buildLlmDto(deps)),
     patchLlmSettings: async ({ body }) => ok(await updateLlmConfig(deps, body)),
-    testLlmSettings: async () => ok(await testLlmConfig(deps)),
+    testLlmSettings: async ({ body }) => ok(await testLlmConfig(deps, body)),
     getMmSession: () => ok(getMmSession(db, deps.dataDir)),
     saveMmSession: async ({ body }) => ok(await saveMmSession(db, deps.dataDir, body, { fetchImpl: deps.fetchImpl })),
     clearMmSession: () => ok(clearMmSession(db, deps.dataDir)),

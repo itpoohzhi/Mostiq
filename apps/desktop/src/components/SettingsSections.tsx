@@ -20,6 +20,7 @@ export interface LlmConfig {
   base_url: string;
   model: string;
   has_token: boolean;
+  token_source?: 'saved' | 'env' | 'gigagateway_key_file' | 'none';
   auto_enrich_enabled: boolean;
   auto_enrich_interval_min: number;
   search_assist_enabled: boolean;
@@ -28,8 +29,17 @@ export interface LlmConfig {
 type ApiFn = (...args: unknown[]) => Promise<unknown>;
 
 const LLM_PRESETS = [
-  { label: 'Salute LiteLLM', url: 'https://litellm.eye.salute.ru/v1' },
-  { label: 'Local 1234', url: 'http://127.0.0.1:1234/v1' },
+  { label: 'GigaGateway (Сбер)', url: 'https://gigagateway.eye.salute.ru/litellm/v1', defaultModel: 'web-access/deepseek/deepseek-v4.1-flash' },
+  { label: 'Local 1234', url: 'http://127.0.0.1:1234/v1', defaultModel: 'local-model' },
+];
+
+const DEFAULT_GATEWAY_MODELS = [
+  'web-access/deepseek/deepseek-v4.1-flash',
+  'web-access/deepseek/DeepSeek-V4-Pro',
+  'web-access/Qwen/Qwen3.6-35B-A3B',
+  'web-access/Qwen/Qwen3-Coder-Next',
+  'web-access/zai-org/GLM-5.1',
+  'web-access/moonshotai/Kimi-K2.6',
 ];
 
 export async function callApi(
@@ -114,6 +124,7 @@ export function PolicySection({
 export function LlmSection({
   llm,
   tokenDraft,
+  availableModels = [],
   testResult,
   onChange,
   onTokenChange,
@@ -122,18 +133,36 @@ export function LlmSection({
 }: {
   llm: LlmConfig;
   tokenDraft: string;
+  availableModels?: string[];
   testResult: string | null;
   onChange: (patch: Partial<LlmConfig>) => void;
   onTokenChange: (value: string) => void;
   onSave: () => void;
   onTest: () => void;
 }) {
+  const modelOptions = Array.from(new Set([...availableModels, ...DEFAULT_GATEWAY_MODELS]));
+  const tokenHint = llm.token_source === 'gigagateway_key_file'
+    ? 'has_token: задан (gigagateway.key)'
+    : llm.token_source === 'env'
+      ? 'has_token: задан (env)'
+      : (llm.has_token ? 'has_token: задан' : 'has_token: не задан');
   return (
     <section className="settings-section" data-testid="llm-settings" aria-labelledby="llm-settings-heading">
-      <h3 id="llm-settings-heading" className="caption">LLM (OpenAI-compatible)</h3>
+      <h3 id="llm-settings-heading" className="caption">LLM (GigaGateway / OpenAI-compatible)</h3>
       <div className="preset-row">
         {LLM_PRESETS.map((preset) => (
-          <button key={preset.url} type="button" onClick={() => onChange({ base_url: preset.url })}>{preset.label}</button>
+          <button
+            key={preset.url}
+            type="button"
+            onClick={() => onChange({
+              base_url: preset.url,
+              ...(preset.url.includes('gigagateway.eye.salute.ru') && (!llm.model || !llm.model.startsWith('web-access/'))
+                ? { model: preset.defaultModel }
+                : {}),
+            })}
+          >
+            {preset.label}
+          </button>
         ))}
       </div>
       <label className="field">
@@ -142,13 +171,16 @@ export function LlmSection({
       </label>
       <label className="field">
         Модель
-        <input aria-label="LLM Модель" value={llm.model} onChange={(e) => onChange({ model: e.target.value })} />
+        <input aria-label="LLM Модель" list="mostiq-llm-models" value={llm.model} onChange={(e) => onChange({ model: e.target.value })} />
+        <datalist id="mostiq-llm-models">
+          {modelOptions.map((m) => <option key={m} value={m} />)}
+        </datalist>
       </label>
       <label className="field">
         API Token (write-only)
-        <input type="password" aria-label="LLM Токен" placeholder={llm.has_token ? 'Токен сохранён (введите для замены)' : 'Введите API-токен'} value={tokenDraft} onChange={(e) => onTokenChange(e.target.value)} />
+        <input type="password" aria-label="LLM Токен" placeholder={llm.has_token ? 'Токен подключён (введите для замены)' : 'Введите API-токен GigaGateway'} value={tokenDraft} onChange={(e) => onTokenChange(e.target.value)} />
       </label>
-      <p className="muted-text" data-testid="llm-has-token">{llm.has_token ? 'has_token: задан' : 'has_token: не задан'}</p>
+      <p className="muted-text" data-testid="llm-has-token">{tokenHint}</p>
       <label className="field-inline">
         <input type="checkbox" aria-label="Автообогащение паспорта" checked={llm.auto_enrich_enabled} onChange={(e) => onChange({ auto_enrich_enabled: e.target.checked })} />
         Автообогащение паспортов

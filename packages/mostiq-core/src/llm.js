@@ -1,5 +1,5 @@
 import { readLlmToken, hasLlmToken, writeLlmToken, deleteLlmToken } from './secret-store.js';
-import { safeLlmFetch, assertSafeLlmUrl } from './egress-policy.js';
+import { safeLlmFetch, assertSafeLlmUrl, isGigaGatewayUrl } from './egress-policy.js';
 import {
   applyLlmSuggestion, ensurePassport, getPassport, setLastEnrichedPostSeq, PASSPORT_STATUSES,
 } from './passport.js';
@@ -91,18 +91,36 @@ export function createLlmClient({
   return {
     baseUrl: base,
     model: resolvedModel,
-    async chat({ messages, temperature = 0.2, maxTokens = 2048 }) {
+    async chat({ messages, temperature = 0.2, maxTokens = 4096 }) {
       const headers = { 'content-type': 'application/json' };
       if (key) headers.authorization = `Bearer ${key}`;
-      const response = await safeLlmFetch(endpoint(base, 'chat/completions'), {
+      const payload = {
+        model: resolvedModel, messages, temperature, max_tokens: num(maxTokens, 4096), stream: false,
+      };
+      const isGiga = isGigaGatewayUrl(base);
+      if (isGiga) payload.reasoning_effort = 'low';
+      let response = await safeLlmFetch(endpoint(base, 'chat/completions'), {
         method: 'POST',
         headers,
-        body: JSON.stringify({
-          model: resolvedModel, messages, temperature, max_tokens: num(maxTokens, 2048), stream: false,
-        }),
+        body: JSON.stringify(payload),
       }, { fetchImpl, lookupImpl, timeoutMs });
+      if (response && response.status === 400 && isGiga && payload.reasoning_effort) {
+        const { reasoning_effort: _ignored, ...retryPayload } = payload;
+        response = await safeLlmFetch(endpoint(base, 'chat/completions'), {
+          method: 'POST', headers, body: JSON.stringify(retryPayload),
+        }, { fetchImpl, lookupImpl, timeoutMs });
+      }
       if (!response || response.ok === false) {
-        throw fail(502, 'LLM_HTTP_ERROR', `LLM HTTP ${response ? response.status : 'нет ответа'}`);
+        let detail = '';
+        if (response && typeof response.text === 'function') {
+          try {
+            detail = (await response.text())
+              .replace(/\bsk-[A-Za-z0-9._-]+/g, 'sk-***')
+              .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer ***')
+              .slice(0, 160);
+          } catch { /* ignore */ }
+        }
+        throw fail(502, 'LLM_HTTP_ERROR', `LLM HTTP ${response ? response.status : 'нет ответа'}${detail ? `: ${detail}` : ''}`);
       }
       const data = await response.json();
       const msg = data?.choices?.[0]?.message;
@@ -168,7 +186,7 @@ export function parseSuggestion(text) {
   };
 }
 
-export async function enrichThread(db, threadId, { client, now = Date.now(), maxPosts = 60 } = {}) {
+export async function enrichThread(db, threadId, { client, now = Date.now(), maxPosts = 60, force = false } = {}) {
   const id = str(threadId);
   const thread = db.prepare('SELECT * FROM threads WHERE id = ?').get(id);
   if (!thread) throw fail(404, 'THREAD_NOT_FOUND', `Тред ${id} не найден`);
@@ -177,10 +195,18 @@ export async function enrichThread(db, threadId, { client, now = Date.now(), max
   }
   const passport = ensurePassport(db, id, { now });
   const since = num(passport.last_enriched_post_seq);
+  const limit = num(maxPosts, 60);
+  const authorExpr = `COALESCE(NULLIF(TRIM(COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')), ''), NULLIF(TRIM(u.display_name), ''), u.username, p.user_id)`;
   const postsSql = hasUsersTable(db)
-    ? `SELECT p.*, COALESCE(NULLIF(TRIM(COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')), ''), NULLIF(TRIM(u.display_name), ''), u.username, p.user_id) AS author_name FROM posts p LEFT JOIN users u ON u.id = p.user_id WHERE p.thread_id = ? AND p.seq > ? ORDER BY p.seq, p.create_at LIMIT ?`
+    ? `SELECT p.*, ${authorExpr} AS author_name FROM posts p LEFT JOIN users u ON u.id = p.user_id WHERE p.thread_id = ? AND p.seq > ? ORDER BY p.seq, p.create_at LIMIT ?`
     : 'SELECT * FROM posts WHERE thread_id = ? AND seq > ? ORDER BY seq, create_at LIMIT ?';
-  const posts = db.prepare(postsSql).all(id, since, num(maxPosts, 60));
+  let posts = db.prepare(postsSql).all(id, since, limit);
+  if (!posts.length && force) {
+    const latestSql = hasUsersTable(db)
+      ? `SELECT p.*, ${authorExpr} AS author_name FROM posts p LEFT JOIN users u ON u.id = p.user_id WHERE p.thread_id = ? ORDER BY p.seq DESC, p.create_at DESC LIMIT ?`
+      : 'SELECT * FROM posts WHERE thread_id = ? ORDER BY seq DESC, create_at DESC LIMIT ?';
+    posts = db.prepare(latestSql).all(id, limit).reverse();
+  }
   if (!posts.length) return { thread_id: id, passport: getPassport(db, id), skipped: true };
 
   const reply = await client.chat({ messages: buildEnrichMessages(thread, posts, passport) });

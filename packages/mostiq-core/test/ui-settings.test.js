@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getSetting, setSetting } from '../src/db.js';
-import { writeLlmToken, tokenFile, updateLlmConfig } from '../src/llm-settings.js';
+import { writeLlmToken, tokenFile, updateLlmConfig, testLlmConfig, GIGAGATEWAY_BASE_URL } from '../src/llm-settings.js';
 import { startServer } from '../src/server.js';
 import { testDb, api, openSse } from './helpers.js';
 
@@ -137,4 +137,88 @@ test('writeLlmToken принудительно выставляет 0600 даж�
   const dto = await updateLlmConfig(deps, { token: '   ' });
   assert.equal(dto.has_token, false);
   assert.equal(fs.existsSync(file), false);
+});
+
+test('testLlmConfig тестирует переданный GigaGateway URL/токен и возвращает список моделей', async (t) => {
+  const ctx = testDb();
+  t.after(() => ctx.close());
+  const seen = [];
+  const res = await testLlmConfig(
+    {
+      db: ctx.db,
+      dataDir: ctx.dir,
+      secretStore: {},
+      fetchImpl: async (url, init) => {
+        seen.push({ url, auth: init?.headers?.authorization });
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return { data: [{ id: 'web-access/deepseek/deepseek-v4.1-flash' }, { id: 'web-access/Qwen/Qwen3.6-35B-A3B' }] };
+          },
+        };
+      },
+    },
+    { base_url: GIGAGATEWAY_BASE_URL, model: 'web-access/deepseek/deepseek-v4.1-flash', token: 'sk-gg-test' },
+  );
+  assert.equal(res.ok, true);
+  assert.equal(res.status, 200);
+  assert.equal(seen[0].url, `${GIGAGATEWAY_BASE_URL}/models`);
+  assert.equal(seen[0].auth, 'Bearer sk-gg-test');
+  assert.deepEqual(res.available_models, ['web-access/deepseek/deepseek-v4.1-flash', 'web-access/Qwen/Qwen3.6-35B-A3B']);
+});
+
+test('testLlmConfig не отправляет сохранённый/env токен на изменённый base_url и отклоняет небезопасный URL', async (t) => {
+  const ctx = testDb();
+  t.after(() => ctx.close());
+  const deps = {
+    db: ctx.db,
+    dataDir: ctx.dir,
+    secretStore: {},
+    env: { GIGAGATEWAY_API_KEY: 'sk-env-secret-must-not-leak', MM_LLM_API_KEY: 'sk-mm-secret' },
+  };
+  await updateLlmConfig(deps, {
+    base_url: GIGAGATEWAY_BASE_URL,
+    model: 'web-access/deepseek/deepseek-v4.1-flash',
+    token: 'sk-saved-secret-must-not-leak',
+  });
+
+  const captured = [];
+  const fetchImpl = async (url, init) => {
+    captured.push({ url, auth: init?.headers?.authorization || null });
+    return { ok: true, status: 200, async json() { return { data: [] }; } };
+  };
+
+  // Канонически эквивалентный сохранённому URL (регистр + хвостовой /) — сохранённый токен разрешён.
+  const sameUrl = await testLlmConfig({ ...deps, fetchImpl }, {
+    base_url: 'HTTPS://GIGAGATEWAY.EYE.SALUTE.RU/litellm/v1///',
+  });
+  assert.equal(sameUrl.ok, true);
+  assert.equal(sameUrl.has_token, true);
+  assert.equal(captured[0].auth, 'Bearer sk-saved-secret-must-not-leak');
+
+  // Другой внешний HTTPS URL без явного draft token — ни saved, ни env токен не утекают.
+  const otherHost = await testLlmConfig({ ...deps, fetchImpl }, {
+    base_url: 'https://attacker.example.com/v1',
+  });
+  assert.equal(otherHost.ok, true);
+  assert.equal(otherHost.has_token, false);
+  assert.equal(captured[1].auth, null);
+
+  // Попытка обойти сравнение через другой путь или порт — токен не подставляется.
+  const otherPath = await testLlmConfig({ ...deps, fetchImpl }, {
+    base_url: 'https://gigagateway.eye.salute.ru/other-path',
+  });
+  assert.equal(otherPath.has_token, false);
+  assert.equal(captured[2].auth, null);
+
+  // Невалидный URL (http:// вне loopback, credentials в URL) — отклоняется.
+  await assert.rejects(
+    () => testLlmConfig({ ...deps, fetchImpl }, { base_url: 'http://evil.example.com/v1' }),
+    (err) => err?.code === 'LLM_HTTP_EXTERNAL',
+  );
+  await assert.rejects(
+    () => testLlmConfig({ ...deps, fetchImpl }, { base_url: 'https://user:pass@gigagateway.eye.salute.ru/litellm/v1' }),
+    (err) => err?.code === 'LLM_UNSAFE_URL',
+  );
 });

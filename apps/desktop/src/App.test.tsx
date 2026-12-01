@@ -76,7 +76,9 @@ describe('Sticky Passport & Панель Паспорта', () => {
   it('показывает список всех каналов и список топиков выбранного канала', async () => {
     renderApp();
     await screen.findByTestId('sticky-passport');
-    fireEvent.click(screen.getByTestId('toggle-channels-btn'));
+    const toggleChannelsBtn = screen.getByTestId('toggle-channels-btn');
+    expect(toggleChannelsBtn.closest('.tabs')).not.toBeNull();
+    fireEvent.click(toggleChannelsBtn);
     const browser = await screen.findByTestId('channel-browser');
     const chBtn = await within(browser).findByTestId('channel-item-ch-1');
     fireEvent.click(chBtn);
@@ -176,6 +178,9 @@ describe('Настройки: Channel alert/mute, Anti-Noise & LLM (has_token)',
     const tokenInput = within(llm).getByLabelText('LLM Токен') as HTMLInputElement;
     expect(tokenInput.value).toBe('');
     expect(within(llm).getByTestId('llm-has-token').textContent).toMatch(/has_token:/);
+    fireEvent.click(within(llm).getByRole('button', { name: 'GigaGateway (Сбер)' }));
+    expect((within(llm).getByLabelText('LLM Base URL') as HTMLInputElement).value).toBe('https://gigagateway.eye.salute.ru/litellm/v1');
+    expect((within(llm).getByLabelText('LLM Модель') as HTMLInputElement).value).toBe('web-access/deepseek/deepseek-v4.1-flash');
     fireEvent.click(within(llm).getByRole('button', { name: 'Local 1234' }));
     expect((within(llm).getByLabelText('LLM Base URL') as HTMLInputElement).value).toBe('http://127.0.0.1:1234/v1');
     fireEvent.click(within(llm).getByRole('button', { name: 'Проверить подключение' }));

@@ -42,6 +42,7 @@ export default function App() {
   const [targetMessageId, setTargetMessageId] = useState<string | null>(null);
   const [scrollNonce, setScrollNonce] = useState(0);
   const autoEnrichedRef = useRef<Set<string>>(new Set());
+  const [autoEnrichEnabled, setAutoEnrichEnabled] = useState(false);
   const [channelOverrides, setChannelOverrides] = useState<Record<string, ChannelSettings>>({});
   const [searchQuery, setSearchQuery] = useState('');
   const [searchLlm, setSearchLlm] = useState(false);
@@ -73,14 +74,14 @@ export default function App() {
       setDetail(threadData);
       const merged = mergePassport(null, threadData.passport as ExtendedPassport);
       setPassport(merged);
-      if (threadData.messages.length > 0 && !merged?.enriched_at && merged?.auto_generated !== false && !autoEnrichedRef.current.has(selectedId)) {
+      if (autoEnrichEnabled && threadData.messages.length > 0 && !merged?.enriched_at && merged?.auto_generated !== false && !autoEnrichedRef.current.has(selectedId)) {
         autoEnrichedRef.current.add(selectedId);
         const fn = (api as unknown as ApiDynamic).enrichThreadPassport ?? api.enrich;
         void fn?.(selectedId).then((u) => { if (alive && u) setPassport((p) => mergePassport(p, u as ExtendedPassport)); }).catch(() => {});
       }
     }).catch((err) => { if (alive) setError(String(err)); });
     return () => { alive = false; };
-  }, [selectedId, reloadKey]);
+  }, [selectedId, reloadKey, autoEnrichEnabled]);
 
   useEffect(() => {
     let alive = true;
@@ -95,6 +96,9 @@ export default function App() {
     fetchMe().then((m) => { const mm = m as { username?: string; user?: { username?: string } }; const u = mm?.user?.username ?? mm?.username; if (alive && u) setMeUser(u); }).catch(() => {});
     api.notifications().then((r) => { if (alive) setNotifications(r.notifications); }).catch(() => {});
     void getBridge().request<{ mm_url?: string }>('/mm/session').then((s) => { if (alive && s?.mm_url) setMmUrl(s.mm_url); }).catch(() => {});
+    void getBridge().request<{ settings?: { auto_enrich_enabled?: boolean }; auto_enrich_enabled?: boolean }>('/settings/llm').then((s) => {
+      if (alive) setAutoEnrichEnabled(Boolean(s?.settings?.auto_enrich_enabled ?? s?.auto_enrich_enabled));
+    }).catch(() => {});
     return () => { alive = false; };
   }, [reloadKey]);
 
@@ -156,9 +160,16 @@ export default function App() {
     try {
       const apiMap = api as unknown as ApiDynamic;
       const fn = apiMap.enrichThreadPassport ?? apiMap.enrich;
-      const updated = fn ? await fn(selectedId) : await api.enrich(selectedId);
-      setPassport((prev) => mergePassport(prev, updated as ExtendedPassport));
-    } catch (err) { setError(String(err)); } finally { setEnriching(false); }
+      const updated = (fn ? await fn(selectedId) : await api.enrich(selectedId)) as ExtendedPassport;
+      setPassport((prev) => mergePassport(prev, updated));
+      if (updated?.title) {
+        setThreads((prev) => prev.map((t) => (t.id === selectedId ? { ...t, title: updated.title || t.title } : t)));
+      }
+      setError(null);
+      setNotice(updated?.llm_model ? `Саммаризация обновлена (${updated.llm_model})` : 'Саммаризация треда обновлена');
+    } catch (err) {
+      setError(`Ошибка саммаризации (LLM): ${err instanceof Error ? err.message : String(err)} — проверьте Настройки → LLM (GigaGateway)`);
+    } finally { setEnriching(false); }
   }, [selectedId]);
 
   const handleSelectHit = useCallback((hit: SearchHitItem) => {
@@ -209,14 +220,16 @@ export default function App() {
   return (
     <div className="app">
       <TopBar
-        status={status} meName={meName} navMode={navMode} sidePanelOpen={sidePanelOpen} mmUrl={mmUrl}
+        status={status} meName={meName} sidePanelOpen={sidePanelOpen} mmUrl={mmUrl}
         theme={theme} themeStatusText={themeStatusText} onThemeChange={(t) => void setTheme(t)}
-        onToggleChannels={() => setNavMode((m) => (m === 'inbox' ? 'channels' : 'inbox'))}
         onConnectMm={() => { setSidePanelOpen(true); setSideTab('settings'); }}
         onToggleSidePanel={() => setSidePanelOpen((v) => !v)}
       />
       <Tabs
-        value={tab} onChange={setTab} searchQuery={searchQuery} searchLlm={searchLlm}
+        value={tab} navMode={navMode}
+        onChange={(nextTab) => { setTab(nextTab); setNavMode('inbox'); }}
+        onToggleChannels={() => setNavMode((m) => (m === 'inbox' ? 'channels' : 'inbox'))}
+        searchQuery={searchQuery} searchLlm={searchLlm}
         onSearchQueryChange={(val) => { setSearchQuery(val); if (val.trim().length >= 2) { setSidePanelOpen(true); setSideTab('search'); } }}
         onSearchLlmChange={setSearchLlm} onOpenSearch={openSearch} searchInputRef={searchInputRef}
       />

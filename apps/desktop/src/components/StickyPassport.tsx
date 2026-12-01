@@ -12,6 +12,7 @@ export type ExtendedPassport = Passport & {
   channel_id?: string | null;
   is_alert?: boolean | number;
   is_muted?: boolean | number;
+  llm_model?: string | null;
   updated_at?: string | number | null;
 };
 

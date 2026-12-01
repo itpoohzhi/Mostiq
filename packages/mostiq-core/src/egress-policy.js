@@ -1,13 +1,45 @@
 import * as dns from 'node:dns';
+import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
+import os from 'node:os';
+import path from 'node:path';
 import { isIP } from 'node:net';
+import tls from 'node:tls';
 import { fail, str, num } from './util.js';
+
+export const GIGAGATEWAY_HOST = 'gigagateway.eye.salute.ru';
+
+function loadTrustedCaPool({ includeRuCa = false } = {}) {
+  const candidates = [
+    process.env.MM_LLM_CA_FILE,
+    process.env.SSL_CERT_FILE,
+    includeRuCa ? path.join(os.homedir(), '.config', 'sber-vpn', 'ru-trusted-ca.pem') : null,
+  ].filter(Boolean);
+  if (!candidates.length) return null;
+  const extras = [];
+  for (const file of candidates) {
+    try {
+      const pem = fs.readFileSync(file, 'utf8').trim();
+      if (pem) extras.push(pem);
+    } catch { /* опциональный корпоративный CA */ }
+  }
+  return extras.length ? [...tls.rootCertificates, ...extras] : null;
+}
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 
 function hostName(value) {
   return str(value).toLowerCase().replace(/^\[/, '').replace(/\]$/, '');
+}
+
+export function isGigaGatewayUrl(rawUrl = '') {
+  try {
+    const parsed = new URL(String(rawUrl));
+    return parsed.protocol === 'https:' && hostName(parsed.hostname) === GIGAGATEWAY_HOST;
+  } catch {
+    return false;
+  }
 }
 
 function ipv4Parts(address) {
@@ -145,7 +177,7 @@ export async function resolveAndCheckHost(hostname, { lookupImpl = dns.lookup } 
 
 const MAX_LLM_RESPONSE_BYTES = 10 * 1024 * 1024;
 
-function pinnedFetch(url, pinnedIp, init, signal) {
+function pinnedFetch(url, pinnedIp, init, signal, onActivity) {
   const transport = url.protocol === 'https:' ? https : http;
   const family = isIP(pinnedIp) === 6 ? 6 : 4;
   const pinnedLookup = (_host, opts, cb) => {
@@ -156,12 +188,18 @@ function pinnedFetch(url, pinnedIp, init, signal) {
     return callback(null, pinnedIp, family);
   };
   return new Promise((resolve, reject) => {
+    const ca = url.protocol === 'https:' ? loadTrustedCaPool({ includeRuCa: isGigaGatewayUrl(url.toString()) }) : null;
+    const agent = url.protocol === 'https:'
+      ? new https.Agent({ keepAlive: false, ...(ca ? { ca } : {}) })
+      : new http.Agent({ keepAlive: false });
     const req = transport.request(url, {
       method: init.method || 'GET',
       headers: init.headers || {},
+      agent,
       lookup: pinnedLookup,
       signal,
     }, (res) => {
+      onActivity?.();
       if (res.statusCode >= 300 && res.statusCode < 400 && res.statusCode !== 304) {
         res.resume();
         return reject(fail(400, 'LLM_REDIRECT_BLOCKED', 'Редиректы для LLM запрещены'));
@@ -169,6 +207,7 @@ function pinnedFetch(url, pinnedIp, init, signal) {
       const chunks = [];
       let total = 0;
       res.on('data', (c) => {
+        onActivity?.();
         total += c.length;
         if (total > MAX_LLM_RESPONSE_BYTES) {
           req.destroy(fail(502, 'LLM_RESPONSE_TOO_LARGE', 'Ответ LLM превышает лимит 10 МБ'));
@@ -191,7 +230,7 @@ function pinnedFetch(url, pinnedIp, init, signal) {
 export async function safeLlmFetch(
   rawUrl,
   init = {},
-  { fetchImpl = globalThis.fetch, lookupImpl = dns.lookup, timeoutMs = 20000 } = {},
+  { fetchImpl = globalThis.fetch, lookupImpl = dns.lookup, timeoutMs = 60000 } = {},
 ) {
   const url = assertSafeLlmUrl(rawUrl);
   if (init.rejectUnauthorized === false
@@ -202,18 +241,39 @@ export async function safeLlmFetch(
   const pinnedIp = addresses[0];
   if (typeof fetchImpl !== 'function') throw fail(500, 'LLM_NO_FETCH', 'Нет доступного fetch');
 
+  const idleMs = num(timeoutMs, 60000);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), num(timeoutMs, 20000));
+  let timedOut = false;
+  let timer = null;
+  const resetTimer = () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, idleMs);
+  };
+  const onExternalAbort = () => controller.abort();
+  if (init.signal) {
+    if (init.signal.aborted) controller.abort();
+    else init.signal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+  resetTimer();
   try {
     if (fetchImpl === globalThis.fetch) {
-      return await pinnedFetch(url, pinnedIp, init, controller.signal);
+      return await pinnedFetch(url, pinnedIp, init, controller.signal, resetTimer);
     }
     return await fetchImpl(url.toString(), {
       ...init,
       redirect: 'error',
       signal: controller.signal,
     });
+  } catch (err) {
+    if (timedOut && (err?.name === 'AbortError' || err?.code === 'ABORT_ERR')) {
+      throw fail(504, 'LLM_TIMEOUT', `Превышено время ожидания ответа LLM (${idleMs} мс)`);
+    }
+    throw err;
   } finally {
-    clearTimeout(timer);
+    if (timer) clearTimeout(timer);
+    if (init.signal) init.signal.removeEventListener('abort', onExternalAbort);
   }
 }
