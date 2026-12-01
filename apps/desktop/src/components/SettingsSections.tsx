@@ -1,4 +1,5 @@
 import { api, getBridge } from '../api';
+import { displayChannelLabel } from '../lib/displayLabel';
 
 export interface ChannelSettings {
   channel_id: string;
@@ -59,9 +60,10 @@ export function ChannelSection({
   onToggle: (patch: Partial<ChannelSettings>) => void;
   onDetectAlerts: () => void;
 }) {
+  const channelLabel = channel.channel_name.trim() ? displayChannelLabel(channel.channel_name) : 'текущий';
   return (
-    <section className="settings-section" data-testid="channel-settings">
-      <h3>Канал: {channel.channel_name || 'текущий'}</h3>
+    <section className="settings-section" data-testid="channel-settings" aria-labelledby="channel-settings-heading">
+      <h3 id="channel-settings-heading" className="caption">Канал: {channelLabel}</h3>
       <label className="field-inline">
         <input type="checkbox" aria-label="Уведомления канала" checked={channel.notify_enabled} onChange={(e) => onToggle({ notify_enabled: e.target.checked })} />
         Уведомления канала (notify_enabled)
@@ -87,8 +89,8 @@ export function PolicySection({
   onChange: (patch: Partial<PolicySettings>) => void;
 }) {
   return (
-    <section className="settings-section" data-testid="policy-settings">
-      <h3>Глобальная политика уведомлений</h3>
+    <section className="settings-section" data-testid="policy-settings" aria-labelledby="policy-settings-heading">
+      <h3 id="policy-settings-heading" className="caption">Глобальная политика уведомлений</h3>
       <label className="field-inline">
         <input type="checkbox" aria-label="Тихие тосты по умолчанию" checked={policy.silent_toasts} onChange={(e) => onChange({ silent_toasts: e.target.checked })} />
         Тихие тосты по умолчанию
@@ -127,8 +129,8 @@ export function LlmSection({
   onTest: () => void;
 }) {
   return (
-    <section className="settings-section" data-testid="llm-settings">
-      <h3>LLM (OpenAI-compatible)</h3>
+    <section className="settings-section" data-testid="llm-settings" aria-labelledby="llm-settings-heading">
+      <h3 id="llm-settings-heading" className="caption">LLM (OpenAI-compatible)</h3>
       <div className="preset-row">
         {LLM_PRESETS.map((preset) => (
           <button key={preset.url} type="button" onClick={() => onChange({ base_url: preset.url })}>{preset.label}</button>
@@ -192,8 +194,8 @@ export function MmConnectionSection({
   onLogout: () => void;
 }) {
   return (
-    <section className="settings-section" data-testid="mm-connection-settings">
-      <h3>Mattermost (Read-Only + OTP)</h3>
+    <section className="settings-section" data-testid="mm-connection-settings" aria-labelledby="mm-connection-heading">
+      <h3 id="mm-connection-heading" className="caption">Mattermost (Read-Only + OTP)</h3>
       <label className="field">
         Ссылка на Mattermost
         <input aria-label="Ссылка на Mattermost" value={session.mm_url} onChange={(e) => onUrlChange(e.target.value)} />

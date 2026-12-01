@@ -1,29 +1,24 @@
 import { useEffect, useState } from 'react';
+import { api, type ExplainResult, type MuteRule, type ReplayResult } from '../api';
+import AppearanceSection from './AppearanceSection';
+import { displayChannelLabel } from '../lib/displayLabel';
+import { DEFAULT_UI_THEME, type UiTheme } from '../theme';
 import {
-  api,
-  type ExplainResult,
-  type MuteRule,
-  type ReplayResult,
-} from '../api';
-import {
-  callApi,
-  ChannelSection,
-  LlmSection,
-  MmConnectionSection,
-  PolicySection,
-  type ChannelSettings,
-  type LlmConfig,
-  type MmSessionState,
-  type PolicySettings,
+  callApi, ChannelSection, LlmSection, MmConnectionSection, PolicySection,
+  type ChannelSettings, type LlmConfig, type MmSessionState, type PolicySettings,
 } from './SettingsSections';
 
 export type { ChannelSettings };
+const noopThemeChange = () => {};
 
 interface Props {
   threadId: string | null;
   channelId: string | null;
   channelName: string;
   onChannelUpdated?: (settings: ChannelSettings) => void;
+  theme?: UiTheme;
+  themeStatusText?: string | null;
+  onThemeChange?: (next: UiTheme) => void;
 }
 
 type NoiseScope = 'thread' | 'user_in_channel' | 'user_global' | 'channel';
@@ -35,7 +30,9 @@ const SCOPES: { key: NoiseScope; label: string }[] = [
   { key: 'channel', label: 'Канал' },
 ];
 
-export default function SettingsPanel({ threadId, channelId, channelName, onChannelUpdated }: Props) {
+export default function SettingsPanel({
+  threadId, channelId, channelName, onChannelUpdated, theme, themeStatusText, onThemeChange,
+}: Props) {
   const [channel, setChannel] = useState<ChannelSettings>({
     channel_id: channelId ?? '',
     channel_name: channelName,
@@ -81,7 +78,7 @@ export default function SettingsPanel({ threadId, channelId, channelName, onChan
       if (!alive || !first) return;
       setChannel({
         channel_id: first.id,
-        channel_name: first.display_name || first.name,
+        channel_name: displayChannelLabel({ resolved_display_name: first.display_name, channel_name: first.name, is_dm: first.type === 'D', kind: first.type }),
         notify_enabled: first.notify_enabled !== 0,
         sound_enabled: first.sound_enabled === 1,
         is_alert: first.is_alert === 1,
@@ -191,8 +188,10 @@ export default function SettingsPanel({ threadId, channelId, channelName, onChan
     setTestResult(ok ? 'Подключение успешно' : 'Ошибка подключения');
   });
 
+  const safeChannel = { ...channel, channel_name: channel.channel_name.trim() ? displayChannelLabel(channel.channel_name) : '' };
   return (
-    <div className="settings-panel" data-testid="settings-panel">
+    <section className="settings-panel" data-testid="settings-panel">
+      <AppearanceSection theme={theme ?? DEFAULT_UI_THEME} statusText={themeStatusText ?? null} onChange={onThemeChange ?? noopThemeChange} />
       {error && <p role="alert" className="error">{error}</p>}
       <MmConnectionSection
         session={mmSession}
@@ -220,10 +219,10 @@ export default function SettingsPanel({ threadId, channelId, channelName, onChan
           setMmSyncMsg('Сессия MM отключена');
         })}
       />
-      <ChannelSection channel={channel} onToggle={updateChannel} onDetectAlerts={detectAlerts} />
+      <ChannelSection channel={safeChannel} onToggle={updateChannel} onDetectAlerts={detectAlerts} />
       <PolicySection policy={policy} onChange={updatePolicy} />
-      <section className="settings-section" data-testid="anti-noise-settings">
-        <h3>Anti-Noise &amp; Replay</h3>
+      <section className="settings-section" data-testid="anti-noise-settings" aria-labelledby="anti-noise-heading">
+        <h3 id="anti-noise-heading" className="caption">Anti-Noise &amp; Replay</h3>
         <fieldset className="scopes">
           <legend>Скоуп правила</legend>
           {SCOPES.map((item) => (
@@ -274,11 +273,11 @@ export default function SettingsPanel({ threadId, channelId, channelName, onChan
         )}
         <ul className="rules" data-testid="mute-rules">
           {rules.map((rule) => (
-            <li key={rule.id}>{rule.scope}: {rule.target}</li>
+            <li key={rule.id}>{rule.scope}: {rule.scope === 'channel' ? displayChannelLabel(rule.target) : rule.target}</li>
           ))}
         </ul>
       </section>
       <LlmSection llm={llm} tokenDraft={tokenDraft} testResult={testResult} onChange={(patch) => setLlm((prev) => ({ ...prev, ...patch }))} onTokenChange={setTokenDraft} onSave={saveLlm} onTest={testLlm} />
-    </div>
+    </section>
   );
 }

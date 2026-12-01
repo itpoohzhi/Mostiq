@@ -2,7 +2,9 @@
 import { userDisplayName } from './normalize.js';
 import { num, preview, str } from './util.js';
 
-const RAW_DM_RE = /^[^_]+__[^_]+$/;
+const RAW_DM_RE = /^\S+__\S+$/;
+const RAW_MM_ID_RE = /^[a-z0-9]{26}$/;
+const isRawId = (v) => !v || RAW_DM_RE.test(v) || RAW_MM_ID_RE.test(v);
 
 export function hasUsersTable(db) {
   if (!db) return false;
@@ -14,9 +16,9 @@ export function resolveChannelDisplay(db, channel, meId = '', fallbackAuthor = '
   const dn = str(channel.display_name);
   const rdn = str(channel.resolved_display_name);
   const nm = str(channel.name);
-  if (str(channel.type) === 'D') {
-    if (dn && !RAW_DM_RE.test(dn)) return dn;
-    if (rdn && !RAW_DM_RE.test(rdn)) return rdn;
+  if (str(channel.type) === 'D' || RAW_DM_RE.test(nm)) {
+    if (dn && !isRawId(dn)) return dn;
+    if (rdn && !isRawId(rdn)) return rdn;
     let peerId = str(channel.peer_user_id);
     if (!peerId && RAW_DM_RE.test(nm)) {
       const parts = nm.split('__').filter(Boolean);
@@ -25,12 +27,12 @@ export function resolveChannelDisplay(db, channel, meId = '', fallbackAuthor = '
     if (peerId && hasUsersTable(db)) {
       const u = db.prepare('SELECT * FROM users WHERE id = ?').get(peerId);
       const label = u ? userDisplayName(u) : '';
-      if (label && !RAW_DM_RE.test(label)) return label;
+      if (label && !isRawId(label)) return label;
     }
-    if (fallbackAuthor && !RAW_DM_RE.test(fallbackAuthor)) return fallbackAuthor;
+    if (fallbackAuthor && !isRawId(fallbackAuthor)) return fallbackAuthor;
     return 'Личные сообщения';
   }
-  return rdn || dn || nm;
+  return (!isRawId(rdn) ? rdn : '') || (!isRawId(dn) ? dn : '') || (!isRawId(nm) ? nm : '') || 'Канал';
 }
 
 function collectParticipants(posts, threadAuthorLabel = '') {
@@ -38,11 +40,11 @@ function collectParticipants(posts, threadAuthorLabel = '') {
   const list = [];
   for (const p of posts) {
     const name = str(p.author_name || p.author || p.user_id);
-    if (!name || RAW_DM_RE.test(name) || seen.has(name)) continue;
+    if (isRawId(name) || seen.has(name)) continue;
     seen.add(name);
     list.push(name);
   }
-  if (!list.length && threadAuthorLabel && !RAW_DM_RE.test(threadAuthorLabel)) list.push(threadAuthorLabel);
+  if (!list.length && threadAuthorLabel && !isRawId(threadAuthorLabel)) list.push(threadAuthorLabel);
   return list;
 }
 
@@ -102,10 +104,10 @@ export function buildAutoPassport(db, thread, channel, posts, {
       : `${firstAuthor ? `${firstAuthor}: ` : ''}${preview(firstPost.message, 90)} → ${lastAuthor ? `${lastAuthor}: ` : ''}${preview(lastPost.message, 90)}`;
 
   let autoNext = 'Просмотр завершён';
-  if (lastIsMe) autoNext = '✓ Вы уже ответили — ждём собеседника';
-  else if (triage?.status === 'no_reply_needed') autoNext = '✕ Ответ не требуется';
+  if (lastIsMe) autoNext = 'Вы уже ответили — ждём собеседника';
+  else if (triage?.status === 'no_reply_needed') autoNext = 'Ответ не требуется';
   else if (replyEval?.needsReply) autoNext = `Ответить ${lastAuthor || 'в треде'} (${replyEval.reason})`;
-  else if (triage?.status === 'answered') autoNext = '✓ Отмечено: вы ответили';
+  else if (triage?.status === 'answered') autoNext = 'Отмечено: вы ответили';
   else if (lastAuthor) autoNext = `Обычный тред канала (последнее от ${lastAuthor})`;
 
   const base = existing || {};
@@ -115,7 +117,7 @@ export function buildAutoPassport(db, thread, channel, posts, {
   return {
     ...base,
     thread_id: str(base.thread_id || thread?.id),
-    title: str(base.title) || str(thread?.title) || preview(firstPost?.message, 80) || 'Тред без темы',
+    title: str(base.title) || (!isRawId(str(thread?.title)) ? str(thread?.title) : '') || preview(firstPost?.message, 80) || 'Тред без темы',
     title_locked: num(base.title_locked, 0),
     title_source: str(base.title_source, 'auto'),
     gist: str(base.gist) || autoGist,

@@ -10,8 +10,11 @@ import { decideNotification, ensureChannelNotifyColumns, mapEvent } from './noti
 import { getAppSetting } from './notification-settings.js';
 import { userDisplayName } from './normalize.js';
 import { str, num, parseJson, preview, clampInt, fail } from './util.js';
-
 import { markVisited, listVisited, clearVisited } from './visited.js';
+
+const RAW_DM_RE = /^\S+__\S+$/;
+const RAW_MM_ID_RE = /^[a-z0-9]{26}$/;
+const cleanLabel = (v) => { const s = str(v).trim(); return s && !RAW_DM_RE.test(s) && !RAW_MM_ID_RE.test(s) ? s : ''; };
 
 export function listSearchVisited(db, { limit = 100 } = {}) {
   return listVisited(db, { limit });
@@ -80,7 +83,7 @@ export function mapPost(p, meId = '') {
   return {
     seq: num(p.seq), id: p.id, thread_id: p.thread_id, channel_id: p.channel_id, user_id: uid,
     is_me: uid === 'me' || (!!meId && uid === meId),
-    author: p.author_name ? str(p.author_name) : uid,
+    author: cleanLabel(p.author_name) || 'Участник',
     create_at: num(p.create_at), update_at: num(p.update_at), message: str(p.message), type: str(p.type),
     props: parseJson(p.props_json, {}), file_ids: parseJson(p.file_ids_json, []),
     is_burst: num(p.is_burst), burst_id: p.burst_id || null,
@@ -121,7 +124,8 @@ function inboxItem(db, t, decision, triage, meId = '', includeBursts = false, me
   const author = hasUsersTable(db) ? db.prepare('SELECT * FROM users WHERE id = ?').get(t.author_id) : null;
   const authorLabel = userDisplayName(author);
   const lastUid = last ? str(last.user_id) : '';
-  const channelLabel = resolveChannelDisplay(db, channel, meId, authorLabel) || t.channel_id;
+  const isDm = str(channel?.type) === 'D' || RAW_DM_RE.test(str(channel?.name)) || RAW_DM_RE.test(str(t.channel_id));
+  const channelLabel = cleanLabel(resolveChannelDisplay(db, channel, meId, cleanLabel(authorLabel))) || (isDm ? 'Личные сообщения' : 'Канал');
   const replyEval = evaluateNeedsReply(db, t, channel, { meId, meUsername, triage, passport, lastUid, now });
   return {
     thread_id: t.id, channel_id: t.channel_id,
@@ -131,7 +135,7 @@ function inboxItem(db, t, decision, triage, meId = '', includeBursts = false, me
     channel_sound_enabled: channel ? num(channel.sound_enabled, 0) : 0,
     channel_is_alert: channel ? num(channel.is_alert, 0) : 0,
     author_id: str(t.author_id), author_name: userDisplayName(author),
-    title: str(passport && passport.title) || str(t.title) || preview(last && last.message, 80),
+    title: str(passport && passport.title) || cleanLabel(t.title) || preview(last && last.message, 80) || 'Тред без заголовка',
     title_source: passport ? passport.title_source : 'auto',
     title_locked: passport ? passport.title_locked : 0,
     status: passport ? passport.status : 'new',
@@ -258,7 +262,7 @@ export function threadView(db, threadId, { now = Date.now(), expandBursts = fals
   const lastUid = posts.length ? str(posts[posts.length - 1].user_id) : '';
   const lastIsMe = Boolean(lastUid && (lastUid === 'me' || (meId && lastUid === meId)));
   const needsReply = evaluateNeedsReply(db, t, channel, { meId, meUsername, triage, passport: existingPassport, lastUid, now });
-  const cleanChannel = resolveChannelDisplay(db, channel, meId, str(posts[0]?.author_name));
+  const cleanChannel = cleanLabel(resolveChannelDisplay(db, channel, meId, cleanLabel(str(posts[0]?.author_name)))) || (str(channel?.type) === 'D' ? 'Личные сообщения' : 'Канал');
   const passport = buildAutoPassport(db, t, channel, posts, {
     meId, meLabel: userDisplayName(meInfo.user), replyEval: needsReply, triage, existing: existingPassport, channelDisplay: cleanChannel,
   });

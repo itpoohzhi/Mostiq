@@ -2,12 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, fetchMe, getBridge, type CoreStatus, type NotificationItem, type TabKey, type ThreadDetail, type ThreadSummary } from './api';
 import { Tabs, ThreadList } from './components/Navigation';
 import ChannelBrowser from './components/ChannelBrowser';
+import DraftComposer from './components/DraftComposer';
 import MessageFeed from './components/MessageFeed';
+import NotificationStack from './components/NotificationStack';
 import StickyPassport, { type ExtendedPassport } from './components/StickyPassport';
+import TopBar from './components/TopBar';
 import TriageBar from './components/TriageBar';
 import SidePanel, { type SidePanelTab } from './components/SidePanel';
 import type { SearchHitItem } from './components/SearchWorkspace';
 import type { ChannelSettings } from './components/SettingsPanel';
+import { useTheme } from './hooks/useTheme';
 
 type ApiDynamic = Record<string, ((...args: unknown[]) => Promise<unknown>) | undefined>;
 
@@ -32,7 +36,6 @@ export default function App() {
   const [enriching, setEnriching] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
-
   const [sidePanelOpen, setSidePanelOpen] = useState(true);
   const [sideTab, setSideTab] = useState<SidePanelTab>('search');
   const [focusSignal] = useState(0);
@@ -40,7 +43,6 @@ export default function App() {
   const [scrollNonce, setScrollNonce] = useState(0);
   const autoEnrichedRef = useRef<Set<string>>(new Set());
   const [channelOverrides, setChannelOverrides] = useState<Record<string, ChannelSettings>>({});
-
   const [searchQuery, setSearchQuery] = useState('');
   const [searchLlm, setSearchLlm] = useState(false);
   const [searchHits, setSearchHits] = useState<SearchHitItem[]>([]);
@@ -49,45 +51,34 @@ export default function App() {
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const { theme, statusText: themeStatusText, setTheme } = useTheme(status?.state === 'ready');
 
   useEffect(() => {
     let alive = true;
-    api.inbox(tab)
-      .then((result) => {
-        if (!alive) return;
-        setError(null);
-        setThreads(result.threads);
-        setSelectedId((prev) => (
-          prev && result.threads.some((item) => item.id === prev)
-            ? prev
-            : result.threads[0]?.id ?? null
-        ));
-      })
-      .catch((err) => { if (alive) setError(String(err)); });
+    api.inbox(tab).then((result) => {
+      if (!alive) return;
+      setError(null);
+      setThreads(result.threads);
+      setSelectedId((prev) => (prev && result.threads.some((item) => item.id === prev) ? prev : result.threads[0]?.id ?? null));
+    }).catch((err) => { if (alive) setError(String(err)); });
     return () => { alive = false; };
   }, [tab, reloadKey]);
 
   useEffect(() => {
-    if (!selectedId) {
-      setDetail(null);
-      setPassport(null);
-      return;
-    }
+    if (!selectedId) { setDetail(null); setPassport(null); return; }
     let alive = true;
-    api.thread(selectedId, { limit: targetMessageId ? 500 : 200 })
-      .then((threadData) => {
-        if (!alive) return;
-        setError(null);
-        setDetail(threadData);
-        const merged = mergePassport(null, threadData.passport as ExtendedPassport);
-        setPassport(merged);
-        if (threadData.messages.length > 0 && !merged?.enriched_at && merged?.auto_generated !== false && !autoEnrichedRef.current.has(selectedId)) {
-          autoEnrichedRef.current.add(selectedId);
-          const fn = (api as unknown as ApiDynamic).enrichThreadPassport ?? api.enrich;
-          void fn?.(selectedId).then((u) => { if (alive && u) setPassport((p) => mergePassport(p, u as ExtendedPassport)); }).catch(() => {});
-        }
-      })
-      .catch((err) => { if (alive) setError(String(err)); });
+    api.thread(selectedId, { limit: targetMessageId ? 500 : 200 }).then((threadData) => {
+      if (!alive) return;
+      setError(null);
+      setDetail(threadData);
+      const merged = mergePassport(null, threadData.passport as ExtendedPassport);
+      setPassport(merged);
+      if (threadData.messages.length > 0 && !merged?.enriched_at && merged?.auto_generated !== false && !autoEnrichedRef.current.has(selectedId)) {
+        autoEnrichedRef.current.add(selectedId);
+        const fn = (api as unknown as ApiDynamic).enrichThreadPassport ?? api.enrich;
+        void fn?.(selectedId).then((u) => { if (alive && u) setPassport((p) => mergePassport(p, u as ExtendedPassport)); }).catch(() => {});
+      }
+    }).catch((err) => { if (alive) setError(String(err)); });
     return () => { alive = false; };
   }, [selectedId, reloadKey]);
 
@@ -128,10 +119,7 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault();
-        openSearch();
-      }
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); openSearch(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -139,39 +127,27 @@ export default function App() {
 
   useEffect(() => {
     const trimmed = searchQuery.trim();
-    if (trimmed.length < 2) {
-      setSearchHits([]);
-      setSearchLlmAnswer(null);
-      setSearchLoading(false);
-      return;
-    }
+    if (trimmed.length < 2) { setSearchHits([]); setSearchLlmAnswer(null); setSearchLoading(false); return; }
     let alive = true;
     setSearchLoading(true);
     setSearchError(null);
     const timer = setTimeout(() => {
       const apiMap = api as unknown as ApiDynamic;
       const call = apiMap.search ? apiMap.search(trimmed, { llm: searchLlm }) : api.search(trimmed);
-      call
-        .then((res) => {
-          if (!alive) return;
-          const data = res as { hits?: SearchHitItem[]; llm_answer?: string; answer?: string };
-          setSearchHits(data.hits ?? []);
-          setSearchLlmAnswer(data.llm_answer ?? data.answer ?? null);
-          setSearchError(null);
-        })
-        .catch((err) => { if (alive) setSearchError(String(err)); })
-        .finally(() => { if (alive) setSearchLoading(false); });
+      call.then((res) => {
+        if (!alive) return;
+        const data = res as { hits?: SearchHitItem[]; llm_answer?: string; answer?: string };
+        setSearchHits(data.hits ?? []);
+        setSearchLlmAnswer(data.llm_answer ?? data.answer ?? null);
+        setSearchError(null);
+      }).catch((err) => { if (alive) setSearchError(String(err)); }).finally(() => { if (alive) setSearchLoading(false); });
     }, 120);
     return () => { alive = false; clearTimeout(timer); };
   }, [searchQuery, searchLlm]);
 
   const savePassport = useCallback(async (patch: Record<string, unknown>) => {
     if (!selectedId) return;
-    try {
-      setPassport((await api.savePassport(selectedId, patch as never)) as ExtendedPassport);
-    } catch (err) {
-      setError(String(err));
-    }
+    try { setPassport((await api.savePassport(selectedId, patch as never)) as ExtendedPassport); } catch (err) { setError(String(err)); }
   }, [selectedId]);
 
   const enrich = useCallback(async () => {
@@ -182,11 +158,7 @@ export default function App() {
       const fn = apiMap.enrichThreadPassport ?? apiMap.enrich;
       const updated = fn ? await fn(selectedId) : await api.enrich(selectedId);
       setPassport((prev) => mergePassport(prev, updated as ExtendedPassport));
-    } catch (err) {
-      setError(String(err));
-    } finally {
-      setEnriching(false);
-    }
+    } catch (err) { setError(String(err)); } finally { setEnriching(false); }
   }, [selectedId]);
 
   const handleSelectHit = useCallback((hit: SearchHitItem) => {
@@ -219,14 +191,9 @@ export default function App() {
       setDetail((prev) => {
         if (!prev || prev.id !== selectedId) return prev;
         const merged = [...older.messages, ...prev.messages];
-        const capped = merged.length > 1500 ? merged.slice(0, 1500) : merged;
-        return { ...prev, messages: capped, has_more_before: older.has_more_before, oldest_seq: older.oldest_seq };
+        return { ...prev, messages: merged.length > 1500 ? merged.slice(0, 1500) : merged, has_more_before: older.has_more_before, oldest_seq: older.oldest_seq };
       });
-    } catch (err) {
-      setError(String(err));
-    } finally {
-      setLoadingMore(false);
-    }
+    } catch (err) { setError(String(err)); } finally { setLoadingMore(false); }
   }, [selectedId, detail?.has_more_before, detail?.oldest_seq, loadingMore]);
 
   const channelKey = passport?.channel_id || passport?.channel_name || '';
@@ -241,43 +208,32 @@ export default function App() {
 
   return (
     <div className="app">
-      <header className="topbar">
-        <span className="brand">Mostiq · Мостик</span>
-        <span className="core-status" data-testid="core-status">
-          {status ? `core: ${status.state} · 127.0.0.1:${status.port} · ${status.dataDir}` : 'core: unknown'}
-        </span>
-        <span className="me-indicator" data-testid="me-indicator">@{meName}</span>
-        <button type="button" data-testid="toggle-channels-btn" onClick={() => setNavMode((m) => (m === 'inbox' ? 'channels' : 'inbox'))}>
-          {navMode === 'channels' ? 'Триаж' : 'Каналы'}
-        </button>
-        <button type="button" data-testid="mm-connect-topbar-btn" onClick={() => { setSidePanelOpen(true); setSideTab('settings'); }}>Подключить MM</button>
-        <button type="button" aria-expanded={sidePanelOpen} onClick={() => setSidePanelOpen((v) => !v)}>{sidePanelOpen ? 'Скрыть панель' : 'Боковая панель'}</button>
-      </header>
+      <TopBar
+        status={status} meName={meName} navMode={navMode} sidePanelOpen={sidePanelOpen} mmUrl={mmUrl}
+        theme={theme} themeStatusText={themeStatusText} onThemeChange={(t) => void setTheme(t)}
+        onToggleChannels={() => setNavMode((m) => (m === 'inbox' ? 'channels' : 'inbox'))}
+        onConnectMm={() => { setSidePanelOpen(true); setSideTab('settings'); }}
+        onToggleSidePanel={() => setSidePanelOpen((v) => !v)}
+      />
       <Tabs
         value={tab} onChange={setTab} searchQuery={searchQuery} searchLlm={searchLlm}
         onSearchQueryChange={(val) => { setSearchQuery(val); if (val.trim().length >= 2) { setSidePanelOpen(true); setSideTab('search'); } }}
         onSearchLlmChange={setSearchLlm} onOpenSearch={openSearch} searchInputRef={searchInputRef}
       />
-      {notifications.filter((item) => item.title || item.body).length > 0 && (
-        <section className="notifications" aria-label="Уведомления">
-          {notifications.filter((item) => item.title || item.body).slice(0, 3).map((item) => (
-            <div className="notification" key={item.id}>
-              <span>{[item.title, item.body].filter(Boolean).join(' — ')}</span>
-              <button type="button" onClick={() => dismissNotification(item.id)}>Скрыть</button>
-            </div>
-          ))}
-        </section>
-      )}
+      <NotificationStack
+        notice={notice} error={error} notifications={notifications}
+        onDismissNotice={() => setNotice(null)} onDismissError={() => setError(null)}
+        onRetry={() => setReloadKey((k) => k + 1)} onDismiss={dismissNotification}
+      />
       <div className={sidePanelOpen ? 'layout workspace-grid' : 'layout'}>
         {navMode === 'channels'
           ? <ChannelBrowser selectedThreadId={selectedId} onSelectThread={(id) => { setTargetMessageId(null); setSelectedId(id); }} />
           : <ThreadList threads={threads} selectedId={selectedId} onSelect={(id) => { setTargetMessageId(null); setSelectedId(id); }} />}
         <main className="thread-pane">
           <StickyPassport passport={passport} isAlert={isAlert} isMuted={isMuted} enriching={enriching} onSummarize={enrich} onOpenPassport={() => { setSidePanelOpen(true); setSideTab('passport'); }} />
-          {error && <p role="alert" className="error">{error}</p>}
-          {notice && <p role="status" className="notice">{notice}</p>}
           {selectedId && <TriageBar threadId={selectedId} mmUrl={mmUrl} status={threadStatus} pinned={selectedThread?.pinned} lastIsMe={lastIsMe} needsReplyReason={detail?.needs_reply_reason ?? selectedThread?.needs_reply_reason} postsCount={detail?.total_posts} onTriage={triage} />}
           <MessageFeed messages={detail?.messages ?? []} threadId={selectedId} highlightMessageId={targetMessageId} scrollNonce={scrollNonce} totalPosts={detail?.total_posts} hasMoreBefore={detail?.has_more_before} loadingMore={loadingMore} canMarkReply={canMarkReply} onMarkAnswered={() => triage('answered')} onMarkNoReply={() => triage('no_reply_needed')} onLoadMore={loadMoreMessages} />
+          {selectedId && <DraftComposer threadId={selectedId} mmUrl={mmUrl} />}
         </main>
         {sidePanelOpen && (
           <SidePanel
@@ -286,11 +242,8 @@ export default function App() {
             searchLoading={searchLoading} searchError={searchError} focusSignal={focusSignal}
             onSearchQueryChange={setSearchQuery} onSearchLlmChange={setSearchLlm} onSelectHit={handleSelectHit}
             passport={passport} enriching={enriching} onSavePassport={savePassport} onEnrichPassport={enrich}
-            threadId={selectedId}
-            onChannelUpdated={(cfg) => {
-              const key = cfg.channel_id || cfg.channel_name;
-              if (key) setChannelOverrides((prev) => ({ ...prev, [key]: cfg }));
-            }}
+            threadId={selectedId} theme={theme} themeStatusText={themeStatusText} onThemeChange={(t) => void setTheme(t)}
+            onChannelUpdated={(cfg) => { const key = cfg.channel_id || cfg.channel_name; if (key) setChannelOverrides((prev) => ({ ...prev, [key]: cfg })); }}
           />
         )}
       </div>

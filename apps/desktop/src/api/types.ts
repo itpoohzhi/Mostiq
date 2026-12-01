@@ -1,3 +1,5 @@
+import type { UiTheme } from '../theme';
+
 export type TabKey = 'needs_reply' | 'mentions' | 'active' | 'pinned' | 'muted';
 
 export const TABS: { key: TabKey; label: string }[] = [
@@ -27,6 +29,8 @@ export interface CoreEvent {
   title?: string;
   body?: string;
   priority?: 'low' | 'normal' | 'high';
+  scope?: string;
+  settings?: unknown;
 }
 
 export interface MmBridge {
@@ -198,6 +202,12 @@ export interface LlmSettingsUpdate {
   base_url?: string;
   enabled?: boolean;
   token?: string;
+}
+
+export type { UiTheme };
+
+export interface UiSettings {
+  theme: UiTheme;
 }
 
 export interface MeInfo {

@@ -27,6 +27,7 @@ import {
   detectAlertChannels,
   fetchLlmSettings,
   fetchNotificationSettings,
+  fetchUiSettings,
   listMuteRules,
   replayMuteRules,
   testLlmSettings,
@@ -34,6 +35,7 @@ import {
   updateChannelNotifications,
   updateLlmSettings,
   updateNotificationSettings,
+  updateUiSettings,
 } from './api/settings';
 import type {
   MuteRule,
@@ -41,6 +43,8 @@ import type {
   Passport,
   ThreadDetail,
   ThreadPassport,
+  UiSettings,
+  UiTheme,
 } from './api/types';
 
 export const api = {
@@ -67,6 +71,9 @@ export const api = {
   saveLlmSettings: updateLlmSettings,
   updateLlmSettings,
   testLlmSettings,
+  getUiSettings: fetchUiSettings,
+  saveUiSettings: updateUiSettings,
+  updateUiSettings,
   getNotificationPolicy: fetchNotificationSettings,
   saveNotificationPolicy: updateNotificationSettings,
   updateChannelNotifications,
@@ -91,4 +98,4 @@ export const api = {
     }),
 };
 
-export type { Passport, ThreadDetail, ThreadPassport, MuteRule };
+export type { Passport, ThreadDetail, ThreadPassport, MuteRule, UiTheme, UiSettings };

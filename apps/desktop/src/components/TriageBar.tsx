@@ -1,3 +1,5 @@
+import { BellOffIcon, CheckIcon, ExternalLinkIcon } from './icons';
+
 interface TriageBarProps {
   threadId: string;
   mmUrl?: string;
@@ -35,35 +37,53 @@ export default function TriageBar({
     if (bridge?.openExternalSafe) void bridge.openExternalSafe(targetUrl);
   };
 
-  const explainText = lastIsMe
-    ? '✓ Вы уже ответили — отметка не требуется'
+  const explain = lastIsMe
+    ? { icon: 'check' as const, text: 'Вы уже ответили — отметка не требуется' }
     : isSkipped
-      ? '✕ Отмечено: ответ не требуется'
+      ? { icon: 'muted' as const, text: 'Отмечено: ответ не требуется' }
       : needsReplyReason
-        ? `Почему в «Нужен ответ»: ${needsReplyReason}`
+        ? { text: `Почему в «Нужен ответ»: ${needsReplyReason}` }
         : isAnswered
-          ? '✓ Отмечено: вы ответили'
-          : 'Обычный тред канала (без пинга, ЛС или ответа вам)';
+          ? { icon: 'check' as const, text: 'Отмечено: вы ответили' }
+          : { text: 'Обычный тред канала (без пинга, ЛС или ответа вам)' };
 
   return (
     <div className="triage-actions-wrap">
       <div className="triage-actions">
         {showReplyButtons && (
           <>
-            <button type="button" data-testid="triage-answered-btn" onClick={() => onTriage('answered')}>Ответил</button>
-            <button type="button" data-testid="triage-no-reply-btn" onClick={() => onTriage('no_reply_needed')}>Ответ не требуется</button>
+            <button type="button" className="btn-primary" data-testid="triage-answered-btn" onClick={() => onTriage('answered')}>Ответил</button>
+            <button type="button" className="btn-secondary" data-testid="triage-no-reply-btn" onClick={() => onTriage('no_reply_needed')}>Ответ не требуется</button>
           </>
         )}
         {isClosed && !lastIsMe && (
-          <button type="button" data-testid="triage-reopen-btn" onClick={() => onTriage('reopen')}>Вернуть в триаж</button>
+          <button type="button" className="btn-secondary" data-testid="triage-reopen-btn" onClick={() => onTriage('reopen')}>Вернуть в триаж</button>
         )}
-        <button type="button" onClick={() => onTriage('done')}>Готово</button>
-        <button type="button" onClick={() => onTriage('snooze')}>Отложить</button>
-        <button type="button" onClick={() => onTriage(pinned ? 'unpin' : 'pin')}>{pinned ? 'Открепить' : 'Закрепить'}</button>
-        <button type="button" data-testid="triage-open-mm-btn" disabled={!mmOrigin} onClick={openThread}>Открыть в MM ↗</button>
-        {postsCount != null && <span className="muted-text triage-thread-badge">Тред · {postsCount} сообщ.</span>}
+        <button type="button" className="btn-secondary" onClick={() => onTriage('done')}>Готово</button>
+        <button type="button" className="btn-secondary" onClick={() => onTriage('snooze')}>Отложить</button>
+        <button type="button" className="btn-secondary" onClick={() => onTriage(pinned ? 'unpin' : 'pin')}>{pinned ? 'Открепить' : 'Закрепить'}</button>
+        <button
+          type="button"
+          className="btn-secondary"
+          data-testid="triage-open-mm-btn"
+          disabled={!mmOrigin}
+          title={!mmOrigin ? 'URL Mattermost не настроен' : 'Открыть тред в Mattermost'}
+          onClick={openThread}
+        >
+          <span>Открыть в MM</span>
+          <ExternalLinkIcon size={14} />
+        </button>
+        {postsCount != null && (
+          <span className="muted-text triage-thread-badge tabular-nums" style={{ fontVariantNumeric: 'tabular-nums' }}>
+            Тред · {postsCount} сообщ.
+          </span>
+        )}
       </div>
-      <div className="triage-reason" data-testid="triage-reply-reason">{explainText}</div>
+      <div className="triage-reason" data-testid="triage-reply-reason">
+        {explain.icon === 'check' && <CheckIcon size={14} />}
+        {explain.icon === 'muted' && <BellOffIcon size={14} />}
+        <span>{explain.text}</span>
+      </div>
     </div>
   );
 }

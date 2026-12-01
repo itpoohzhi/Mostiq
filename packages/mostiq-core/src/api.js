@@ -1,6 +1,4 @@
 // Обработчики локального HTTP API. Все записи — только в локальную БД и dataDir внутри MM_CLIENT_DATA_DIR.
-import fs from 'node:fs';
-import path from 'node:path';
 import { buildInbox, threadView, explainThread, getMeInfo, listSearchVisited, markSearchVisited, clearSearchVisited, enrichSearchResult, listChannels, listChannelThreads } from './inbox.js';
 import { search } from './search.js';
 import { assistSearchWithExpansion } from './search-assist.js';
@@ -10,9 +8,11 @@ import { setTriage } from './triage.js';
 import { createMuteRule, undoByAuditId, listMuteRules, replay, normalizeReplayRule } from './anti-noise.js';
 import {
   listNotifications, actOnNotification, getNotificationSettings, updateNotificationSettings,
-  updateChannelNotifications, detectAlertChannels, getAppSetting, setAppSetting,
+  updateChannelNotifications, detectAlertChannels,
 } from './notifications.js';
-import { createLlmClient, enrichThread, DEFAULT_LLM_BASE_URL } from './llm.js';
+import { createLlmClient, enrichThread } from './llm.js';
+import { readLlmToken, readLlmConfig, buildLlmDto, updateLlmConfig, testLlmConfig } from './llm-settings.js';
+import { getUiSettings, updateUiSettings } from './ui-settings.js';
 import { getMeta } from './db.js';
 import { str, num, clampInt, fail } from './util.js';
 
@@ -37,6 +37,8 @@ export const ROUTES = [
   { method: 'POST', pattern: /^\/api\/v1\/channels\/detect-alerts$/, name: 'detectAlerts' },
   { method: 'GET', pattern: /^\/api\/v1\/settings\/notifications$/, name: 'getNotificationSettings' },
   { method: 'PATCH', pattern: /^\/api\/v1\/settings\/notifications$/, name: 'patchNotificationSettings' },
+  { method: 'GET', pattern: /^\/api\/v1\/settings\/ui$/, name: 'getUiSettings' },
+  { method: 'PATCH', pattern: /^\/api\/v1\/settings\/ui$/, name: 'patchUiSettings' },
   { method: 'GET', pattern: /^\/api\/v1\/settings\/llm$/, name: 'getLlmSettings' },
   { method: 'PATCH', pattern: /^\/api\/v1\/settings\/llm$/, name: 'patchLlmSettings' },
   { method: 'POST', pattern: /^\/api\/v1\/settings\/llm\/test$/, name: 'testLlmSettings' },
@@ -66,70 +68,6 @@ export function matchRoute(pathname, method) {
 const ok = (body) => ({ status: 200, body });
 const flag = (query, name) => ['1', 'true', 'yes'].includes(str(query.get(name)).toLowerCase());
 const intParam = (query, name, def, min, max) => clampInt(query.get(name) ?? def, min, max, def);
-const memSecrets = new WeakMap();
-
-async function getSecretStore(deps) {
-  try {
-    const mod = await import('./secret-store.js');
-    if (typeof mod.createSecretStore === 'function') return mod.createSecretStore({ dataDir: deps.dataDir, env: deps.env });
-    if (typeof mod.getSecret === 'function' || typeof mod.setSecret === 'function') return mod;
-  } catch { /* fallback ниже */ }
-  return null;
-}
-
-function tokenFile(deps) {
-  return deps.dataDir ? path.join(deps.dataDir, 'secrets', 'llm-token') : null;
-}
-
-async function readLlmToken(deps) {
-  const store = await getSecretStore(deps);
-  if (store?.getSecret) return str(await store.getSecret('llm_token', { dataDir: deps.dataDir }));
-  if (store?.get) return str(await store.get('llm_token'));
-  const file = tokenFile(deps);
-  if (file) {
-    try { return fs.readFileSync(file, 'utf8').trim(); } catch { return ''; }
-  }
-  return str(memSecrets.get(deps.db)?.get('llm_token'));
-}
-
-async function writeLlmToken(deps, token) {
-  const store = await getSecretStore(deps);
-  if (token === null || token === '') {
-    if (store?.deleteSecret) return store.deleteSecret('llm_token', { dataDir: deps.dataDir });
-    if (store?.delete) return store.delete('llm_token');
-    const file = tokenFile(deps);
-    if (file) try { fs.unlinkSync(file); } catch { /* уже удалён */ }
-    memSecrets.get(deps.db)?.delete('llm_token');
-    return;
-  }
-  if (store?.setSecret) return store.setSecret('llm_token', token, { dataDir: deps.dataDir });
-  if (store?.set) return store.set('llm_token', token);
-  const file = tokenFile(deps);
-  if (file) {
-    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-    fs.writeFileSync(file, `${token}\n`, { mode: 0o600 });
-    return;
-  }
-  if (!memSecrets.has(deps.db)) memSecrets.set(deps.db, new Map());
-  memSecrets.get(deps.db).set('llm_token', token);
-}
-
-function readLlmConfig(db, env = {}) {
-  const raw = getAppSetting(db, 'llm_settings', {}) || {};
-  return {
-    enabled: Boolean(raw.enabled),
-    provider: str(raw.provider, 'local'),
-    base_url: str(raw.base_url, str(env.MM_LLM_BASE_URL, DEFAULT_LLM_BASE_URL)),
-    model: str(raw.model, str(env.MM_LLM_MODEL, 'qwen2.5:7b-instruct')),
-    timeout_ms: clampInt(raw.timeout_ms ?? 15000, 500, 120_000, 15000),
-  };
-}
-
-async function buildLlmDto(deps) {
-  const cfg = readLlmConfig(deps.db, deps.env);
-  const hasToken = Boolean(await readLlmToken(deps));
-  return { settings: { ...cfg, has_token: hasToken }, has_token: hasToken };
-}
 
 function replayContext(body = {}) {
   const ctx = body.context || body.ctx || {};
@@ -234,42 +172,22 @@ export function createHandlers(deps) {
       emit('settings.updated', { scope: 'notifications', settings });
       return ok({ settings });
     },
-    getLlmSettings: async () => ok(await buildLlmDto(deps)),
-    patchLlmSettings: async ({ body }) => {
-      const cur = readLlmConfig(db, env);
-      const nextUrl = str(body.base_url, cur.base_url);
-      const next = {
-        enabled: body.enabled === undefined ? Boolean(cur.enabled || nextUrl.trim()) : Boolean(body.enabled),
-        provider: str(body.provider, cur.provider),
-        base_url: nextUrl,
-        model: str(body.model, cur.model),
-        timeout_ms: clampInt(body.timeout_ms ?? cur.timeout_ms, 500, 120_000, cur.timeout_ms),
-      };
-      if (Object.hasOwn(body, 'token')) {
-        if (body.token !== null && typeof body.token !== 'string') throw fail(400, 'BAD_TOKEN', 'token должен быть строкой или null');
-        await writeLlmToken(deps, body.token);
-      }
-      setAppSetting(db, 'llm_settings', next, now());
-      const dto = await buildLlmDto(deps);
-      emit('settings.updated', { scope: 'llm', ...dto.settings });
-      return ok(dto);
-    },
-    testLlmSettings: async () => {
-      const cfg = readLlmConfig(db, env);
-      const token = await readLlmToken(deps);
-      const t0 = now();
+    getUiSettings: () => ok({ settings: getUiSettings(db) }),
+    patchUiSettings: ({ body }) => {
       try {
-        if (deps.hasCustomLlmClient && typeof deps.llmClient?.test === 'function') {
-          const out = await deps.llmClient.test(cfg);
-          return ok({ ok: true, ...out, base_url: cfg.base_url, model: cfg.model, has_token: Boolean(token), latency_ms: now() - t0 });
-        }
-        const headers = token ? { authorization: `Bearer ${token}` } : {};
-        const res = await fetch(`${cfg.base_url.replace(/\/+$/, '')}/models`, { headers, signal: AbortSignal.timeout(Math.min(cfg.timeout_ms, 5000)) });
-        return ok({ ok: res.ok, status: res.status, base_url: cfg.base_url, model: cfg.model, has_token: Boolean(token), latency_ms: now() - t0 });
+        const settings = updateUiSettings(db, body, { now: typeof now === 'function' ? now() : now });
+        emit('settings.updated', { scope: 'ui', settings });
+        return ok({ settings });
       } catch (err) {
-        return ok({ ok: false, error: err.message, base_url: cfg.base_url, model: cfg.model, has_token: Boolean(token), latency_ms: now() - t0 });
+        if (err?.statusCode === 400 || err?.code === 'INVALID_THEME' || err?.code === 'SETTING_SECRET_FORBIDDEN') {
+          return { status: 400, body: { error: { code: err.code || 'BAD_REQUEST', message: err.message } } };
+        }
+        throw err;
       }
     },
+    getLlmSettings: async () => ok(await buildLlmDto(deps)),
+    patchLlmSettings: async ({ body }) => ok(await updateLlmConfig(deps, body)),
+    testLlmSettings: async () => ok(await testLlmConfig(deps)),
     getMmSession: () => ok(getMmSession(db, deps.dataDir)),
     saveMmSession: async ({ body }) => ok(await saveMmSession(db, deps.dataDir, body, { fetchImpl: deps.fetchImpl })),
     clearMmSession: () => ok(clearMmSession(db, deps.dataDir)),

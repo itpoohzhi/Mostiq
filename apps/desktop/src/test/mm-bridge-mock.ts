@@ -11,6 +11,7 @@ import type {
   SearchHit,
   ThreadMessage,
   ThreadSummary,
+  UiSettings,
 } from '../api';
 
 export interface MockCall {
@@ -28,6 +29,7 @@ export interface MockState {
   explain: ExplainResult;
   replay: ReplayResult;
   notifications: NotificationItem[];
+  uiSettings: UiSettings;
 }
 
 const BASE_TS = Date.UTC(2025, 0, 15, 10, 0, 0);
@@ -81,6 +83,7 @@ export function createInitialState(): MockState {
       samples: [{ thread_id: 't1', title: 'Релиз SDK 2.0', decision: 'muted' }],
     },
     notifications: [],
+    uiSettings: { theme: 'mattermost' },
   };
 }
 
@@ -120,6 +123,19 @@ function routeMute(call: MockCall, state: MockState): unknown {
   return { rules: state.rules };
 }
 
+function routeUiSettings(call: MockCall, state: MockState): { settings: UiSettings } {
+  if (call.method === 'PATCH') {
+    const nextTheme = call.body?.theme;
+    if (nextTheme !== undefined && nextTheme !== 'mattermost' && nextTheme !== 'sber') {
+      throw new Error(`INVALID_THEME: ${String(nextTheme)}`);
+    }
+    if (nextTheme === 'sber' || nextTheme === 'mattermost') {
+      state.uiSettings = { theme: nextTheme };
+    }
+  }
+  return { settings: state.uiSettings };
+}
+
 function route(call: MockCall, state: MockState): unknown {
   if (call.path.startsWith('/health')) return { ok: true, port: 8787, data_dir: '/tmp/mostiq-test' };
   if (call.path.startsWith('/mm/session')) return { mm_url: 'https://mm.example.test', has_session: true, status: 'connected' };
@@ -131,6 +147,7 @@ function route(call: MockCall, state: MockState): unknown {
   if (call.path.startsWith('/settings/llm/test')) return { ok: true, status: 200 };
   if (call.path.startsWith('/settings/llm')) return { base_url: 'https://litellm.eye.salute.ru/v1', model: 'gpt-4o-mini', has_token: false };
   if (call.path.startsWith('/settings/notifications')) return { settings: { default_silent: true, mention_override: true, mention_sound_enabled: true } };
+  if (call.path.startsWith('/settings/ui')) return routeUiSettings(call, state);
   if (call.path.startsWith('/channels/') && call.path.endsWith('/threads')) {
     return { items: state.threads };
   }
