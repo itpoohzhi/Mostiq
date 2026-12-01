@@ -1,0 +1,110 @@
+[
+  {
+    "name": "null message is unknown",
+    "msg": null,
+    "meUserId": "user-1",
+    "expected": null
+  },
+  {
+    "name": "primitive message is unknown",
+    "msg": "message",
+    "meUserId": "user-1",
+    "expected": null
+  },
+  {
+    "name": "explicit is_me true wins without current user",
+    "msg": { "is_me": true },
+    "meUserId": null,
+    "expected": true
+  },
+  {
+    "name": "explicit is_me true wins over conflicting user_id",
+    "msg": { "is_me": true, "user_id": "other-user" },
+    "meUserId": "user-1",
+    "expected": true
+  },
+  {
+    "name": "legacy me user_id wins without current user",
+    "msg": { "user_id": "me" },
+    "meUserId": null,
+    "expected": true
+  },
+  {
+    "name": "unknown current user never produces false",
+    "msg": { "user_id": "other-user" },
+    "meUserId": null,
+    "expected": null
+  },
+  {
+    "name": "empty current user is unknown even with is_me false",
+    "msg": { "is_me": false },
+    "meUserId": "",
+    "expected": null
+  },
+  {
+    "name": "whitespace current user is unknown",
+    "msg": { "user_id": "user-1" },
+    "meUserId": "   ",
+    "expected": null
+  },
+  {
+    "name": "matching user_id is self",
+    "msg": { "user_id": "user-1" },
+    "meUserId": "user-1",
+    "expected": true
+  },
+  {
+    "name": "different user_id is not self",
+    "msg": { "user_id": "other-user" },
+    "meUserId": "user-1",
+    "expected": false
+  },
+  {
+    "name": "display name cannot override different user_id",
+    "msg": { "user_id": "other-user", "display_name": "Вы" },
+    "meUserId": "user-1",
+    "expected": false
+  },
+  {
+    "name": "author cannot override different user_id",
+    "msg": { "user_id": "other-user", "author": "user-1" },
+    "meUserId": "user-1",
+    "expected": false
+  },
+  {
+    "name": "empty user_id with is_me false is not self",
+    "msg": { "user_id": "", "is_me": false },
+    "meUserId": "user-1",
+    "expected": false
+  },
+  {
+    "name": "whitespace user_id with is_me false is not self",
+    "msg": { "user_id": "   ", "is_me": false },
+    "meUserId": "user-1",
+    "expected": false
+  },
+  {
+    "name": "empty user_id without explicit flag is unknown",
+    "msg": { "user_id": "" },
+    "meUserId": "user-1",
+    "expected": null
+  },
+  {
+    "name": "missing user_id with is_me false is not self",
+    "msg": { "is_me": false },
+    "meUserId": "user-1",
+    "expected": false
+  },
+  {
+    "name": "display and author names alone are insufficient",
+    "msg": { "display_name": "Вы", "author": "user-1" },
+    "meUserId": "user-1",
+    "expected": null
+  },
+  {
+    "name": "non-string user_id without explicit flag is unknown",
+    "msg": { "user_id": 42 },
+    "meUserId": "user-1",
+    "expected": null
+  }
+]
