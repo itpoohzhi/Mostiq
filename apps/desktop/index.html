@@ -8,6 +8,30 @@
       content="default-src 'self'; connect-src 'self' http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:*; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
     />
     <title>Mostiq — Мостик</title>
+    <script>
+      try {
+        const themes = ['mattermost-denim', 'mattermost-quartz', 'mattermost-onyx', 'sber-corporate', 'telegram-classic'];
+        const aliases = { mattermost: 'mattermost-denim', sber: 'sber-corporate' };
+        const saved = JSON.parse(localStorage.getItem('mostiq_appearance') || 'null') || {};
+        const legacy = localStorage.getItem('mostiq_theme');
+        const theme = aliases[saved.theme || legacy] || saved.theme || legacy;
+        const appearance = saved.appearance || saved;
+        const data = document.documentElement.dataset;
+        if (themes.includes(theme)) data.theme = theme;
+        const fields = {
+          sidebar: appearance.sidebar_mode || appearance.sidebar,
+          feed: appearance.feed_style || appearance.feed,
+          density: appearance.density,
+          bubbleRadius: appearance.bubble_radius || appearance.bubbleRadius,
+          contrast: appearance.contrast,
+        };
+        for (const [key, value] of Object.entries(fields)) {
+          if (['string', 'number', 'boolean'].includes(typeof value)) data[key] = String(value);
+        }
+        const tail = appearance.bubble_tails ?? appearance.bubbleTail;
+        if (typeof tail === 'boolean' || tail === 'true' || tail === 'false') data.bubbleTail = String(tail);
+      } catch {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -48,7 +48,7 @@ export function createMainWindow({ appRoot, preloadPath, devServerUrl = '', onCl
     width: 1280,
     height: 860,
     show: false,
-    backgroundColor: '#f5f7fa',
+    backgroundColor: '#ffffff',
     webPreferences: {
       ...WEB_PREFERENCES,
       preload: preloadPath,

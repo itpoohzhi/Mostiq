@@ -56,14 +56,26 @@ function normalizeSummary(value: Record<string, unknown>): ThreadSummary {
 }
 
 function normalizeMessage(value: Record<string, unknown>): ThreadMessage {
+  const props = value.props;
   return {
     id: String(value.id ?? ''),
     user_id: value.user_id ? String(value.user_id) : undefined,
-    is_me: Boolean(value.is_me),
+    is_me: value.is_me === true ? true : value.is_me === false ? false : value.user_id === 'me' ? true : null,
     seq: value.seq == null ? undefined : Number(value.seq),
     author: String(value.author ?? value.author_name ?? value.user_id ?? 'Участник'),
     text: String(value.text ?? value.message ?? ''),
     ts: Number(value.ts ?? value.create_at ?? 0),
+    root_id: value.root_id == null ? undefined : String(value.root_id),
+    props: props && typeof props === 'object' && !Array.isArray(props)
+      ? props as Record<string, unknown>
+      : undefined,
+    file_ids: Array.isArray(value.file_ids)
+      ? value.file_ids.filter((id): id is string => typeof id === 'string')
+      : undefined,
+    reply_to_post_id: value.reply_to_post_id == null ? undefined : String(value.reply_to_post_id),
+    reply_to_author: value.reply_to_author == null ? undefined : String(value.reply_to_author),
+    reply_to_excerpt: value.reply_to_excerpt == null ? undefined : String(value.reply_to_excerpt),
+    reply_to_missing: value.reply_to_missing == null ? undefined : Boolean(value.reply_to_missing),
   };
 }
 
@@ -144,7 +156,7 @@ export async function fetchThread(
     `/threads/${enc(id)}${query ? `?${query}` : ''}`,
   );
   const record = (raw ?? {}) as Record<string, unknown>;
-  let messages = list<ThreadMessage>(raw, ['messages']);
+  let messages = list<Record<string, unknown>>(raw, ['messages']).map(normalizeMessage);
 
   if (!messages.length && Array.isArray(record.items)) {
     messages = [];
@@ -177,6 +189,7 @@ export async function fetchThread(
     total_posts: record.posts_count == null ? messages.length : Number(record.posts_count),
     has_more_before: Boolean(record.has_more_before),
     oldest_seq: record.oldest_seq == null ? null : Number(record.oldest_seq),
+    me_user_id: record.me_user_id == null ? null : String(record.me_user_id),
   };
 }
 
