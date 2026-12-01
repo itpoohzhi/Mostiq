@@ -1,6 +1,6 @@
 import type { CoreStatus } from '../api';
 import { formatCoreStatusLabel } from '../lib/statusLabels';
-import type { UiTheme } from '../theme';
+import type { UiTheme, UiThemeInput } from '../theme';
 import { ThemeQuickToggle } from './ThemeQuickToggle';
 
 export interface TopBarProps {
@@ -8,7 +8,7 @@ export interface TopBarProps {
   meName: string;
   sidePanelOpen: boolean;
   mmUrl?: string;
-  theme: UiTheme;
+  theme: UiThemeInput;
   onThemeChange: (t: UiTheme) => void;
   themeStatusText?: string | null;
   onConnectMm: () => void;
@@ -28,7 +28,8 @@ export function TopBar({
   onToggleSidePanel,
 }: TopBarProps) {
   const coreMeta = formatCoreStatusLabel(status?.state);
-  const normalizedMe = (meName || 'me').replace(/^@+/, '') || 'me';
+  const cleanMe = (meName || '').replace(/^@+/, '').trim();
+  const meLabel = !cleanMe || cleanMe === 'me' ? 'Профиль не определён' : `@${cleanMe}`;
 
   return (
     <header className="topbar">
@@ -56,7 +57,7 @@ export function TopBar({
             )}
           </div>
         </details>
-        <span className="topbar-me" data-testid="me-indicator">@{normalizedMe}</span>
+        <span className="topbar-me" data-testid="me-indicator">{meLabel}</span>
       </div>
       <div className="topbar-actions">
         <ThemeQuickToggle theme={theme} onChange={onThemeChange} compact />

@@ -20,6 +20,32 @@ export interface MockCall {
   body: Record<string, unknown> | null;
 }
 
+const INITIAL_APPEARANCE: {
+  schema_version: number;
+  theme: string;
+  appearance: {
+    sidebar_mode: string;
+    feed_style: string;
+    density: string;
+    bubble_radius: string;
+    bubble_tails: boolean;
+    contrast: string;
+    overrides: Record<string, string>;
+  };
+} = {
+  schema_version: 2,
+  theme: 'mattermost-denim',
+  appearance: {
+    sidebar_mode: 'compact',
+    feed_style: 'bubbles',
+    density: 'cozy',
+    bubble_radius: 'soft',
+    bubble_tails: false,
+    contrast: 'normal',
+    overrides: {},
+  },
+};
+
 export interface MockState {
   threads: ThreadSummary[];
   messages: ThreadMessage[];
@@ -30,6 +56,8 @@ export interface MockState {
   replay: ReplayResult;
   notifications: NotificationItem[];
   uiSettings: UiSettings;
+  uiAppearanceV2: typeof INITIAL_APPEARANCE;
+  me: { id: string; username: string; display_name: string };
 }
 
 const BASE_TS = Date.UTC(2025, 0, 15, 10, 0, 0);
@@ -41,11 +69,11 @@ export function createInitialState(): MockState {
       { id: 't2', title: 'Анна Петрова', resolved_display_name: 'Анна Петрова', is_dm: true, unread: 1, status: 'active', last_is_me: true },
     ],
     messages: [
-      { id: 'm1', author: 'Иван', text: 'Сборка упала', ts: BASE_TS },
-      { id: 'm2', author: 'Иван', text: 'Логи тут', ts: BASE_TS + 15000 },
-      { id: 'm3', author: 'Иван', text: 'Откатил коммит', ts: BASE_TS + 30000 },
-      { id: 'm4', author: 'Иван', text: 'Проверьте стенд', ts: BASE_TS + 45000 },
-      { id: 'm5', author: 'Анна', text: 'Стенд свободен, запускаю', ts: BASE_TS + 600000 },
+      { id: 'm1', author: 'Иван', text: 'Сборка упала', ts: BASE_TS, user_id: 'u-ivan', is_me: false },
+      { id: 'm2', author: 'Иван', text: 'Логи тут', ts: BASE_TS + 15000, user_id: 'u-ivan', is_me: false },
+      { id: 'm3', author: 'Иван', text: 'Откатил коммит', ts: BASE_TS + 30000, user_id: 'u-ivan', is_me: false },
+      { id: 'm4', author: 'Иван', text: 'Проверьте стенд', ts: BASE_TS + 45000, user_id: 'u-ivan', is_me: false },
+      { id: 'm5', author: 'Анна', text: 'Стенд свободен, запускаю', ts: BASE_TS + 600000, user_id: 'u-me', is_me: true },
     ],
     passport: {
       thread_id: 't1',
@@ -84,6 +112,8 @@ export function createInitialState(): MockState {
     },
     notifications: [],
     uiSettings: { theme: 'mattermost' },
+    uiAppearanceV2: { ...INITIAL_APPEARANCE },
+    me: { id: 'u-me', username: 'apvolkov', display_name: 'Александр Волков' },
   };
 }
 
@@ -106,7 +136,13 @@ function routeThread(call: MockCall, state: MockState): unknown {
   if (suffix === '/passport') return state.passport;
   if (suffix === '/explain') return state.explain;
   if (suffix === '/triage') return { ok: true, action: call.body?.action ?? 'done' };
-  return { id: match?.[1] ?? 't1', messages: state.messages, passport: state.passport, last_is_me: match?.[1] === 't2' };
+  return {
+    id: match?.[1] ?? 't1',
+    messages: state.messages,
+    passport: state.passport,
+    last_is_me: match?.[1] === 't2',
+    me_user_id: state.me.id,
+  };
 }
 
 function routeMute(call: MockCall, state: MockState): unknown {
@@ -123,15 +159,36 @@ function routeMute(call: MockCall, state: MockState): unknown {
   return { rules: state.rules };
 }
 
-function routeUiSettings(call: MockCall, state: MockState): { settings: UiSettings } {
+function routeUiSettings(call: MockCall, state: MockState): unknown {
+  const url = new URL(`http://localhost${call.path.startsWith('/') ? call.path : `/${call.path}`}`);
+  const body = (call.body ?? {}) as Record<string, unknown>;
+  const isV2 = url.searchParams.get('schema') === '2' || body.schema_version === 2 || Object.hasOwn(body, 'appearance');
   if (call.method === 'PATCH') {
-    const nextTheme = call.body?.theme;
-    if (nextTheme !== undefined && nextTheme !== 'mattermost' && nextTheme !== 'sber') {
+    if (isV2) {
+      const next = (body.settings && typeof body.settings === 'object' ? body.settings : body) as Record<string, unknown>;
+      if (next.theme !== undefined && typeof next.theme === 'string') {
+        state.uiAppearanceV2 = { ...state.uiAppearanceV2, theme: next.theme };
+      }
+      if (next.appearance && typeof next.appearance === 'object') {
+        state.uiAppearanceV2 = {
+          ...state.uiAppearanceV2,
+          appearance: { ...state.uiAppearanceV2.appearance, ...(next.appearance as Record<string, unknown>) },
+        };
+      }
+      return { settings: state.uiAppearanceV2, capabilities: { schema: 2, overrides: true, presets: [] }, rev: 1 };
+    }
+    const nextTheme = body.theme;
+    const validThemes = new Set(['mattermost', 'sber', 'mattermost-denim', 'mattermost-quartz', 'mattermost-onyx', 'sber-corporate', 'telegram-classic']);
+    if (nextTheme !== undefined && (typeof nextTheme !== 'string' || !validThemes.has(nextTheme))) {
       throw new Error(`INVALID_THEME: ${String(nextTheme)}`);
     }
-    if (nextTheme === 'sber' || nextTheme === 'mattermost') {
-      state.uiSettings = { theme: nextTheme };
+    if (typeof nextTheme === 'string' && validThemes.has(nextTheme)) {
+      state.uiSettings = { theme: nextTheme as typeof state.uiSettings.theme };
     }
+    return { settings: state.uiSettings };
+  }
+  if (isV2) {
+    return { settings: state.uiAppearanceV2, capabilities: { schema: 2, overrides: true, presets: [] }, rev: 1 };
   }
   return { settings: state.uiSettings };
 }
@@ -139,7 +196,7 @@ function routeUiSettings(call: MockCall, state: MockState): { settings: UiSettin
 function route(call: MockCall, state: MockState): unknown {
   if (call.path.startsWith('/health')) return { ok: true, port: 8787, data_dir: '/tmp/mostiq-test' };
   if (call.path.startsWith('/mm/session')) return { mm_url: 'https://mm.example.test', has_session: true, status: 'connected' };
-  if (call.path.startsWith('/me')) return { me_id: 'u-me', username: 'me' };
+  if (call.path.startsWith('/me')) return state.me;
   if (call.path.startsWith('/inbox')) return { threads: state.threads };
   if (call.path.startsWith('/search/visited')) return { ok: true, visited: [] };
   if (call.path.startsWith('/search')) return { hits: state.hits };

@@ -96,26 +96,29 @@ describe('Sticky Passport & Панель Паспорта', () => {
   });
 });
 
-describe('Burst Coalescing', () => {
-  it('сворачивает серию сообщений и раскрывает в один клик', async () => {
+describe('Визуальная группировка сообщений в ленте', () => {
+  it('показывает все сообщения серии в чате с groupPosition без аккордеона', async () => {
     renderApp();
-    const toggle = await screen.findByTestId('burst-toggle');
-    expect(toggle.textContent).toContain('4 сообщения от Иван');
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByText('Сборка упала')).toBeNull();
+    await screen.findByText('Сборка упала');
+    expect(screen.queryByTestId('burst-toggle')).toBeNull();
+    expect(screen.getByText('Логи тут')).toBeTruthy();
+    expect(screen.getByText('Откатил коммит')).toBeTruthy();
+    expect(screen.getByText('Проверьте стенд')).toBeTruthy();
     expect(screen.getByText('Стенд свободен, запускаю')).toBeTruthy();
 
-    fireEvent.click(toggle);
-    await screen.findByText('Сборка упала');
-    expect(screen.getByText('Проверьте стенд')).toBeTruthy();
-    expect(screen.getByTestId('burst-toggle').getAttribute('aria-expanded')).toBe('true');
+    const rows = document.querySelectorAll('.feed-row');
+    expect(Array.from(rows).map((el) => el.getAttribute('data-group-position'))).toEqual([
+      'first', 'middle', 'middle', 'last', 'single',
+    ]);
+    expect(rows[0]?.getAttribute('data-self')).toBe('false');
+    expect(rows[4]?.getAttribute('data-self')).toBe('true');
   });
 });
 
 describe('Persistent Search Workspace & Cmd+K', () => {
   it('ищет по тредам, помечает hit как visited и сохраняет состояние при переключении вкладок', async () => {
     const mock = renderApp();
-    await screen.findByTestId('sticky-passport');
+    await screen.findByTestId('sticky-passport-title');
 
     fireEvent.keyDown(window, { key: 'k', metaKey: true });
     const workspace = await screen.findByTestId('search-workspace');
@@ -142,7 +145,7 @@ describe('Persistent Search Workspace & Cmd+K', () => {
 describe('Настройки: Channel alert/mute, Anti-Noise & LLM (has_token)', () => {
   it('управляет каналами, 4-уровневым Anti-Noise и LLM-конфигурацией без утечки токена', async () => {
     const mock = renderApp();
-    await screen.findByTestId('sticky-passport');
+    await screen.findByTestId('sticky-passport-title');
 
     fireEvent.click(within(screen.getByTestId('side-panel')).getByRole('tab', { name: 'Настройки' }));
     const settings = await screen.findByTestId('settings-panel');
@@ -189,7 +192,7 @@ describe('Настройки: Channel alert/mute, Anti-Noise & LLM (has_token)',
 
   it('помечает тред «Ответил» и «Ответ не требуется» через TriageBar', async () => {
     const mock = renderApp();
-    await screen.findByTestId('sticky-passport');
+    await screen.findByTestId('sticky-passport-title');
 
     fireEvent.click(screen.getByTestId('triage-answered-btn'));
     await waitFor(() => {

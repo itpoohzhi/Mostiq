@@ -1,15 +1,15 @@
-import type { UiTheme } from '../theme';
+import { normalizeTheme, type UiTheme, type UiThemeInput } from '../theme';
 
 export interface ThemeQuickToggleProps {
-  theme: UiTheme;
+  theme: UiThemeInput;
   onChange: (theme: UiTheme) => void;
   disabled?: boolean;
   compact?: boolean;
 }
 
-const THEME_OPTIONS: ReadonlyArray<{ id: UiTheme; label: string }> = [
-  { id: 'mattermost', label: 'Mattermost' },
-  { id: 'sber', label: 'Сбер' },
+const THEME_OPTIONS: ReadonlyArray<{ id: UiTheme; testId: string; label: string }> = [
+  { id: 'mattermost-denim', testId: 'theme-toggle-mattermost', label: 'Mattermost' },
+  { id: 'sber-corporate', testId: 'theme-toggle-sber', label: 'Сбер' },
 ];
 
 /** Controlled segmented toggle for switching between supported UI themes. */
@@ -19,6 +19,7 @@ export function ThemeQuickToggle({
   disabled = false,
   compact = false,
 }: ThemeQuickToggleProps) {
+  const activeId = normalizeTheme(theme);
   return (
     <div
       className={compact ? 'theme-quick-toggle is-compact' : 'theme-quick-toggle'}
@@ -27,13 +28,13 @@ export function ThemeQuickToggle({
       aria-label="Тема интерфейса"
     >
       {THEME_OPTIONS.map((option) => {
-        const active = theme === option.id;
+        const active = activeId === option.id;
         return (
           <button
             key={option.id}
             type="button"
             className={active ? 'theme-quick-toggle__btn is-active' : 'theme-quick-toggle__btn'}
-            data-testid={`theme-toggle-${option.id}`}
+            data-testid={option.testId}
             aria-pressed={active}
             aria-label={option.label}
             disabled={disabled}

@@ -67,19 +67,40 @@
 .thread-list .thread-meta { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--space-1); min-width: 0; }
 .thread-list .channel-active-title { display: flex; align-items: center; gap: var(--space-1); }
 
-:root:not([data-theme="sber"]) .thread-list :is(.reply-pill, .status-pill, .alert-badge, .muted-badge),
-:root:not([data-theme="sber"]) .rail-pane :is(.reply-pill, .status-pill, .alert-badge, .muted-badge) {
+:root[data-theme="mattermost-denim"] .thread-list :is(.reply-pill, .status-pill, .alert-badge, .muted-badge),
+:root[data-theme="mattermost-onyx"] .thread-list :is(.reply-pill, .status-pill, .alert-badge, .muted-badge),
+:root[data-theme="mattermost"] .thread-list :is(.reply-pill, .status-pill, .alert-badge, .muted-badge),
+:root[data-theme="mattermost-denim"] .rail-pane :is(.reply-pill, .status-pill, .alert-badge, .muted-badge),
+:root[data-theme="mattermost-onyx"] .rail-pane :is(.reply-pill, .status-pill, .alert-badge, .muted-badge),
+:root[data-theme="mattermost"] .rail-pane :is(.reply-pill, .status-pill, .alert-badge, .muted-badge) {
   background: transparent;
   border-color: transparent;
   padding-inline: 0;
 }
 
-:root:not([data-theme="sber"]) :is(.thread-list, .rail-pane) :is(.reply-pill.wait, .status-pill--wait) { color: var(--rail-status-wait); }
-:root:not([data-theme="sber"]) :is(.thread-list, .rail-pane) :is(.reply-pill.mine, .status-pill--done) { color: var(--rail-status-done); }
-:root:not([data-theme="sber"]) :is(.thread-list, .rail-pane) :is(.reply-pill.skip, .status-pill--muted, .status-pill--neutral, .muted-badge) { color: var(--rail-text-muted); }
-:root:not([data-theme="sber"]) :is(.thread-list, .rail-pane) .status-pill--info { color: var(--rail-text); }
-:root:not([data-theme="sber"]) :is(.thread-list, .rail-pane) :is(.alert-badge, .status-pill--danger) { color: var(--rail-status-danger); }
-:root:not([data-theme="sber"]) :is(.thread-list, .rail-pane) .badge { background: var(--surface-primary); color: var(--accent-text); }
+:root[data-theme="mattermost-denim"] :is(.thread-list, .rail-pane) :is(.reply-pill.wait, .status-pill--wait),
+:root[data-theme="mattermost-onyx"] :is(.thread-list, .rail-pane) :is(.reply-pill.wait, .status-pill--wait),
+:root[data-theme="mattermost"] :is(.thread-list, .rail-pane) :is(.reply-pill.wait, .status-pill--wait) { color: var(--rail-status-wait); }
+
+:root[data-theme="mattermost-denim"] :is(.thread-list, .rail-pane) :is(.reply-pill.mine, .status-pill--done),
+:root[data-theme="mattermost-onyx"] :is(.thread-list, .rail-pane) :is(.reply-pill.mine, .status-pill--done),
+:root[data-theme="mattermost"] :is(.thread-list, .rail-pane) :is(.reply-pill.mine, .status-pill--done) { color: var(--rail-status-done); }
+
+:root[data-theme="mattermost-denim"] :is(.thread-list, .rail-pane) :is(.reply-pill.skip, .status-pill--muted, .status-pill--neutral, .muted-badge),
+:root[data-theme="mattermost-onyx"] :is(.thread-list, .rail-pane) :is(.reply-pill.skip, .status-pill--muted, .status-pill--neutral, .muted-badge),
+:root[data-theme="mattermost"] :is(.thread-list, .rail-pane) :is(.reply-pill.skip, .status-pill--muted, .status-pill--neutral, .muted-badge) { color: var(--rail-text-muted); }
+
+:root[data-theme="mattermost-denim"] :is(.thread-list, .rail-pane) .status-pill--info,
+:root[data-theme="mattermost-onyx"] :is(.thread-list, .rail-pane) .status-pill--info,
+:root[data-theme="mattermost"] :is(.thread-list, .rail-pane) .status-pill--info { color: var(--rail-text); }
+
+:root[data-theme="mattermost-denim"] :is(.thread-list, .rail-pane) :is(.alert-badge, .status-pill--danger),
+:root[data-theme="mattermost-onyx"] :is(.thread-list, .rail-pane) :is(.alert-badge, .status-pill--danger),
+:root[data-theme="mattermost"] :is(.thread-list, .rail-pane) :is(.alert-badge, .status-pill--danger) { color: var(--rail-status-danger); }
+
+:root[data-theme="mattermost-denim"] :is(.thread-list, .rail-pane) .badge,
+:root[data-theme="mattermost-onyx"] :is(.thread-list, .rail-pane) .badge,
+:root[data-theme="mattermost"] :is(.thread-list, .rail-pane) .badge { background: var(--surface-primary); color: var(--accent-text); }
 
 .empty-card {
   border: 1px dashed var(--border-default);
@@ -104,6 +125,7 @@
 .banner { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius-card); border: 1px solid var(--border-default); font-size: 13px; }
 .banner-error, .banner--error { background: var(--badge-danger-bg); color: var(--badge-danger-fg); border-color: var(--status-danger); }
 .banner-notice, .banner--notice { background: var(--accent-soft-bg); color: var(--accent-text); border-color: var(--accent-bar); }
+.self-unknown-banner { margin-bottom: var(--space-2); }
 .banner__icon, .toast__icon { flex-shrink: 0; }
 .banner__text, .toast__body { flex: 1 1 auto; min-width: 0; }
 .banner__action { min-height: 28px; padding: var(--space-1) var(--space-3); border-radius: var(--radius-control); border: 1px solid currentColor; background: var(--surface-primary); color: inherit; font-size: 12px; font-weight: 600; flex-shrink: 0; }

@@ -28,6 +28,7 @@ import {
   fetchLlmSettings,
   fetchNotificationSettings,
   fetchUiSettings,
+  fetchUiSettingsV2,
   listMuteRules,
   replayMuteRules,
   testLlmSettings,
@@ -36,6 +37,7 @@ import {
   updateLlmSettings,
   updateNotificationSettings,
   updateUiSettings,
+  updateUiSettingsV2,
 } from './api/settings';
 import type {
   MuteRule,
@@ -74,6 +76,8 @@ export const api = {
   getUiSettings: fetchUiSettings,
   saveUiSettings: updateUiSettings,
   updateUiSettings,
+  uiSettingsV2: fetchUiSettingsV2,
+  saveUiSettingsV2: updateUiSettingsV2,
   getNotificationPolicy: fetchNotificationSettings,
   saveNotificationPolicy: updateNotificationSettings,
   updateChannelNotifications,

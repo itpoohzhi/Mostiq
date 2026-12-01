@@ -95,7 +95,7 @@ export function parseEventFrame(frame) {
   return type ? { ...payload, type } : null;
 }
 
-// Подписка на Core SSE `/api/v1/events` с автопереподключением.
+// Подписка на Core SSE `/api/v1/events/stream` с автопереподключением.
 export function createEventStream({ baseUrl, getToken, onEvent, onOpen, fetchImpl = fetch, retryMs = 1500 }) {
   let controller = null;
   let timer = null;
@@ -105,7 +105,7 @@ export function createEventStream({ baseUrl, getToken, onEvent, onOpen, fetchImp
     timer = null;
     controller = new AbortController();
     try {
-      const url = `${baseUrl}${API_PREFIX}/events`;
+      const url = `${baseUrl}${API_PREFIX}/events/stream`;
       if (!isLoopbackUrl(url)) throw new Error('Запрещён не-loopback адрес Core');
       const token = getToken();
       const res = await fetchImpl(url, {

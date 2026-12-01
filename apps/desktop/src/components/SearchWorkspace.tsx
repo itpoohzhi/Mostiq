@@ -72,7 +72,7 @@ export default function SearchWorkspace({
             checked={llmAssist}
             onChange={(event) => onLlmAssistChange(event.target.checked)}
           />
-          LLM-ассистент (llm=1)
+          LLM-ассистент
         </label>
       </div>
       {error && (

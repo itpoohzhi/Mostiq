@@ -1,4 +1,5 @@
 import { apiFetch } from './client';
+import uiPresets from '../../../../packages/mostiq-core/src/ui-presets.json';
 import type {
   ChannelNotificationSetting,
   LlmSettings,
@@ -8,6 +9,7 @@ import type {
   NotificationSettings,
   ReplayResult,
   UiSettings,
+  UiSettingsV2Response,
 } from './types';
 
 const enc = encodeURIComponent;
@@ -78,6 +80,61 @@ export async function fetchUiSettings(): Promise<UiSettings> {
 
 export async function updateUiSettings(patch: Partial<UiSettings>): Promise<UiSettings> {
   return patchSettingsRecord<UiSettings>('/settings/ui', patch);
+}
+
+type V2Settings = UiSettingsV2Response['settings'];
+export interface UiSettingsV2Result {
+  settings: V2Settings;
+  capabilities?: UiSettingsV2Response['capabilities'];
+  rev?: number;
+  degraded_legacy_core: boolean;
+}
+export type UiSettingsV2Patch = { theme?: string; appearance?: Partial<V2Settings['appearance']> };
+
+// Legacy fallback is read-only: it normalizes the response and never writes to core.
+function normalizeUiSettingsV2(payload: unknown): UiSettingsV2Result {
+  const root = (payload ?? {}) as Record<string, unknown>;
+  const nested = root.settings && typeof root.settings === 'object' && !Array.isArray(root.settings)
+    ? root.settings as Record<string, unknown>
+    : root;
+  if (nested.schema_version === 2 && nested.appearance && typeof nested.appearance === 'object'
+    && !Array.isArray(nested.appearance)) {
+    return {
+      settings: nested as unknown as V2Settings,
+      capabilities: root.capabilities as UiSettingsV2Response['capabilities'] | undefined,
+      rev: typeof root.rev === 'number' ? root.rev : undefined,
+      degraded_legacy_core: false,
+    };
+  }
+  const legacy = typeof nested.theme === 'string' ? nested.theme : '';
+  const aliases = uiPresets.legacyAliasMap as Record<string, string>;
+  const theme = uiPresets.presets.some((preset) => preset.id === legacy)
+    ? legacy
+    : aliases[legacy] ?? uiPresets.defaultPresetId;
+  const preset = uiPresets.presets.find((item) => item.id === theme)
+    ?? uiPresets.presets[0];
+  return {
+    settings: {
+      schema_version: 2,
+      theme,
+      appearance: { ...preset.bundle, overrides: {} } as V2Settings['appearance'],
+    },
+    capabilities: root.capabilities as UiSettingsV2Response['capabilities'] | undefined,
+    rev: typeof root.rev === 'number' ? root.rev : undefined,
+    degraded_legacy_core: true,
+  };
+}
+
+export async function fetchUiSettingsV2(): Promise<UiSettingsV2Result> {
+  return normalizeUiSettingsV2(await apiFetch<unknown>('/settings/ui?schema=2'));
+}
+
+export async function updateUiSettingsV2(patch: UiSettingsV2Patch): Promise<UiSettingsV2Result> {
+  const raw = await apiFetch<unknown>('/settings/ui', {
+    method: 'PATCH',
+    body: { schema_version: 2, ...patch },
+  });
+  return normalizeUiSettingsV2(raw);
 }
 
 export function testLlmSettings(payload: LlmSettingsUpdate = {}): Promise<Record<string, unknown>> {

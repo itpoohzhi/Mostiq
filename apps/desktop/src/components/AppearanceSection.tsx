@@ -1,8 +1,8 @@
 import { useRef, type KeyboardEvent } from 'react';
-import type { UiTheme } from '../theme';
+import { normalizeTheme, type UiTheme, type UiThemeInput } from '../theme';
 
 export interface AppearanceSectionProps {
-  theme: UiTheme;
+  theme: UiThemeInput;
   onChange: (theme: UiTheme) => void;
   statusText?: string | null;
   disabled?: boolean;
@@ -18,14 +18,14 @@ interface ThemeCardOption {
 
 const THEME_CARDS: readonly ThemeCardOption[] = [
   {
-    id: 'mattermost',
+    id: 'mattermost-denim',
     testId: 'theme-option-mattermost',
     title: 'Mattermost (Denim)',
     description: 'Классический тёмно-синий сайдбар и светлая лента',
     swatches: ['theme-swatch--mm-rail', 'theme-swatch--mm-surface', 'theme-swatch--mm-accent'],
   },
   {
-    id: 'sber',
+    id: 'sber-corporate',
     testId: 'theme-option-sber',
     title: 'Сбер (корпоративная)',
     description: 'Светло-зелёный рельс и корпоративная палитра WebAccess / GigaRC',
@@ -76,6 +76,7 @@ function ThemeOptionCard({ option, checked, disabled, cardRef, onSelect, onKeyDo
 /** Settings section for selecting and previewing the desktop UI theme. */
 export function AppearanceSection({ theme, onChange, statusText = null, disabled = false }: AppearanceSectionProps) {
   const cardRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const activeId = normalizeTheme(theme);
 
   const handleKeyDown = (index: number, optionId: UiTheme, e: KeyboardEvent<HTMLButtonElement>) => {
     if (disabled) return;
@@ -99,7 +100,7 @@ export function AppearanceSection({ theme, onChange, statusText = null, disabled
           <ThemeOptionCard
             key={option.id}
             option={option}
-            checked={theme === option.id}
+            checked={activeId === option.id}
             disabled={disabled}
             cardRef={(el) => { cardRefs.current[index] = el; }}
             onSelect={() => onChange(option.id)}

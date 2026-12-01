@@ -1,0 +1,154 @@
+/* Telegram Classic (light theme with green outgoing bubbles) */
+:root[data-theme="telegram-classic"] {
+  color-scheme: light;
+
+  /* Page & surfaces */
+  --bg-page: #e7ebf0;
+  --bg-overlay: rgba(28, 36, 43, 0.45);
+  --surface-primary: #ffffff;
+  --surface-secondary: #f4f6f8;
+  --surface-raised: #ffffff;
+  --surface-input: #ffffff;
+  --surface-hover: #eef3f7;
+  --surface-active: #e3f0fc;
+  --surface-mine: #effdde;
+  --surface-burst: #f4f6f8;
+
+  /* Message bubbles */
+  --bubble-bg-self: #effdde;
+  --bubble-bg-other: #ffffff;
+  --bubble-border-self: rgba(48, 104, 43, 0.24);
+  --bubble-border-other: #d5dce3;
+
+  /* Borders */
+  --border-subtle: #dce2e8;
+  --border-default: #cbd4dc;
+  --border-strong: #76838f;
+  --border-focus: #1a6ec7;
+
+  /* Text */
+  --text-primary: #1c242b;
+  --text-secondary: #4e5a65;
+  --text-muted: #596672;
+  --text-caption: #4e5a65;
+  --text-placeholder: #63717c;
+  --text-inverse: #ffffff;
+  --text-link: #1665b8;
+
+  /* Accent (button foregrounds remain WCAG AA on their backgrounds) */
+  --accent-primary: #3390ec;
+  --accent-hover: #217cd6;
+  --accent-active: #1a6ec7;
+  --accent-btn-bg: #1a6ec7;
+  --accent-btn-hover: #185fa9;
+  --accent-btn-active: #144f8d;
+  --accent-btn-fg: #ffffff;
+  --accent-text: #1665b8;
+  --accent-soft-bg: #e7f2fd;
+  --accent-bar: #3390ec;
+
+  /* Topbar */
+  --topbar-bg: #ffffff;
+  --topbar-border: #d7dee5;
+  --topbar-fg: #1c242b;
+  --topbar-muted: #55616d;
+  --topbar-btn-bg: #f1f4f7;
+  --topbar-btn-border: #c6d0d9;
+  --topbar-btn-hover: #e4edf5;
+  --topbar-toggle-bg: #edf2f6;
+  --topbar-toggle-active-bg: #dcecfb;
+  --topbar-toggle-active-fg: #1c242b;
+
+  /* Rail / sidebar */
+  --rail-bg: #ffffff;
+  --rail-bg-top: #ffffff;
+  --rail-bg-mid: #ffffff;
+  --rail-bg-bottom: #ffffff;
+  --rail-border: #d9e0e6;
+  --rail-text: #1c242b;
+  --rail-text-muted: #55616d;
+  --rail-hover: #f0f4f8;
+  --rail-active: #e3f0fc;
+  --rail-active-bar: #3390ec;
+  --rail-status-wait: #805500;
+  --rail-status-done: #1b6e3c;
+  --rail-status-danger: #b43737;
+
+  /* Statuses & badges */
+  --status-success: #1b6e3c;
+  --status-warning: #805500;
+  --status-danger: #b43737;
+  --status-info: #1665b8;
+  --status-neutral: #4e5a65;
+  --status-success-dot: #2b914f;
+  --status-warning-dot: #a56f00;
+  --status-danger-dot: #d34b4b;
+  --badge-neutral-bg: #edf0f3;
+  --badge-neutral-fg: #1c242b;
+  --badge-info-bg: #e5f1fd;
+  --badge-info-fg: #1665b8;
+  --badge-wait-bg: #fbf0d8;
+  --badge-wait-fg: #805500;
+  --badge-done-bg: #e4f4e6;
+  --badge-done-fg: #1b6e3c;
+  --badge-danger-bg: #fbe8e8;
+  --badge-danger-fg: #b43737;
+  --badge-muted-bg: #eceff1;
+  --badge-muted-fg: #55616d;
+
+  /* Visited state */
+  --visited-bg: #f1eafb;
+  --visited-border: #7952a6;
+  --visited-fg: #5b3783;
+
+  /* Deterministic author palette (WCAG AA >= 4.5:1 with white) */
+  --author-fg: #ffffff;
+  --author-1: #1a6ec7;
+  --author-2: #14734a;
+  --author-3: #8b5700;
+  --author-4: #bd3544;
+  --author-5: #6b3fa0;
+  --author-6: #0c6e7a;
+  --author-7: #a62b6d;
+  --author-8: #3e4f7a;
+
+  /* Radii, shadows & typography */
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-modal: 12px;
+  --radius-pill: 18px;
+  --shadow-card: none;
+  --shadow-raised: 0 2px 8px rgba(28, 36, 43, 0.10);
+  --shadow-modal: 0 18px 40px rgba(28, 36, 43, 0.20);
+  --shadow-focus: 0 0 0 3px rgba(26, 110, 199, 0.25);
+  --font-sans: 'Open Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, monospace;
+
+  /* Legacy aliases */
+  --bg-panel: var(--surface-primary);
+  --bg-panel-2: var(--surface-secondary);
+  --bg-input: var(--surface-input);
+  --bg-active: var(--surface-active);
+  --bg-mine: var(--surface-mine);
+  --bg-burst: var(--surface-burst);
+  --bg-burst-mine: var(--surface-mine);
+  --fg-default: var(--text-primary);
+  --fg-primary: var(--text-primary);
+  --fg-muted: var(--text-muted);
+  --fg-subtle: var(--text-placeholder);
+  --fg-inverse: var(--text-inverse);
+  --fg-success: var(--status-success);
+  --fg-warning: var(--status-warning);
+  --fg-danger: var(--status-danger);
+  --accent-soft: var(--accent-soft-bg);
+  --accent-visited: var(--visited-fg);
+  --border-success: var(--status-success);
+  --border-warning: var(--status-warning);
+  --alert-bg: var(--badge-danger-bg);
+  --alert-fg: var(--badge-danger-fg);
+  --muted-bg: var(--badge-muted-bg);
+  --muted-fg: var(--badge-muted-fg);
+  --pill-done-bg: var(--badge-done-bg);
+  --pill-wait-bg: var(--badge-wait-bg);
+  --shadow-passport: var(--shadow-raised);
+}

@@ -1,0 +1,154 @@
+/* Mattermost Onyx (dark theme, WCAG AA >= 4.5:1 text & >= 3:1 UI) */
+:root[data-theme="mattermost-onyx"] {
+  color-scheme: dark;
+
+  /* Page & surfaces */
+  --bg-page: #191b1f;
+  --bg-overlay: rgba(8, 10, 14, 0.65);
+  --surface-primary: #1e2126;
+  --surface-secondary: #252930;
+  --surface-raised: #292d35;
+  --surface-input: #1b1e23;
+  --surface-hover: #2b3039;
+  --surface-active: #22324f;
+  --surface-mine: #24385c;
+  --surface-burst: #252930;
+
+  /* Message bubbles */
+  --bubble-bg-self: #24385c;
+  --bubble-bg-other: #262a31;
+  --bubble-border-self: rgba(110, 160, 255, 0.28);
+  --bubble-border-other: rgba(235, 237, 240, 0.14);
+
+  /* Borders */
+  --border-subtle: rgba(235, 237, 240, 0.12);
+  --border-default: rgba(235, 237, 240, 0.18);
+  --border-strong: #78808f;
+  --border-focus: #6ea0ff;
+
+  /* Text */
+  --text-primary: #ebedf0;
+  --text-secondary: #b9bec7;
+  --text-muted: #9aa0aa;
+  --text-caption: #b9bec7;
+  --text-placeholder: #9aa0aa;
+  --text-inverse: #0d1117;
+  --text-link: #7eb0ff;
+
+  /* Accent (#0d1117 on #4c86f9 = 5.48:1; on #6ea0ff = 7.33:1) */
+  --accent-primary: #4c86f9;
+  --accent-hover: #6ea0ff;
+  --accent-active: #8ab3ff;
+  --accent-btn-bg: #4c86f9;
+  --accent-btn-hover: #6ea0ff;
+  --accent-btn-active: #8ab3ff;
+  --accent-btn-fg: #0d1117;
+  --accent-text: #7eb0ff;
+  --accent-soft-bg: #1d2d4a;
+  --accent-bar: #4c86f9;
+
+  /* Topbar */
+  --topbar-bg: #111317;
+  --topbar-border: #252930;
+  --topbar-fg: #ebedf0;
+  --topbar-muted: #a6adb8;
+  --topbar-btn-bg: rgba(235, 237, 240, 0.08);
+  --topbar-btn-border: rgba(235, 237, 240, 0.24);
+  --topbar-btn-hover: rgba(235, 237, 240, 0.15);
+  --topbar-toggle-bg: rgba(235, 237, 240, 0.08);
+  --topbar-toggle-active-bg: #293956;
+  --topbar-toggle-active-fg: #ebedf0;
+
+  /* Rail / sidebar */
+  --rail-bg: #14161a;
+  --rail-bg-top: #14161a;
+  --rail-bg-mid: #14161a;
+  --rail-bg-bottom: #14161a;
+  --rail-border: #23272e;
+  --rail-text: #ebedf0;
+  --rail-text-muted: #9fa6b2;
+  --rail-hover: rgba(235, 237, 240, 0.08);
+  --rail-active: rgba(76, 134, 249, 0.22);
+  --rail-active-bar: #6ea0ff;
+  --rail-status-wait: #f5c451;
+  --rail-status-done: #57d6a2;
+  --rail-status-danger: #ff8b8e;
+
+  /* Statuses & badges */
+  --status-success: #57d6a2;
+  --status-warning: #f5c451;
+  --status-danger: #ff8588;
+  --status-info: #7eb0ff;
+  --status-neutral: #b9bec7;
+  --status-success-dot: #45cc94;
+  --status-warning-dot: #f5c451;
+  --status-danger-dot: #ff7578;
+  --badge-neutral-bg: #2e333c;
+  --badge-neutral-fg: #ebedf0;
+  --badge-info-bg: #1d2f52;
+  --badge-info-fg: #9bc2ff;
+  --badge-wait-bg: #3b2e12;
+  --badge-wait-fg: #fbd06d;
+  --badge-done-bg: #153629;
+  --badge-done-fg: #7be5b8;
+  --badge-danger-bg: #421d20;
+  --badge-danger-fg: #ffa6a9;
+  --badge-muted-bg: #2b3038;
+  --badge-muted-fg: #c4c9d1;
+
+  /* Visited state */
+  --visited-bg: #2e2245;
+  --visited-border: #9e7be6;
+  --visited-fg: #d4beff;
+
+  /* Deterministic author avatar palette (WCAG AA >= 4.5:1 with #111317) */
+  --author-fg: #111317;
+  --author-1: #7eb0ff;
+  --author-2: #62d9a8;
+  --author-3: #f2bd5c;
+  --author-4: #ff8f99;
+  --author-5: #c39bff;
+  --author-6: #5ed1dc;
+  --author-7: #f58ec5;
+  --author-8: #9fb5d1;
+
+  /* Radii, shadows & typography */
+  --radius-control: 4px;
+  --radius-card: 8px;
+  --radius-modal: 8px;
+  --radius-pill: 12px;
+  --shadow-card: none;
+  --shadow-raised: 0 2px 8px rgba(0, 0, 0, 0.36);
+  --shadow-modal: 0 18px 40px rgba(0, 0, 0, 0.52);
+  --shadow-focus: 0 0 0 3px rgba(110, 160, 255, 0.32);
+  --font-sans: 'Open Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, monospace;
+
+  /* Legacy aliases */
+  --bg-panel: var(--surface-primary);
+  --bg-panel-2: var(--surface-secondary);
+  --bg-input: var(--surface-input);
+  --bg-active: var(--surface-active);
+  --bg-mine: var(--surface-mine);
+  --bg-burst: var(--surface-burst);
+  --bg-burst-mine: var(--surface-mine);
+  --fg-default: var(--text-primary);
+  --fg-primary: var(--text-primary);
+  --fg-muted: var(--text-muted);
+  --fg-subtle: var(--text-placeholder);
+  --fg-inverse: var(--text-inverse);
+  --fg-success: var(--status-success);
+  --fg-warning: var(--status-warning);
+  --fg-danger: var(--status-danger);
+  --accent-soft: var(--accent-soft-bg);
+  --accent-visited: var(--visited-fg);
+  --border-success: var(--status-success);
+  --border-warning: var(--status-warning);
+  --alert-bg: var(--badge-danger-bg);
+  --alert-fg: var(--badge-danger-fg);
+  --muted-bg: var(--badge-muted-bg);
+  --muted-fg: var(--badge-muted-fg);
+  --pill-done-bg: var(--badge-done-bg);
+  --pill-wait-bg: var(--badge-wait-bg);
+  --shadow-passport: var(--shadow-raised);
+}

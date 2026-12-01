@@ -69,6 +69,24 @@ export function normalizeChannel(raw, { meId = '', users = new Map() } = {}) {
   };
 }
 
+// Whitelist props: только reply_to_post_id / root_id / attachments. permalink и URL-ключи не копируем.
+function safeProps(raw, rootId) {
+  const props = pick(raw, ['props'], {});
+  const src = props && typeof props === 'object' && !Array.isArray(props) ? props : {};
+  const out = {};
+  if (typeof src.reply_to_post_id === 'string' && src.reply_to_post_id !== '') {
+    out.reply_to_post_id = src.reply_to_post_id;
+  }
+  if (rootId) out.root_id = rootId;
+  if (Array.isArray(src.attachments)) out.attachments = src.attachments;
+  return out;
+}
+
+function safeFileIds(raw) {
+  const ids = pick(raw, ['file_ids'], []);
+  return Array.isArray(ids) ? ids.filter((v) => typeof v === 'string' && v !== '') : [];
+}
+
 export function normalizePost(raw) {
   const id = str(pick(raw, ['id', 'post_id']));
   if (!id) return null;
@@ -76,6 +94,7 @@ export function normalizePost(raw) {
   const message = str(pick(raw, ['message', 'text', 'message_text']));
   return {
     id,
+    root_id: rootId,
     thread_id: rootId || id,
     channel_id: str(pick(raw, ['channel_id', 'channelId'])),
     user_id: str(pick(raw, ['user_id', 'userId', 'author_id'])),
@@ -84,8 +103,8 @@ export function normalizePost(raw) {
     message,
     message_lower: lower(message),
     type: str(pick(raw, ['type', 'post_type'])),
-    props_json: jsonText(pick(raw, ['props'], {}), {}),
-    file_ids_json: jsonText(pick(raw, ['file_ids'], []), []),
+    props_json: jsonText(safeProps(raw, rootId), {}),
+    file_ids_json: jsonText(safeFileIds(raw), []),
     raw_json: jsonText(raw, {}),
   };
 }

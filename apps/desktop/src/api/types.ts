@@ -1,4 +1,4 @@
-import type { UiTheme } from '../theme';
+import type { UiTheme, UiThemeInput } from '../theme';
 
 export type TabKey = 'needs_reply' | 'mentions' | 'active' | 'pinned' | 'muted';
 
@@ -10,17 +10,13 @@ export const TABS: { key: TabKey; label: string }[] = [
   { key: 'muted', label: 'Замьюченные' },
 ];
 
-export interface RequestOptions {
-  method?: string;
-  body?: unknown;
-}
+export interface RequestOptions { method?: string; body?: unknown }
 
 export interface CoreStatus {
   state: 'starting' | 'ready' | 'stopped' | 'error';
   port: number;
   pid: number | null;
-  dataDir: string;
-  restarts: number;
+  dataDir: string; restarts: number;
 }
 
 export interface CoreEvent {
@@ -31,6 +27,7 @@ export interface CoreEvent {
   priority?: 'low' | 'normal' | 'high';
   scope?: string;
   settings?: unknown;
+  rev?: number;
 }
 
 export interface MmBridge {
@@ -48,8 +45,7 @@ export interface ChannelSummary {
   notify_enabled?: number;
   sound_enabled?: number;
   is_alert?: number;
-  threads_count: number;
-  unread_count: number;
+  threads_count: number; unread_count: number;
   last_post_at?: number;
 }
 
@@ -81,8 +77,15 @@ export interface ThreadMessage {
   text: string;
   ts: number;
   user_id?: string;
-  is_me?: boolean;
+  is_me?: boolean | null;
   seq?: number;
+  root_id?: string;
+  props?: Record<string, unknown>;
+  file_ids?: string[];
+  reply_to_post_id?: string;
+  reply_to_author?: string;
+  reply_to_excerpt?: string;
+  reply_to_missing?: boolean;
 }
 
 export interface ThreadPassport {
@@ -92,8 +95,7 @@ export interface ThreadPassport {
   title_source: 'manual' | 'auto' | 'llm';
   gist: string;
   pains: string[];
-  points?: string[];
-  tags?: string[];
+  points?: string[]; tags?: string[];
   owner?: string | null;
   next_step?: string | null;
   participants?: string[];
@@ -119,7 +121,10 @@ export interface ThreadDetail {
   total_posts?: number;
   has_more_before?: boolean;
   oldest_seq?: number | null;
+  me_user_id?: string | null;
 }
+
+export type ThreadView = ThreadDetail;
 
 export interface SearchHit {
   thread_id: string;
@@ -169,8 +174,7 @@ export interface ExplainResult {
 export interface ReplayResult {
   dry_run: boolean;
   affected: number;
-  muted: number;
-  restored: number;
+  muted: number; restored: number;
   samples: { thread_id: string; title: string; decision: string }[];
 }
 
@@ -204,11 +208,31 @@ export interface LlmSettingsUpdate {
   token?: string;
 }
 
-export type { UiTheme };
+export type { UiTheme, UiThemeInput };
 
-export interface UiSettings {
-  theme: UiTheme;
+export type SidebarMode = 'compact' | 'normal' | 'wide';
+export type FeedStyle = 'bubbles' | 'list';
+export type UiDensity = 'compact' | 'cozy' | 'roomy';
+export type BubbleRadius = 'sharp' | 'soft' | 'round';
+export type ContrastMode = 'normal' | 'high';
+
+export interface UiAppearance {
+  sidebar_mode: SidebarMode;
+  feed_style: FeedStyle;
+  density: UiDensity;
+  bubble_radius: BubbleRadius;
+  bubble_tails: boolean;
+  contrast: ContrastMode;
+  overrides: Record<string, string>;
 }
+
+export interface UiSettingsV2Response {
+  settings: { schema_version: 2; theme: string; appearance: UiAppearance };
+  capabilities: { schema: number; overrides: boolean; presets: string[] };
+  rev: number;
+}
+
+export interface UiSettings { theme: UiThemeInput }
 
 export interface MeInfo {
   id: string;
@@ -227,7 +251,5 @@ export interface NotificationItem {
 }
 
 declare global {
-  interface Window {
-    mmApi?: MmBridge;
-  }
+  interface Window { mmApi?: MmBridge }
 }
