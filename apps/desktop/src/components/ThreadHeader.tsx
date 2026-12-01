@@ -1,20 +1,22 @@
-// Шапка текущего чата/треда: заголовок, канал, бейджи alert/mute, AI-саммаризация и меню «три точки».
-// StickyPassport рендерится внутри (data-testid="sticky-passport" сохранён) для совместимости
-// с gui.test.tsx и App.test.tsx: sticky остаётся потомком .thread-pane при замене в App.
-import StickyPassport, { type ExtendedPassport } from './StickyPassport';
+import { useState } from 'react';
+import type { ExtendedPassport } from '../api';
 import { displayChannelLabel, displayThreadTitle } from '../lib/displayLabel';
-import { AlertTriangleIcon, BellOffIcon, HashIcon, MessageSquareIcon } from './icons';
+import { formatThreadStatusLabel } from '../lib/statusLabels';
+import { AlertTriangleIcon, BellOffIcon, CopyIcon, HashIcon, LockIcon, MessageSquareIcon, UnlockIcon } from './icons';
 import { DotMenu } from './menu/DotMenu';
-import { buildThreadMenuItems, type ThreadMenuEntry } from './menu/threadMenuItems';
-import type { UndoNoticeFn } from './menu/menuActions';
+import { buildThreadMenuItems } from './menu/threadMenuItems';
+import { copyToClipboardSafe, type UndoNoticeFn } from './menu/menuActions';
 
 export interface ThreadHeaderProps {
   passport: ExtendedPassport | null;
   isAlert?: boolean;
   isMuted?: boolean;
   enriching?: boolean;
+  rightPanelOpen?: boolean;
   onSummarize?: () => void;
   onOpenPassport: () => void;
+  onSavePassport?: (patch: Record<string, unknown>) => void;
+  onExplain?: () => void;
   mmUrl?: string;
   postId?: string;
   channelId?: string;
@@ -28,66 +30,89 @@ export interface ThreadHeaderProps {
   onUndoNotice?: UndoNoticeFn;
 }
 
-interface HeaderRowProps {
-  passport: ExtendedPassport;
-  isAlert: boolean;
-  isMuted: boolean;
-  enriching: boolean;
-  onSummarize?: () => void;
-  menuItems: ThreadMenuEntry[];
-}
+export default function ThreadHeader(props: ThreadHeaderProps) {
+  const { passport, isAlert, isMuted, enriching = false, rightPanelOpen = true, onSummarize, onOpenPassport, onSavePassport, onExplain } = props;
+  const [copied, setCopied] = useState(false);
 
-function HeaderRow({ passport, isAlert, isMuted, menuItems }: Omit<HeaderRowProps, 'enriching' | 'onSummarize'>) {
+  if (!passport) {
+    return (
+      <header className="thread-header slim-thread-header" data-testid="slim-thread-header">
+        <span className="muted-text">Выберите тред слева</span>
+      </header>
+    );
+  }
+
+  const locked = Boolean(passport.title_locked);
   const title = displayThreadTitle({ passport_title: passport.title, is_dm: passport.is_dm });
   const place = displayChannelLabel(passport);
-  return (
-    <header className="thread-header-row" data-testid="thread-header-row">
-      <strong className="thread-header-title sticky-passport-title" data-testid="thread-header-title">{title}</strong>
-      <span className="thread-header-place sticky-passport-place" data-testid="thread-header-place">
-        {passport.is_dm ? <MessageSquareIcon size={12} /> : <HashIcon size={12} />}<span>{place}</span>
-      </span>
-      {isAlert && (
-        <span className="badge badge-alert alert-badge" data-testid="thread-header-alert-badge">
-          <AlertTriangleIcon size={12} /><span>ALERT</span>
-        </span>
-      )}
-      {isMuted && (
-        <span className="badge badge-muted muted-badge" data-testid="thread-header-mute-badge">
-          <BellOffIcon size={12} /><span>MUTE</span>
-        </span>
-      )}
-      <DotMenu
-        items={menuItems} label="Меню чата" testId="chat-header-dot-menu"
-        menuTestId="chat-header-dot-menu-surface" bindRowContextMenu={false}
-      />
-    </header>
-  );
-}
+  const statusMeta = formatThreadStatusLabel(passport.status);
+  const alertActive = Boolean(isAlert ?? passport.is_alert);
+  const mutedActive = Boolean(isMuted ?? passport.is_muted);
+  const menuItems = buildThreadMenuItems({
+    threadId: passport.thread_id, mmUrl: props.mmUrl, postId: props.postId,
+    channelId: props.channelId ?? passport.channel_id ?? '', userId: props.userId,
+    pinned: props.pinned, status: passport.status, channelNotifyEnabled: props.channelNotifyEnabled,
+    quoteAuthor: props.quoteAuthor, quoteText: props.quoteText,
+    onReload: props.onReload, onNotice: props.onNotice, onUndoNotice: props.onUndoNotice,
+  });
 
-export default function ThreadHeader(props: ThreadHeaderProps) {
-  const { passport, isAlert, isMuted, enriching, onSummarize, onOpenPassport } = props;
-  const alertActive = Boolean(isAlert ?? passport?.is_alert);
-  const mutedActive = Boolean(isMuted ?? passport?.is_muted);
-  const menuItems = passport
-    ? buildThreadMenuItems({
-        threadId: passport.thread_id, mmUrl: props.mmUrl, postId: props.postId,
-        channelId: props.channelId ?? passport.channel_id ?? '', userId: props.userId,
-        pinned: props.pinned, status: passport.status, channelNotifyEnabled: props.channelNotifyEnabled,
-        quoteAuthor: props.quoteAuthor, quoteText: props.quoteText,
-        onReload: props.onReload, onNotice: props.onNotice, onUndoNotice: props.onUndoNotice,
-      })
-    : null;
+  const handleCopyId = () => {
+    void copyToClipboardSafe(passport.thread_id).then((ok) => {
+      if (ok) { setCopied(true); window.setTimeout(() => setCopied(false), 1800); }
+    });
+  };
+
   return (
-    <div className="thread-header" data-testid="thread-header">
-      {passport && menuItems ? (
-        <HeaderRow
-          passport={passport} isAlert={alertActive} isMuted={mutedActive} menuItems={menuItems}
-        />
-      ) : null}
-      <StickyPassport
-        passport={passport} isAlert={isAlert} isMuted={isMuted} enriching={enriching}
-        onSummarize={onSummarize} onOpenPassport={onOpenPassport}
-      />
-    </div>
+    <header className="thread-header slim-thread-header" data-testid="slim-thread-header">
+      <div className="slim-header-main" data-testid="thread-header-row">
+        <button
+          type="button"
+          className="lock slim-lock-btn"
+          aria-label="Замок заголовка"
+          aria-pressed={locked}
+          title={locked ? 'Заголовок защищён от фонового LLM' : 'Защитить заголовок от LLM'}
+          onClick={() => onSavePassport?.({ title_locked: locked ? 0 : 1 })}
+        >
+          {locked ? <LockIcon size={14} /> : <UnlockIcon size={14} />}
+        </button>
+        <strong className="thread-header-title" data-testid="thread-header-title">{title}</strong>
+        <span className="thread-header-place" data-testid="thread-header-place">
+          {passport.is_dm ? <MessageSquareIcon size={12} /> : <HashIcon size={12} />}
+          <span>{place}</span>
+        </span>
+        <span className={`status-pill status-pill--${statusMeta.tone}`}>{statusMeta.label}</span>
+        {alertActive && (
+          <span className="badge badge-alert" data-testid="thread-header-alert-badge">
+            <AlertTriangleIcon size={12} /><span>ALERT</span>
+          </span>
+        )}
+        {mutedActive && (
+          <span className="badge badge-muted" data-testid="thread-header-mute-badge">
+            <BellOffIcon size={12} /><span>MUTE</span>
+          </span>
+        )}
+      </div>
+      <div className="slim-header-actions">
+        {onSummarize && (
+          <button type="button" className="btn-secondary slim-btn" data-testid="header-summarize-btn" onClick={onSummarize} disabled={enriching}>
+            <span>{enriching ? 'Саммари…' : 'Саммаризировать'}</span>
+          </button>
+        )}
+        {onExplain && (
+          <button type="button" className="btn-secondary slim-btn" data-testid="header-explain-btn" onClick={onExplain}>
+            Explain
+          </button>
+        )}
+        <button type="button" className="btn-secondary slim-btn" data-testid="header-copy-id-btn" onClick={handleCopyId} title={`Копировать ID: ${passport.thread_id}`}>
+          <CopyIcon size={12} /><span>{copied ? 'ID ок' : 'ID'}</span>
+        </button>
+        {!rightPanelOpen && (
+          <button type="button" className="btn-secondary slim-btn" data-testid="header-open-passport-btn" onClick={onOpenPassport}>
+            Паспорт
+          </button>
+        )}
+        <DotMenu items={menuItems} label="Меню чата" testId="chat-header-dot-menu" menuTestId="chat-header-dot-menu-surface" bindRowContextMenu={false} />
+      </div>
+    </header>
   );
 }

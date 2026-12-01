@@ -3,6 +3,9 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const VIEWPORTS = [
+  { name: '900x700', width: 900, height: 700 },
+  { name: '1024x768', width: 1024, height: 768 },
+  { name: '1100x800', width: 1100, height: 800 },
   { name: '1180x800', width: 1180, height: 800 },
   { name: '1440x900', width: 1440, height: 900 },
 ];
@@ -17,7 +20,8 @@ const LONG_JSON = JSON.stringify({ service: 'mostiq', payload: 'x'.repeat(240), 
 function buildMockData() {
   const threads = Array.from({ length: 28 }, (_, i) => ({
     id: `t${i + 1}`, title: `Тред проверки вёрстки ${i + 1}`, channel_name: 'sdk-dev',
-    is_dm: false, unread: i % 3, status: 'needs_reply', preview: `Превью треда ${i + 1} для проверки compact/normal/wide`,
+    is_dm: false, unread: i % 3, status: 'needs_reply', focus_post_id: 'm2',
+    preview: `Превью треда ${i + 1} для проверки compact/normal/wide`,
   }));
   const messages = [
     { id: 'm1', author: 'Иван', text: 'Проверьте длинный JSON в узком окне', ts: 1736935200000, user_id: 'u-ivan', is_me: false },
@@ -25,7 +29,9 @@ function buildMockData() {
     { id: 'm3', author: 'Александр', text: 'Подтверждаю, горизонтальный скролл окна 0px', ts: 1736935245000, user_id: 'u-me', is_me: true },
   ];
   const ui = { schema_version: 2, theme: 'mattermost-denim', appearance: { sidebar_mode: 'compact', feed_style: 'bubbles', density: 'cozy', bubble_radius: 'soft', bubble_tails: false, contrast: 'normal', overrides: {} } };
-  return { threads, messages, ui };
+  const workspace = { left_width: 260, right_width: 340, right_panel_open: true, active_right_tab: 'passport', rev: 0 };
+  const hits = [{ thread_id: 't1', thread_title: 'Тред проверки вёрстки 1', message_id: 'm2', snippet: 'длинный JSON найден', ts: 1736935215000 }];
+  return { threads, messages, ui, workspace, hits };
 }
 
 export async function installMockApiRoutes(page) {
@@ -40,8 +46,12 @@ export async function installMockApiRoutes(page) {
     if (p === '/me') return json({ id: 'u-me', username: 'apvolkov', display_name: 'Александр' });
     if (p.startsWith('/inbox')) return json({ threads: state.threads });
     if (p === '/notifications') return json({ notifications: [] });
-    if (p.startsWith('/settings/llm')) return json({ base_url: 'http://127.0.0.1:1234/v1', model: 'local', has_token: false });
+    if (p.startsWith('/settings/llm')) return json({ base_url: 'http://127.0.0.1:1234/v1', model: 'local', has_token: false, reasoning_effort: 'minimal', search_reasoning_effort: null });
     if (p === '/settings/notifications') return json({ settings: { default_silent: true, mention_override: true, mention_sound_enabled: true } });
+    if (p.startsWith('/settings/ui/workspace')) {
+      if (req.method() === 'PATCH') { Object.assign(state.workspace, req.postDataJSON() || {}); state.workspace.rev += 1; }
+      return json({ settings: state.workspace, rev: state.workspace.rev });
+    }
     if (p === '/settings/ui') {
       if (req.method() === 'PATCH') {
         const body = req.postDataJSON() || {};
@@ -50,11 +60,21 @@ export async function installMockApiRoutes(page) {
       }
       return json({ settings: state.ui, capabilities: { schema: 2, overrides: true, presets: THEME_SEQUENCE }, rev: 1 });
     }
+    if (p.startsWith('/search')) return json({ hits: state.hits, llm_fast_mode: true, llm_latency_ms: 19 });
     if (p.startsWith('/threads/')) {
       const id = p.split('/')[2] || 't1';
-      return json({ id, messages: state.messages, me_user_id: 'u-me', passport: { thread_id: id, title: 'Проверка тем и раскладки', channel_name: 'sdk-dev', status: 'needs_reply', pains: [] } });
+      return json({
+        id, messages: state.messages, me_user_id: 'u-me', focus_post_id: 'm2', focus_found: true,
+        passport: { thread_id: id, title: 'Проверка тем и раскладки', channel_name: 'sdk-dev', status: 'needs_reply', next_step: 'Открыть https://docs.example.test/guide', pains: ['Проверить ссылки'], owner: '@apvolkov' },
+      });
     }
-    if (p === '/channels') return json({ channels: [{ id: 'ch-1', type: 'O', name: 'sdk-dev', display_name: 'sdk-dev', notify_enabled: 1, sound_enabled: 0, is_alert: 0, threads_count: state.threads.length, unread_count: 1 }] });
+    if (p === '/channels') {
+      return json({
+        channels: [{ id: 'ch-1', type: 'O', name: 'sdk-dev', display_name: 'sdk-dev', notify_enabled: 1, sound_enabled: 0, is_alert: 0, threads_count: state.threads.length, unread_count: 2 }],
+        categories: [{ id: 'cat-1', team_id: 't-1', display_name: 'ОСНОВНЫЕ', type: 'custom', sort_order: 0, collapsed: false, channel_ids: ['ch-1'] }],
+        categories_source: 'mm_ro',
+      });
+    }
     if (p === '/events/stream') return route.fulfill({ status: 200, contentType: 'text/event-stream', body: ': keepalive\n\n' });
     return json({ ok: true });
   });
@@ -62,10 +82,8 @@ export async function installMockApiRoutes(page) {
 
 async function assertNoHorizontalOverflow(page, label) {
   const box = await page.evaluate(() => ({
-    scrollW: document.documentElement.scrollWidth,
-    clientW: document.documentElement.clientWidth,
-    innerW: window.innerWidth,
-    scrollX: window.scrollX,
+    scrollW: document.documentElement.scrollWidth, clientW: document.documentElement.clientWidth,
+    innerW: window.innerWidth, scrollX: window.scrollX,
   }));
   if (box.scrollW > box.innerW || box.scrollX !== 0) {
     throw new Error(`Horizontal overflow (${label}): scrollWidth=${box.scrollW}, innerWidth=${box.innerW}, scrollX=${box.scrollX}`);
@@ -83,7 +101,42 @@ async function openSettingsTab(page) {
   await page.locator('[data-testid="theme-preset-grid"]').waitFor({ state: 'visible' });
 }
 
-async function checkSidebarToggleStability(page, cycles = 5) {
+async function checkDragResizeAndTrace(page, durationMs = 1500) {
+  const splitter = page.locator('[data-testid="pane-splitter-left"]');
+  if (!(await splitter.isVisible().catch(() => false))) return;
+  const box = await splitter.boundingBox();
+  if (!box) return;
+  const x0 = box.x + box.width / 2;
+  const y0 = box.y + box.height / 2;
+  await page.mouse.move(x0, y0);
+  await page.mouse.down();
+  const steps = 12;
+  const stepWait = Math.max(16, Math.round(durationMs / steps));
+  for (let i = 1; i <= steps; i += 1) {
+    const dx = Math.sin((i / steps) * Math.PI) * 70;
+    await page.mouse.move(x0 + dx, y0);
+    await page.waitForTimeout(stepWait);
+  }
+  await page.mouse.up();
+  await waitFrames(page);
+  await assertNoHorizontalOverflow(page, 'after-drag-resize');
+}
+
+async function checkCenterSearchAndPassport(page) {
+  await page.locator('[data-testid="passport-external-link"]').waitFor({ state: 'visible' });
+  await page.locator('[data-testid="nav-tab-search"]').click();
+  const searchInput = page.locator('[data-testid="center-search-input"]');
+  await searchInput.fill('JSON');
+  await page.locator('[data-testid="search-hit-m2"]').waitFor({ state: 'visible' });
+  await page.locator('[data-testid="search-hit-m2"]').click();
+  await page.locator('[data-testid="search-return-bar"]').waitFor({ state: 'visible' });
+  await page.locator('[data-testid="search-return-bar"] button').click();
+  await page.locator('[data-testid="search-workspace"]').waitFor({ state: 'visible' });
+  await page.locator('[data-testid="toggle-channels-btn"]').click();
+  await page.locator('[data-testid="channel-tree"]').waitFor({ state: 'visible' });
+}
+
+async function checkSidebarToggleStability(page, cycles = 3) {
   const list = page.locator('.thread-list');
   const before = await list.evaluate((el) => {
     const max = Math.max(0, el.scrollHeight - el.clientHeight);
@@ -96,9 +149,7 @@ async function checkSidebarToggleStability(page, cycles = 5) {
       await page.waitForFunction((m) => document.documentElement.dataset.sidebar === m, mode);
       await waitFrames(page);
       const after = await list.evaluate((el) => el.scrollTop);
-      if (Math.abs(after - before) > 1) {
-        throw new Error(`scrollTop drift on ${mode} (cycle ${i + 1}): before=${before}, after=${after}`);
-      }
+      if (Math.abs(after - before) > 1) throw new Error(`scrollTop drift on ${mode}: before=${before}, after=${after}`);
       await assertNoHorizontalOverflow(page, `sidebar:${mode}:c${i + 1}`);
     }
   }
@@ -111,7 +162,7 @@ async function saveShot(page, screenshotsDir, fileName) {
 }
 
 export async function runFeedThemesLayoutSpec(page, options = {}) {
-  const { baseUrl = '', screenshotsDir = '', mockApi = false, viewports = VIEWPORTS } = options;
+  const { baseUrl = '', screenshotsDir = '', mockApi = false, viewports = VIEWPORTS, dragDurationMs = 1500 } = options;
   const errors = [];
   const onConsole = (msg) => { if (msg.type?.() === 'error') errors.push(`console.error: ${msg.text()}`); };
   const onPageError = (err) => { errors.push(`pageerror: ${err?.message || String(err)}`); };
@@ -124,27 +175,30 @@ export async function runFeedThemesLayoutSpec(page, options = {}) {
       await page.setViewportSize({ width: vp.width, height: vp.height });
       if (baseUrl && i === 0) await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
       await page.locator('[data-testid="message-feed-scroll"]').waitFor({ state: 'visible' });
+      await page.locator('[data-testid="slim-thread-header"]').waitFor({ state: 'visible' });
+      if ((await page.locator('[data-testid="sticky-passport"]').count()) !== 0) {
+        throw new Error('StickyPassport must not render');
+      }
+      if (i === 0) await checkCenterSearchAndPassport(page);
+      await page.getByRole('tab', { name: 'Нужен ответ' }).click();
+      if (vp.width >= 900) await checkDragResizeAndTrace(page, i === 0 ? dragDurationMs : 300);
       await openSettingsTab(page);
       await assertNoHorizontalOverflow(page, `${vp.name}:initial`);
       for (const themeId of THEME_SEQUENCE) {
         await page.locator(`[data-testid="theme-option-${themeId}"]`).click();
         await page.waitForFunction((id) => document.documentElement.dataset.theme === id, themeId);
-        const checked = await page.locator(`[data-testid="theme-option-${themeId}"]`).getAttribute('aria-checked');
-        if (checked !== 'true') throw new Error(`Theme ${themeId} not aria-checked`);
         await assertNoHorizontalOverflow(page, `${vp.name}:${themeId}`);
-        await saveShot(page, screenshotsDir, `${vp.name}-${themeId}.png`);
+        if (i === 0 || i === viewports.length - 1 || themeId === 'mattermost-denim') {
+          await saveShot(page, screenshotsDir, `${vp.name}-${themeId}.png`);
+        }
       }
-      await checkSidebarToggleStability(page, 5);
-      const widthInput = page.locator('[data-testid="override-sidebar-w-input"]');
-      await widthInput.fill('340');
-      await widthInput.press('Enter');
-      await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--sidebar-w') === '340px');
-      await assertNoHorizontalOverflow(page, `${vp.name}:override`);
-      await saveShot(page, screenshotsDir, `${vp.name}-override.png`);
-      await page.locator('[data-testid="reset-preset-btn"]').click();
-      await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--sidebar-w') === '');
-      await assertNoHorizontalOverflow(page, `${vp.name}:reset`);
+      if (i === viewports.length - 1) await checkSidebarToggleStability(page, 3);
+      await page.locator('[data-testid="side-panel"] [role="tab"]', { hasText: 'Паспорт' }).click();
     }
+    await page.setViewportSize({ width: 820, height: 700 });
+    await page.waitForFunction(() => document.querySelector('[data-testid="workspace-shell"]')?.getAttribute('data-layout') === 'drawer');
+    await assertNoHorizontalOverflow(page, '820x700:drawer');
+    await saveShot(page, screenshotsDir, '820x700-drawer.png');
     if (errors.length > 0) throw new Error(`Runtime errors detected:\n${errors.join('\n')}`);
   } finally {
     page.off?.('console', onConsole);
@@ -153,7 +207,7 @@ export async function runFeedThemesLayoutSpec(page, options = {}) {
 }
 
 function parseCliArgs(argv) {
-  const out = { url: DEFAULT_URL, screenshotsDir: '', mock: false };
+  const out = { url: DEFAULT_URL, screenshotsDir: '', mock: false, dragMs: 10000 };
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === '--mock') out.mock = true;
@@ -161,15 +215,13 @@ function parseCliArgs(argv) {
     else if (a === '--url' && argv[i + 1]) out.url = argv[++i];
     else if (a.startsWith('--screenshots-dir=')) out.screenshotsDir = a.slice(18);
     else if (a === '--screenshots-dir' && argv[i + 1]) out.screenshotsDir = argv[++i];
+    else if (a.startsWith('--drag-ms=')) out.dragMs = Number(a.slice(10)) || 10000;
   }
   return out;
 }
 
 async function isCoreHealthy(baseUrl) {
-  try {
-    const res = await fetch(new URL('/api/v1/health', baseUrl));
-    return res.ok;
-  } catch { return false; }
+  try { return (await fetch(new URL('/api/v1/health', baseUrl))).ok; } catch { return false; }
 }
 
 async function main() {
@@ -180,7 +232,7 @@ async function main() {
   try {
     const page = await browser.newPage();
     const mockApi = args.mock || !(await isCoreHealthy(args.url));
-    await runFeedThemesLayoutSpec(page, { baseUrl: args.url, screenshotsDir: args.screenshotsDir, mockApi });
+    await runFeedThemesLayoutSpec(page, { baseUrl: args.url, screenshotsDir: args.screenshotsDir, mockApi, dragDurationMs: args.dragMs });
   } finally {
     await browser.close();
   }

@@ -1,11 +1,25 @@
 import { readLlmToken, hasLlmToken, writeLlmToken, deleteLlmToken } from './secret-store.js';
-import { safeLlmFetch, assertSafeLlmUrl, isGigaGatewayUrl } from './egress-policy.js';
+import { safeLlmFetch, assertSafeLlmUrl } from './egress-policy.js';
+import { getAppSetting } from './notification-settings.js';
+import {
+  DEFAULT_GLOBAL_REASONING_EFFORT,
+  DEFAULT_ENRICH_TIMEOUT_MS,
+  normalizeReasoningEffort,
+  resolveEffectiveReasoningEffort,
+  toWireReasoningEffort,
+  isEffortHttp400Error,
+  createEffortStripCache,
+  redactSecrets,
+  createDeadlineBudget,
+} from './llm-reasoning.js';
 import {
   applyLlmSuggestion, ensurePassport, getPassport, setLastEnrichedPostSeq, PASSPORT_STATUSES,
 } from './passport.js';
 import { hasUsersTable } from './passport-auto.js';
 import { resolveDataDir } from './paths.js';
 import { str, num, preview, toStringArray, fail } from './util.js';
+
+const sharedStripCache = createEffortStripCache();
 
 export const DEFAULT_LLM_URL = 'http://127.0.0.1:1234/v1';
 export const DEFAULT_LLM_BASE_URL = DEFAULT_LLM_URL;
@@ -78,55 +92,69 @@ function endpoint(base, suffix) {
 
 export function createLlmClient({
   db, dataDir, baseUrl, apiKey, model, fetchImpl, lookupImpl,
-  timeoutMs = 60000, env = process.env,
+  timeoutMs, env = process.env, stripCache = sharedStripCache, reasoningEffort = null,
 } = {}) {
-  const config = db ? getLlmConfig(db, dataDir) : null;
-  const resolvedUrl = str(baseUrl || (config && config.base_url) || env.MM_LLM_BASE_URL || DEFAULT_LLM_URL);
+  const legacyCfg = db ? getLlmConfig(db, dataDir) : null;
+  const appCfg = db ? (getAppSetting(db, 'llm_settings', {}) || {}) : {};
+  const resolvedUrl = str(baseUrl || appCfg.base_url || legacyCfg?.base_url || env.MM_LLM_BASE_URL || DEFAULT_LLM_URL);
   const url = assertSafeLlmUrl(resolvedUrl);
   const base = url.toString().replace(/\/+$/, '');
   const key = apiKey === undefined
     ? (dataDir ? readLlmToken(dataDir) : '') : str(apiKey);
-  const resolvedModel = str(model || (config && config.model) || env.MM_LLM_MODEL || 'local-model');
+  const resolvedModel = str(model || appCfg.model || legacyCfg?.model || env.MM_LLM_MODEL || 'local-model');
+  const globalEffort = normalizeReasoningEffort(appCfg.reasoning_effort, { fallback: DEFAULT_GLOBAL_REASONING_EFFORT });
+  const defaultTimeout = num(timeoutMs, num(appCfg.timeout_ms, DEFAULT_ENRICH_TIMEOUT_MS));
 
   return {
     baseUrl: base,
     model: resolvedModel,
-    async chat({ messages, temperature = 0.2, maxTokens = 4096 }) {
+    async chat({ messages, temperature = 0.2, maxTokens = 4096, reasoningEffort: callEffort = null, signal = null, timeoutMs: reqTimeout = null } = {}) {
       const headers = { 'content-type': 'application/json' };
       if (key) headers.authorization = `Bearer ${key}`;
+      const effectiveEffort = resolveEffectiveReasoningEffort(globalEffort, callEffort ?? reasoningEffort);
+      const wireEffort = toWireReasoningEffort(effectiveEffort);
       const payload = {
         model: resolvedModel, messages, temperature, max_tokens: num(maxTokens, 4096), stream: false,
       };
-      const isGiga = isGigaGatewayUrl(base);
-      if (isGiga) payload.reasoning_effort = 'low';
-      let response = await safeLlmFetch(endpoint(base, 'chat/completions'), {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(payload),
-      }, { fetchImpl, lookupImpl, timeoutMs });
-      if (response && response.status === 400 && isGiga && payload.reasoning_effort) {
-        const { reasoning_effort: _ignored, ...retryPayload } = payload;
-        response = await safeLlmFetch(endpoint(base, 'chat/completions'), {
-          method: 'POST', headers, body: JSON.stringify(retryPayload),
-        }, { fetchImpl, lookupImpl, timeoutMs });
+      if (wireEffort !== undefined && !stripCache.shouldStrip(base, resolvedModel, wireEffort)) {
+        payload.reasoning_effort = wireEffort;
       }
-      if (!response || response.ok === false) {
-        let detail = '';
-        if (response && typeof response.text === 'function') {
-          try {
-            detail = (await response.text())
-              .replace(/\bsk-[A-Za-z0-9._-]+/g, 'sk-***')
-              .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer ***')
-              .slice(0, 160);
-          } catch { /* ignore */ }
+
+      const budget = createDeadlineBudget(reqTimeout ?? defaultTimeout, signal);
+      try {
+        let response = await safeLlmFetch(endpoint(base, 'chat/completions'), {
+          method: 'POST', headers, body: JSON.stringify(payload), signal: budget.signal,
+        }, { fetchImpl, lookupImpl, timeoutMs: budget.remainingMs() });
+
+        let errDetail = '';
+        if (response && response.status === 400 && payload.reasoning_effort !== undefined && !budget.signal.aborted && budget.remainingMs() > 150) {
+          if (typeof response.text === 'function') {
+            try { errDetail = await response.text(); } catch { /* ignore */ }
+          }
+          if (isEffortHttp400Error(400, errDetail)) {
+            stripCache.markStripped(base, resolvedModel, wireEffort);
+            const { reasoning_effort: _ignored, ...retryPayload } = payload;
+            response = await safeLlmFetch(endpoint(base, 'chat/completions'), {
+              method: 'POST', headers, body: JSON.stringify(retryPayload), signal: budget.signal,
+            }, { fetchImpl, lookupImpl, timeoutMs: budget.remainingMs() });
+            errDetail = '';
+          }
         }
-        throw fail(502, 'LLM_HTTP_ERROR', `LLM HTTP ${response ? response.status : 'нет ответа'}${detail ? `: ${detail}` : ''}`);
+        if (!response || response.ok === false) {
+          if (!errDetail && response && typeof response.text === 'function') {
+            try { errDetail = await response.text(); } catch { /* ignore */ }
+          }
+          const cleanDetail = redactSecrets(errDetail).slice(0, 160);
+          throw fail(502, 'LLM_HTTP_ERROR', `LLM HTTP ${response ? response.status : 'нет ответа'}${cleanDetail ? `: ${cleanDetail}` : ''}`);
+        }
+        const data = await response.json();
+        const msg = data?.choices?.[0]?.message;
+        const content = str(msg?.content) || str(msg?.reasoning_content);
+        if (!content) throw fail(502, 'LLM_EMPTY_RESPONSE', 'Пустой ответ LLM');
+        return { content, model: str(data.model, resolvedModel), raw: data, reasoning_effort: effectiveEffort };
+      } finally {
+        budget.cleanup();
       }
-      const data = await response.json();
-      const msg = data?.choices?.[0]?.message;
-      const content = str(msg?.content) || str(msg?.reasoning_content);
-      if (!content) throw fail(502, 'LLM_EMPTY_RESPONSE', 'Пустой ответ LLM');
-      return { content, model: str(data.model, resolvedModel), raw: data };
     },
   };
 }

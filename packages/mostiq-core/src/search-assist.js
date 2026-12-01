@@ -1,4 +1,15 @@
+// LLM-помощник поиска с единым AbortController-дедлайном (<= 8 000 мс) и быстрым режимом (1 вызов).
+import {
+  DEFAULT_SEARCH_ASSIST_TIMEOUT_MS,
+  createDeadlineBudget,
+  isFastReasoningMode,
+} from './llm-reasoning.js';
 import { str, num } from './util.js';
+
+export function createSearchDeadlineBudget(timeoutMs = DEFAULT_SEARCH_ASSIST_TIMEOUT_MS, parentSignal = null) {
+  const capped = Math.min(Math.max(200, num(timeoutMs, DEFAULT_SEARCH_ASSIST_TIMEOUT_MS)), DEFAULT_SEARCH_ASSIST_TIMEOUT_MS);
+  return createDeadlineBudget(capped, parentSignal);
+}
 
 function parseAssist(content) {
   const text = str(content).replace(/```json/gi, '```').split('```').join('').trim();
@@ -18,10 +29,11 @@ function parseAssist(content) {
 }
 
 export async function assistSearch({
-  query, results = [], client, timeoutMs = 12000,
+  query, results = [], client, timeoutMs = DEFAULT_SEARCH_ASSIST_TIMEOUT_MS,
+  reasoningEffort = null, signal = null, budget = null,
 } = {}) {
   if (!client || typeof client.chat !== 'function') {
-    return { results, llm_status: 'disabled' };
+    return { results, llm_status: 'disabled', llm_latency_ms: 0 };
   }
   const compact = results.slice(0, 12).map((g) => ({
     id: g.thread_id || g.id,
@@ -35,15 +47,25 @@ export async function assistSearch({
     `Результаты: ${JSON.stringify(compact).slice(0, 12000)}`,
   ].join('\n');
 
+  const ownBudget = budget ? null : createSearchDeadlineBudget(timeoutMs, signal);
+  const activeBudget = budget || ownBudget;
+  const startedAt = Date.now();
   try {
-    const timeout = new Promise((_, reject) => {
-      setTimeout(() => reject(new Error('search assist timeout')), timeoutMs);
-    });
-    const reply = await Promise.race([client.chat({
-      messages: [{ role: 'system', content: 'Ты ассистент поиска Mostiq. Отвечай кратко и строго по найденным сообщениям в JSON.' }, { role: 'user', content: prompt }],
+    const remaining = activeBudget.remainingMs();
+    if (remaining <= 20 || activeBudget.signal.aborted) {
+      throw new Error('SEARCH_BUDGET_EXHAUSTED');
+    }
+    const reply = await client.chat({
+      messages: [
+        { role: 'system', content: 'Ты ассистент поиска Mostiq. Отвечай кратко и строго по найденным сообщениям в JSON.' },
+        { role: 'user', content: prompt },
+      ],
       temperature: 0,
       maxTokens: 350,
-    }), timeout]);
+      reasoningEffort,
+      signal: activeBudget.signal,
+      timeoutMs: remaining,
+    });
     const assist = parseAssist(reply.content);
     let ordered = results;
     if (assist.ranked_ids.length) {
@@ -52,74 +74,99 @@ export async function assistSearch({
       const ranked = assist.ranked_ids.map((id) => byId.get(id)).filter(Boolean);
       ordered = [...ranked, ...results.filter((item) => !assist.ranked_ids.includes(keyOf(item)))];
     }
-    return { results: ordered, llm_status: 'ok', llm_answer: assist.explanation || null, ...assist };
+    return {
+      results: ordered,
+      llm_status: 'ok',
+      llm_answer: assist.explanation || null,
+      llm_latency_ms: Math.max(0, Date.now() - startedAt),
+      ...assist,
+    };
   } catch {
-    return { results, llm_status: 'fallback', llm_answer: null };
+    return {
+      results,
+      llm_status: 'fallback',
+      llm_answer: null,
+      llm_latency_ms: Math.max(0, Date.now() - startedAt),
+    };
+  } finally {
+    if (ownBudget) ownBudget.cleanup();
   }
 }
 
 export async function assistSearchWithExpansion({
-  db, query, searchResult, client, searchFn, channelId = null, timeoutMs = 12000,
+  db, query, searchResult, client, searchFn, channelId = null,
+  timeoutMs = DEFAULT_SEARCH_ASSIST_TIMEOUT_MS, fastMode = null,
+  reasoningEffort = null, signal = null,
 } = {}) {
   const baseGroups = Array.isArray(searchResult?.groups) ? searchResult.groups : [];
+  const effectiveFast = fastMode !== null && fastMode !== undefined
+    ? Boolean(fastMode)
+    : (reasoningEffort !== null && reasoningEffort !== undefined ? isFastReasoningMode(reasoningEffort) : false);
   if (!client || typeof client.chat !== 'function') {
-    return { ...searchResult, llm_status: 'disabled', llm_answer: null };
+    return { ...searchResult, llm_status: 'disabled', llm_answer: null, llm_fast_mode: effectiveFast, llm_latency_ms: 0 };
   }
-  let merged = [...baseGroups];
-  const first = await assistSearch({ query, results: merged, client, timeoutMs });
-  if (first.llm_status === 'ok' && first.expanded_query && first.expanded_query !== str(query).trim()
-    && merged.length < 5 && typeof searchFn === 'function') {
-    const extra = searchFn(db, first.expanded_query, { limit: 15, channelId });
-    const seen = new Set(merged.map((g) => String(g.thread_id || g.id)));
-    for (const g of (extra?.groups || [])) {
-      if (!seen.has(String(g.thread_id || g.id))) {
-        seen.add(String(g.thread_id || g.id));
-        merged.push(g);
+
+  const budget = createSearchDeadlineBudget(timeoutMs, signal);
+  const t0 = Date.now();
+  try {
+    let merged = [...baseGroups];
+    const first = await assistSearch({ query, results: merged, client, reasoningEffort, budget });
+    // В быстром режиме (off/minimal) выполняется строго 1 логический LLM-вызов без expansion.
+    if (!effectiveFast && first.llm_status === 'ok' && first.expanded_query && first.expanded_query !== str(query).trim()
+      && merged.length < 5 && typeof searchFn === 'function' && budget.remainingMs() > 300 && !budget.signal.aborted) {
+      const extra = searchFn(db, first.expanded_query, { limit: 15, channelId, signal: budget.signal });
+      const seen = new Set(merged.map((g) => String(g.thread_id || g.id)));
+      for (const g of (extra?.groups || [])) {
+        if (!seen.has(String(g.thread_id || g.id))) {
+          seen.add(String(g.thread_id || g.id));
+          merged.push(g);
+        }
+      }
+      if (merged.length > baseGroups.length && budget.remainingMs() > 250 && !budget.signal.aborted) {
+        const second = await assistSearch({ query, results: merged, client, reasoningEffort, budget });
+        return {
+          ...searchResult,
+          total: Math.max(num(searchResult?.total), merged.length),
+          groups: second.results,
+          llm_status: second.llm_status,
+          llm_answer: second.llm_answer || first.llm_answer || null,
+          expanded_query: first.expanded_query,
+          llm_fast_mode: false,
+          llm_latency_ms: Math.max(0, Date.now() - t0),
+        };
       }
     }
-    if (merged.length > baseGroups.length) {
-      const second = await assistSearch({ query, results: merged, client, timeoutMs });
-      return {
-        ...searchResult,
-        total: Math.max(num(searchResult?.total), merged.length),
-        groups: second.results,
-        llm_status: second.llm_status,
-        llm_answer: second.llm_answer || first.llm_answer || null,
-        expanded_query: first.expanded_query,
-      };
-    }
+    return {
+      ...searchResult,
+      groups: first.results,
+      llm_status: first.llm_status,
+      llm_answer: first.llm_answer || null,
+      expanded_query: first.expanded_query || null,
+      llm_fast_mode: effectiveFast,
+      llm_latency_ms: Math.max(0, Date.now() - t0),
+    };
+  } finally {
+    budget.cleanup();
   }
-  return {
-    ...searchResult,
-    groups: first.results,
-    llm_status: first.llm_status,
-    llm_answer: first.llm_answer || null,
-    expanded_query: first.expanded_query || null,
-  };
 }
 
 export function searchLocal(db, query, { limit = 20 } = {}) {
   const text = str(query).trim();
   if (!text) return [];
   try {
-    return db.prepare(`SELECT rowid AS id, * FROM threads_fts
-      WHERE threads_fts MATCH ? ORDER BY bm25(threads_fts) LIMIT ?`).all(text, num(limit, 20));
+    return db.prepare('SELECT rowid AS id, * FROM threads_fts WHERE threads_fts MATCH ? ORDER BY bm25(threads_fts) LIMIT ?').all(text, num(limit, 20));
   } catch {
     try {
       const like = `%${text}%`;
-      return db.prepare(`SELECT * FROM threads
-        WHERE COALESCE(title,'') LIKE ? OR COALESCE(channel_id,'') LIKE ?
-        ORDER BY create_at DESC LIMIT ?`).all(like, like, num(limit, 20));
-    } catch {
-      return [];
-    }
+      return db.prepare("SELECT * FROM threads WHERE COALESCE(title,'') LIKE ? OR COALESCE(channel_id,'') LIKE ? ORDER BY create_at DESC LIMIT ?").all(like, like, num(limit, 20));
+    } catch { return []; }
   }
 }
 
 export async function searchWithAssist({
-  db, query, client, enabled = true, limit = 20, timeoutMs = 12000,
+  db, query, client, enabled = true, limit = 20, timeoutMs = DEFAULT_SEARCH_ASSIST_TIMEOUT_MS, reasoningEffort = null,
 } = {}) {
   const results = searchLocal(db, query, { limit });
-  if (!enabled) return { results, llm_status: 'disabled' };
-  return assistSearch({ query, results, client, timeoutMs });
+  if (!enabled) return { results, llm_status: 'disabled', llm_latency_ms: 0 };
+  return assistSearch({ query, results, client, timeoutMs, reasoningEffort });
 }

@@ -176,10 +176,14 @@ export function registerIpc({
     return true;
   });
   handle(CHANNELS.external, async (payload) => {
-    const href = parseSafeExternalUrl(payload.url);
-    if (!href) return false;
-    await shell.openExternal(href);
-    return true;
+    const href = parseSafeExternalUrl(payload?.url);
+    if (!href) return { ok: false, error_code: 'UNSAFE_EXTERNAL_URL' };
+    try {
+      await shell.openExternal(href);
+      return { ok: true };
+    } catch {
+      return { ok: false, error_code: 'OPEN_EXTERNAL_FAILED' };
+    }
   });
   handle(CHANNELS.mmAuthLogin, (payload) => {
     if (typeof openMmAuth !== 'function') return { ok: false };

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import type { SearchHit } from '../api';
 import { displayThreadTitle } from '../lib/displayLabel';
 
@@ -11,12 +11,15 @@ export type SearchHitItem = SearchHit & {
 interface Props {
   query: string;
   llmAssist: boolean;
+  fastMode?: boolean;
+  latencyMs?: number | null;
   hits: SearchHitItem[];
   llmAnswer: string | null;
   visitedIds: Record<string, boolean>;
   loading: boolean;
   error: string | null;
   focusSignal: number;
+  inputRef?: RefObject<HTMLInputElement | null>;
   onQueryChange: (value: string) => void;
   onLlmAssistChange: (value: boolean) => void;
   onSelectHit: (hit: SearchHitItem) => void;
@@ -33,23 +36,15 @@ function groupHits(hits: SearchHitItem[]) {
 }
 
 export default function SearchWorkspace({
-  query,
-  llmAssist,
-  hits,
-  llmAnswer,
-  visitedIds,
-  loading,
-  error,
-  focusSignal,
-  onQueryChange,
-  onLlmAssistChange,
-  onSelectHit,
+  query, llmAssist, fastMode = false, latencyMs = null, hits, llmAnswer, visitedIds,
+  loading, error, focusSignal, inputRef, onQueryChange, onLlmAssistChange, onSelectHit,
 }: Props) {
-  const inputRef = useRef<HTMLInputElement | null>(null);
+  const localRef = useRef<HTMLInputElement | null>(null);
+  const resolvedRef = inputRef ?? localRef;
 
   useEffect(() => {
-    if (focusSignal > 0) inputRef.current?.focus();
-  }, [focusSignal]);
+    if (focusSignal > 0) resolvedRef.current?.focus();
+  }, [focusSignal, resolvedRef]);
 
   const groups = useMemo(() => groupHits(hits), [hits]);
   const ready = query.trim().length >= 2;
@@ -58,22 +53,30 @@ export default function SearchWorkspace({
     <section className="search-workspace" data-testid="search-workspace" aria-label="Поиск по тредам">
       <div className="search-controls">
         <input
-          ref={inputRef}
+          ref={resolvedRef}
           className="search-input"
+          data-testid="center-search-input"
           aria-label="Поисковый запрос"
-          placeholder="Поиск FTS5 по тредам…"
+          placeholder="Поиск FTS5 по тредам и сообщениям (⌘K)…"
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
         />
         <label className="field-inline">
           <input
             type="checkbox"
+            data-testid="center-search-llm"
             aria-label="LLM-ассистент поиска"
             checked={llmAssist}
             onChange={(event) => onLlmAssistChange(event.target.checked)}
           />
           LLM-ассистент
         </label>
+        {llmAssist && fastMode && (
+          <span className="badge search-fast-badge" data-testid="search-fast-badge">Быстрый режим</span>
+        )}
+        {latencyMs != null && (
+          <span className="muted-text tabular-nums" data-testid="search-latency-badge">{latencyMs} мс</span>
+        )}
       </div>
       {error && (
         <div role="alert" className="empty-card error">
@@ -109,11 +112,7 @@ export default function SearchWorkspace({
                       onClick={() => onSelectHit(hit)}
                     >
                       <span>{hit.snippet}</span>
-                      {visited && (
-                        <span className="visited-badge" data-testid="visited-badge">
-                          Просмотрено
-                        </span>
-                      )}
+                      {visited && <span className="visited-badge" data-testid="visited-badge">Просмотрено</span>}
                     </button>
                   </li>
                 );

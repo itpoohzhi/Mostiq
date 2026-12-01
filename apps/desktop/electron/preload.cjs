@@ -61,6 +61,13 @@ contextBridge.exposeInMainWorld('mostiq', {
   onCoreEvent: subscribe,
 });
 
+// Тонкий алиас desktopApi.openExternal к единому каналу mm:open-external.
+contextBridge.exposeInMainWorld('desktopApi', {
+  openExternal(url) {
+    return ipcRenderer.invoke(CH.external, { url: String(url || '').slice(0, 2048) });
+  },
+});
+
 // Обратная совместимость с текущим рендерером: window.mmApi (прокси запросов идёт через main).
 contextBridge.exposeInMainWorld('mmApi', {
   request(path, init) {

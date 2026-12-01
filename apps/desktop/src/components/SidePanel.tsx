@@ -1,30 +1,19 @@
-import SearchWorkspace, { type SearchHitItem } from './SearchWorkspace';
+import type { ExtendedPassport } from '../api';
+import type { UseUiSettingsResult } from '../hooks/useUiSettings';
+import type { UiTheme, UiThemeInput } from '../theme';
 import PassportPanel from './PassportPanel';
 import SettingsPanel, { type ChannelSettings } from './SettingsPanel';
-import type { ExtendedPassport } from './StickyPassport';
-import type { UiTheme, UiThemeInput } from '../theme';
-import type { UseUiSettingsResult } from '../hooks/useUiSettings';
 
-export type SidePanelTab = 'search' | 'passport' | 'settings';
+export type SidePanelTab = 'passport' | 'settings';
 
 interface Props {
   activeTab: SidePanelTab;
   onTabChange: (tab: SidePanelTab) => void;
-  searchQuery: string;
-  searchLlm: boolean;
-  searchHits: SearchHitItem[];
-  searchLlmAnswer: string | null;
-  visitedIds: Record<string, boolean>;
-  searchLoading: boolean;
-  searchError: string | null;
-  focusSignal: number;
-  onSearchQueryChange: (value: string) => void;
-  onSearchLlmChange: (value: boolean) => void;
-  onSelectHit: (hit: SearchHitItem) => void;
   passport: ExtendedPassport | null;
   enriching: boolean;
   onSavePassport: (patch: Record<string, unknown>) => void;
   onEnrichPassport: () => void;
+  onNotice?: (message: string) => void;
   threadId: string | null;
   onChannelUpdated?: (settings: ChannelSettings) => void;
   theme: UiThemeInput;
@@ -34,7 +23,6 @@ interface Props {
 }
 
 const SIDE_TABS: { key: SidePanelTab; label: string }[] = [
-  { key: 'search', label: 'Поиск' },
   { key: 'passport', label: 'Паспорт' },
   { key: 'settings', label: 'Настройки' },
 ];
@@ -50,6 +38,7 @@ export default function SidePanel(props: Props) {
             key={item.key}
             type="button"
             role="tab"
+            data-testid={`side-tab-${item.key}`}
             aria-selected={activeTab === item.key}
             onClick={() => onTabChange(item.key)}
           >
@@ -58,27 +47,13 @@ export default function SidePanel(props: Props) {
         ))}
       </div>
       <div className="side-panel-body">
-        {activeTab === 'search' && (
-          <SearchWorkspace
-            query={props.searchQuery}
-            llmAssist={props.searchLlm}
-            hits={props.searchHits}
-            llmAnswer={props.searchLlmAnswer}
-            visitedIds={props.visitedIds}
-            loading={props.searchLoading}
-            error={props.searchError}
-            focusSignal={props.focusSignal}
-            onQueryChange={props.onSearchQueryChange}
-            onLlmAssistChange={props.onSearchLlmChange}
-            onSelectHit={props.onSelectHit}
-          />
-        )}
         {activeTab === 'passport' && (
           <PassportPanel
             passport={passport}
             busy={props.enriching}
             onSave={props.onSavePassport}
             onEnrich={props.onEnrichPassport}
+            onNotice={props.onNotice}
           />
         )}
         {activeTab === 'settings' && (

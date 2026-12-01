@@ -1,41 +1,32 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { observeElementRect as defaultObserveElementRect, useVirtualizer } from '@tanstack/react-virtual';
-import { api, type ChannelSummary, type ThreadSummary } from '../api';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { api, type ChannelCategory, type ChannelSummary, type ThreadSummary } from '../api';
+import { useDraftIndex } from '../hooks/useDraftIndex';
 import { HashIcon, MessageSquareIcon } from './icons';
-import { buildChannelBrowserRows, ChannelGroupHeader, ChannelRowItem, formatChannelName, TopicRowItem, type BrowserRow } from './nav/ChannelRows';
+import { formatChannelName, TopicRowItem } from './nav/ChannelRows';
+import ChannelTree from './nav/ChannelTree';
 
 export interface ChannelBrowserProps {
   selectedThreadId: string | null;
   onSelectThread: (id: string) => void;
+  mmUrl?: string;
   renderChannelMenu?: (channel: ChannelSummary) => ReactNode;
   renderTopicMenu?: (topic: ThreadSummary) => ReactNode;
+  onReload?: () => void;
+  onNotice?: (message: string) => void;
 }
 
-const INITIAL_RECT = { width: 220, height: 680 };
+const COLLAPSE_STORAGE_KEY = 'mostiq_collapsed_categories_v1';
 
-function estimateRowSize(row: BrowserRow | undefined): number {
-  if (!row || row.kind === 'channel') return 32;
-  return row.kind === 'group-header' ? 26 : 64;
-}
-
-function useWidthRemeasure(ref: RefObject<HTMLElement | null>, onResizeWidth: () => void) {
-  const cbRef = useRef(onResizeWidth);
-  cbRef.current = onResizeWidth;
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    let lastWidth = el.clientWidth > 0 ? el.clientWidth : INITIAL_RECT.width;
-    const obs = new ResizeObserver((entries) => {
-      const next = entries[0]?.contentRect?.width ?? el.clientWidth;
-      if (Math.abs(next - lastWidth) > 0.5) { lastWidth = next; cbRef.current(); }
-    });
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, [ref]);
+function readCollapsedCategories(): Record<string, boolean> {
+  try {
+    const raw = window.localStorage.getItem(COLLAPSE_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+  } catch { return {}; }
 }
 
 function useChannelBrowserData(activeChannel: ChannelSummary | null) {
   const [channels, setChannels] = useState<ChannelSummary[]>([]);
+  const [categories, setCategories] = useState<ChannelCategory[]>([]);
   const [topics, setTopics] = useState<ThreadSummary[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -44,7 +35,7 @@ function useChannelBrowserData(activeChannel: ChannelSummary | null) {
     let alive = true;
     setLoading(true);
     api.channels()
-      .then((res) => { if (alive) { setChannels(res.channels); setError(null); } })
+      .then((res) => { if (alive) { setChannels(res.channels); setCategories(res.categories ?? []); setError(null); } })
       .catch((err) => { if (alive) setError(String(err)); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
@@ -62,7 +53,7 @@ function useChannelBrowserData(activeChannel: ChannelSummary | null) {
     return () => { alive = false; };
   }, [activeChannel]);
 
-  return { channels, topics, loading, error };
+  return { channels, categories, topics, loading, error };
 }
 
 function ActiveChannelHeader({ channel, onBack }: { channel: ChannelSummary; onBack: () => void }) {
@@ -77,41 +68,25 @@ function ActiveChannelHeader({ channel, onBack }: { channel: ChannelSummary; onB
   );
 }
 
-function BrowserEmptyState({ isTopics }: { isTopics: boolean }) {
-  return (
-    <div className="empty-card">
-      <p className="empty">{isTopics ? 'В этом канале пока нет топиков' : 'Каналы пока не синхронизированы'}</p>
-      <p className="empty-hint">
-        {isTopics ? 'Вернитесь к списку каналов или выполните синхронизацию с Mattermost.' : 'Подключите Mattermost в настройках и запустите синхронизацию.'}
-      </p>
-    </div>
-  );
-}
-
-/** Virtualized channel and DM browser with drill-down into channel topics. */
-export default function ChannelBrowser({ selectedThreadId, onSelectThread, renderChannelMenu, renderTopicMenu }: ChannelBrowserProps) {
+/** Channel & category tree with collapsible categories and topic drill-down. */
+export default function ChannelBrowser({ selectedThreadId, onSelectThread, mmUrl, renderChannelMenu, renderTopicMenu, onReload, onNotice }: ChannelBrowserProps) {
   const [activeChannel, setActiveChannel] = useState<ChannelSummary | null>(null);
-  const { channels, topics, loading, error } = useChannelBrowserData(activeChannel);
-  const listRef = useRef<HTMLElement>(null);
-  const rows = useMemo(() => buildChannelBrowserRows(channels, activeChannel, topics), [channels, activeChannel, topics]);
+  const [collapsedMap, setCollapsedMap] = useState<Record<string, boolean>>(() => readCollapsedCategories());
+  const draftIds = useDraftIndex();
+  const { channels, categories, topics, loading, error } = useChannelBrowserData(activeChannel);
 
-  const virtualizer = useVirtualizer({
-    count: rows.length,
-    getScrollElement: () => listRef.current,
-    estimateSize: (index) => estimateRowSize(rows[index]),
-    overscan: 6,
-    initialRect: INITIAL_RECT,
-    observeElementRect: (instance, cb) => {
-      if (typeof ResizeObserver === 'undefined') { cb(INITIAL_RECT); return () => {}; }
-      return defaultObserveElementRect(instance, cb);
-    },
-    getItemKey: (index) => rows[index]?.key ?? index,
-  });
-  useWidthRemeasure(listRef, () => virtualizer.measure());
-  useEffect(() => { try { virtualizer.scrollToOffset(0); } catch { /* JSDOM */ } }, [activeChannel, virtualizer]);
+  const toggleCategory = useCallback((catId: string) => {
+    setCollapsedMap((prev) => {
+      const cat = categories.find((c) => c.id === catId);
+      const current = catId in prev ? prev[catId] : Boolean(cat?.collapsed);
+      const next = { ...prev, [catId]: !current };
+      try { window.localStorage.setItem(COLLAPSE_STORAGE_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
+  }, [categories]);
 
   return (
-    <aside ref={listRef} className="thread-list" aria-label="Каналы и топики" data-testid="channel-browser">
+    <aside className="thread-list" aria-label="Каналы и топики" data-testid="channel-browser">
       {error && (
         <div role="alert" className="empty-card error">
           <p>Не удалось загрузить каналы или топики.</p>
@@ -120,21 +95,26 @@ export default function ChannelBrowser({ selectedThreadId, onSelectThread, rende
       )}
       {activeChannel && <ActiveChannelHeader channel={activeChannel} onBack={() => setActiveChannel(null)} />}
       {loading && <p className="muted-text">{activeChannel ? 'Загрузка топиков…' : 'Загрузка каналов…'}</p>}
-      {!loading && !error && rows.length === 0 && <BrowserEmptyState isTopics={Boolean(activeChannel)} />}
-      {rows.length > 0 && (
-        <ul style={{ height: `${virtualizer.getTotalSize()}px`, position: 'relative', display: 'block' }}>
-          {virtualizer.getVirtualItems().map((vRow) => {
-            const row = rows[vRow.index];
-            if (!row) return null;
-            const style = { position: 'absolute' as const, top: 0, left: 0, width: '100%', paddingBottom: row.kind === 'topic' ? '6px' : '2px', transform: `translateY(${vRow.start}px)` };
-            return (
-              <li key={vRow.key} data-index={vRow.index} ref={virtualizer.measureElement} style={style}>
-                {row.kind === 'group-header' ? <ChannelGroupHeader title={row.title} />
-                  : row.kind === 'channel' ? <ChannelRowItem channel={row.channel} isDm={row.isDm} onSelect={setActiveChannel} rightActionSlot={renderChannelMenu?.(row.channel)} />
-                    : <TopicRowItem topic={row.topic} selected={selectedThreadId === row.topic.id} onSelect={onSelectThread} rightActionSlot={renderTopicMenu?.(row.topic)} />}
-              </li>
-            );
-          })}
+      {!loading && !error && !activeChannel && channels.length === 0 && (
+        <div className="empty-card"><p className="empty">Каналы пока не синхронизированы</p><p className="empty-hint">Подключите Mattermost в настройках и запустите синхронизацию.</p></div>
+      )}
+      {!loading && !error && activeChannel && topics.length === 0 && (
+        <div className="empty-card"><p className="empty">В этом канале пока нет топиков</p><p className="empty-hint">Вернитесь к списку каналов или выполните синхронизацию с Mattermost.</p></div>
+      )}
+      {!activeChannel && channels.length > 0 && (
+        <ChannelTree
+          channels={channels} categories={categories} collapsedMap={collapsedMap} draftIds={draftIds} mmUrl={mmUrl}
+          onToggleCategory={toggleCategory} onSelectChannel={setActiveChannel} renderChannelMenu={renderChannelMenu}
+          onReload={onReload} onNotice={onNotice}
+        />
+      )}
+      {activeChannel && topics.length > 0 && (
+        <ul className="topic-list" data-testid="channel-topic-list">
+          {topics.map((topic) => (
+            <li key={topic.id}>
+              <TopicRowItem topic={topic} selected={selectedThreadId === topic.id} onSelect={onSelectThread} rightActionSlot={renderTopicMenu?.(topic)} />
+            </li>
+          ))}
         </ul>
       )}
     </aside>

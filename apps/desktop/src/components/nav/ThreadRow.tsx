@@ -107,7 +107,7 @@ export const ThreadRowItem = memo(function ThreadRowItem(props: ThreadRowProps) 
   }), [thread.id, thread.pinned, thread.triage_status, thread.status, mmUrl, channelId, userId, channelNotifyEnabled, title, cleanPreview, onReload, onNotice, onUndoNotice]);
 
   return (
-    <div className={`rail-row thread-item rail-row--${mode}${selected ? ' thread-item-active' : ''}`} data-row-key={thread.id} data-sidebar-mode={mode} style={{ minHeight: hasRowOverride ? 'var(--sidebar-row-h)' : `${spec.height}px` }}>
+    <div className={`rail-row thread-item rail-row--${mode}${selected ? ' thread-item-active' : ''}`} data-row-key={thread.id} data-sidebar-mode={mode} data-has-focus={thread.focus_post_id ? 'true' : undefined} style={{ minHeight: hasRowOverride ? 'var(--sidebar-row-h)' : `${spec.height}px` }}>
       <button type="button" className="rail-row__open" aria-current={selected} onClick={() => onSelect(thread.id)}>
         <span className="thread-title">{title}</span>
         <span className="thread-meta-row">

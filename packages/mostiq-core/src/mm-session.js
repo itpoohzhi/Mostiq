@@ -4,6 +4,7 @@ import { getMeta, setMeta } from './db.js';
 import { getAppSetting, setAppSetting } from './notification-settings.js';
 import { readSecretFile, writeSecretFile, deleteSecretFile, hasSecretFile } from './secret-store.js';
 import { writeIdentity, clearIdentity, readSessionEpoch } from './identity.js';
+import { collectIncompleteThreadIds, backfillThreadFromMm, syncTeamCategoriesRo } from './mm-thread-backfill.js';
 import { str, num, lower, jsonText, fail, clampInt } from './util.js';
 
 export const DEFAULT_MM_URL = 'https://mm.sberdevices.ru';
@@ -157,7 +158,9 @@ export async function syncMmReadOnly(db, dataDir, { fetchImpl = globalThis.fetch
     ON CONFLICT(id) DO UPDATE SET props_json=excluded.props_json, file_ids_json=excluded.file_ids_json,
     message=excluded.message, message_lower=excluded.message_lower, update_at=MAX(posts.update_at, excluded.update_at)`);
   const upsertThread = db.prepare(`INSERT INTO threads(id,channel_id,root_post_id,author_id,title,reply_count,participants_json,first_post_at,last_post_at,unread_count,mentions_count,is_following)
-    VALUES(?,?,?,?,?,1,'[]',?,?,1,0,0) ON CONFLICT(id) DO UPDATE SET last_post_at=MAX(threads.last_post_at, excluded.last_post_at), reply_count=threads.reply_count+1, unread_count=threads.unread_count+1`);
+    VALUES(?,?,?,?,?,?,'[]',?,?,1,0,0)
+    ON CONFLICT(id) DO UPDATE SET last_post_at=MAX(threads.last_post_at, excluded.last_post_at),
+      reply_count=MAX(threads.reply_count, excluded.reply_count), unread_count=threads.unread_count+1`);
   const insFts = db.prepare(`INSERT OR IGNORE INTO posts_fts(post_id,thread_id,message_lower) VALUES(?,?,?)`);
   const chLimit = clampInt(maxChannels, 1, 30, 10);
   const pageLimit = clampInt(perPage, 1, 100, 30);
@@ -211,11 +214,21 @@ export async function syncMmReadOnly(db, dataDir, { fetchImpl = globalThis.fetch
           nextSeq += 1;
           postsSynced += 1;
           const ts = num(p.create_at);
-          upsertThread.run(tid, ch.id, tid, str(p.user_id), msg.slice(0, 120) || tid, ts, ts);
+          const knownReplyCount = num(p.reply_count, 0);
+          upsertThread.run(tid, ch.id, tid, str(p.user_id), msg.slice(0, 120) || tid, knownReplyCount, ts, ts);
           try { insFts.run(p.id, tid, msgLower); } catch { /* fts optional */ }
         }
       }
     }
+    await syncTeamCategoriesRo(db, str(team.id), { mmUrl, token, fetchImpl });
+  }
+  const incompleteIds = collectIncompleteThreadIds(db, 20);
+  for (const tid of incompleteIds) {
+    if (startEpoch !== readSessionEpoch(db)) return { ok: false, stale: true, reason: 'STALE_SESSION_EPOCH' };
+    try {
+      const bf = await backfillThreadFromMm(db, tid, { mmUrl, token, fetchImpl });
+      postsSynced += num(bf?.inserted, 0);
+    } catch { /* non-fatal per thread */ }
   }
   if (startEpoch !== readSessionEpoch(db)) {
     return { ok: false, stale: true, reason: 'STALE_SESSION_EPOCH' };

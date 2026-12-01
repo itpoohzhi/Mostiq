@@ -1,13 +1,11 @@
-// Поиск: FTS5 trigram (>=3 символов) + LIKE-fallback (<3 символов), группировка по тредам,
-// пометки «посещено» из search_visited (thread:<thread_id>, post:<post_id>).
+// Поиск: FTS5 trigram (>=3 символов) + чанкованный LIKE-fallback (<3 символов) с AbortSignal/дедлайном.
+import { createSearchDeadlineBudget } from './search-assist.js';
 import { str, num, lower, clampInt, preview } from './util.js';
 import { getVisitedMap, visitedKey } from './visited.js';
 
 function threadTitle(db, threadId) {
   const row = db.prepare(`SELECT COALESCE(NULLIF(p.title, ''), NULLIF(t.title, '')) AS title
-    FROM threads t
-    LEFT JOIN thread_passports p ON p.thread_id = t.id
-    WHERE t.id = ?`).get(threadId);
+    FROM threads t LEFT JOIN thread_passports p ON p.thread_id = t.id WHERE t.id = ?`).get(threadId);
   if (row && row.title) return row.title;
   const root = db.prepare('SELECT message FROM posts WHERE id = ?').get(threadId);
   return preview(root && root.message, 80);
@@ -17,11 +15,8 @@ function ftsRows(db, q, limit, channelId) {
   const phrase = `"${q.replace(/"/g, '""')}"`;
   const rows = db.prepare(`SELECT p.id, p.thread_id, p.channel_id, p.seq, p.user_id, p.create_at, p.burst_id,
       snippet(posts_fts, 2, '[', ']', '…', 12) AS snip
-    FROM posts_fts
-    JOIN posts p ON p.id = posts_fts.post_id
-    WHERE posts_fts.message_lower MATCH ?
-      AND (? IS NULL OR p.channel_id = ?)
-    LIMIT ?`).all(phrase, channelId, channelId, limit);
+    FROM posts_fts JOIN posts p ON p.id = posts_fts.post_id
+    WHERE posts_fts.message_lower MATCH ? AND (? IS NULL OR p.channel_id = ?) LIMIT ?`).all(phrase, channelId, channelId, limit);
   return rows.map((r) => ({ post: r, snippet: str(r.snip) }));
 }
 
@@ -34,19 +29,47 @@ function highlight(message, q) {
   return `${from > 0 ? '…' : ''}${text.slice(from, idx)}[${text.slice(idx, idx + q.length)}]${text.slice(idx + q.length, to)}${to < text.length ? '…' : ''}`;
 }
 
-function likeRows(db, q, limit, channelId) {
+function likeRowsChunked(db, q, targetRows, channelId, { maxDurationMs = 2000, chunkSize = 50000, signal = null } = {}) {
   const escaped = lower(q).replace(/[\\%_]/g, (c) => `\\${c}`);
-  const rows = db.prepare("SELECT id, thread_id, channel_id, seq, user_id, create_at, burst_id, message FROM posts WHERE message_lower LIKE ? ESCAPE '\\' AND (? IS NULL OR channel_id = ?) ORDER BY create_at DESC, seq DESC LIMIT ?")
-    .all(`%${escaped}%`, channelId, channelId, limit);
-  return rows.map((post) => ({ post, snippet: highlight(post.message, q) }));
+  const pattern = `%${escaped}%`;
+  const maxRow = db.prepare('SELECT MAX(seq) AS max_seq FROM posts').get();
+  let cursorSeq = maxRow?.max_seq != null ? num(maxRow.max_seq) + 1 : 0;
+  if (cursorSeq <= 0) return { rows: [], partial_results: false, search_aborted_reason: null };
+
+  const budget = createSearchDeadlineBudget(Math.min(Math.max(100, num(maxDurationMs, 2000)), 8000), signal);
+  const chunkStmt = db.prepare(`SELECT id, thread_id, channel_id, seq, user_id, create_at, burst_id, message
+    FROM posts WHERE seq < ? AND seq >= ? AND message_lower LIKE ? ESCAPE '\\'
+    AND (? IS NULL OR channel_id = ?) ORDER BY seq DESC LIMIT ?`);
+  const collected = [];
+  let abortedReason = null;
+
+  try {
+    while (cursorSeq > 1 && collected.length < targetRows) {
+      if (budget.signal.aborted) {
+        abortedReason = budget.isTimedOut() ? 'DEADLINE' : 'ABORTED';
+        break;
+      }
+      const lowSeq = Math.max(1, cursorSeq - chunkSize);
+      const hit = chunkStmt.all(cursorSeq, lowSeq, pattern, channelId, channelId, targetRows - collected.length);
+      for (const post of hit) collected.push({ post, snippet: highlight(post.message, q) });
+      cursorSeq = lowSeq;
+    }
+  } finally {
+    budget.cleanup();
+  }
+  return { rows: collected, partial_results: Boolean(abortedReason), search_aborted_reason: abortedReason };
 }
 
-function pickRows(db, q, max, channelId) {
-  if ([...q].length < 3) return { mode: 'like', rows: likeRows(db, q, max * 5, channelId) };
+function pickRows(db, q, max, channelId, opts) {
+  if ([...q].length < 3) {
+    const chunked = likeRowsChunked(db, q, max * 5, channelId, opts);
+    return { mode: 'like', ...chunked };
+  }
   try {
-    return { mode: 'fts_trigram', rows: ftsRows(db, q, max * 5, channelId) };
+    return { mode: 'fts_trigram', rows: ftsRows(db, q, max * 5, channelId), partial_results: false, search_aborted_reason: null };
   } catch {
-    return { mode: 'like_fallback', rows: likeRows(db, q, max * 5, channelId) };
+    const chunked = likeRowsChunked(db, q, max * 5, channelId, opts);
+    return { mode: 'like_fallback', ...chunked };
   }
 }
 
@@ -58,19 +81,13 @@ function groupRows(db, rows) {
       g = { thread_id: post.thread_id, channel_id: post.channel_id, title: threadTitle(db, post.thread_id), last_post_at: 0, matches: [] };
       groups.set(post.thread_id, g);
     }
-    g.matches.push({
-      post_id: post.id, seq: num(post.seq), user_id: post.user_id, create_at: num(post.create_at),
-      snippet, burst_id: post.burst_id || null,
-    });
+    g.matches.push({ post_id: post.id, seq: num(post.seq), user_id: post.user_id, create_at: num(post.create_at), snippet, burst_id: post.burst_id || null });
     g.last_post_at = Math.max(g.last_post_at, num(post.create_at));
   }
   return [...groups.values()];
 }
 
-function visitedMeta(row) {
-  if (!row) return null;
-  return { visited_at: row.visited_at, visit_count: row.visit_count, last_query: row.last_query };
-}
+const visitedMeta = (row) => (row ? { visited_at: row.visited_at, visit_count: row.visit_count, last_query: row.last_query } : null);
 
 function attachVisited(db, groups) {
   const keys = [];
@@ -85,13 +102,13 @@ function attachVisited(db, groups) {
   }
 }
 
-export function search(db, query, { limit = 30, channelId = null } = {}) {
+export function search(db, query, { limit = 30, channelId = null, maxDurationMs = 2000, chunkSize = 50000, signal = null } = {}) {
   const q = str(query).trim();
   const max = clampInt(limit, 1, 200, 30);
   if (!q) return { query: q, mode: 'empty', total: 0, groups: [] };
   const channel = channelId ? str(channelId) : null;
-  const { mode, rows } = pickRows(db, q, max, channel);
+  const { mode, rows, partial_results, search_aborted_reason } = pickRows(db, q, max, channel, { maxDurationMs, chunkSize, signal });
   const list = groupRows(db, rows).sort((a, b) => b.last_post_at - a.last_post_at).slice(0, max);
   attachVisited(db, list);
-  return { query: q, mode, total: rows.length, groups: list };
+  return { query: q, mode, total: rows.length, groups: list, ...(partial_results ? { partial_results: true, search_aborted_reason } : {}) };
 }

@@ -17,7 +17,13 @@ export interface UndoNotice {
 export type UndoNoticeFn = (notice: UndoNotice) => void;
 export interface MuteTargets { threadId?: string; channelId?: string; userId?: string }
 
+export interface ExternalOpenResult {
+  ok: boolean;
+  error_code?: string;
+}
+
 type MostiqBridge = { openExternalSafe?: (url: string) => Promise<unknown> };
+type DesktopBridge = { openExternal?: (url: string) => Promise<unknown> };
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 const TRIAGE_ACTIONS = new Set<string>(['answered', 'no_reply_needed', 'done', 'snooze', 'reopen', 'pin', 'unpin']);
 const CORE_STATUSES = new Set(['inbox', 'answered', 'no_reply_needed', 'snoozed', 'done', 'archived']);
@@ -52,20 +58,31 @@ export function buildSafePermalink(mmUrl: string, postId: string): string {
   return `${origin}/_redirect/pl/${encodeURIComponent(id)}`;
 }
 
-/** Внешний URL открывается только через безопасный мост; прямых fetch к MM нет. */
-export async function openSafeExternal(url: string): Promise<boolean> {
+/** Внешний URL открывается только через единый типизированный мост IPC. */
+export async function openSafeExternalDetailed(url: string): Promise<ExternalOpenResult> {
   const target = String(url ?? '');
-  if (!safeMmOrigin(target) || typeof window === 'undefined') return false;
-  try {
-    const bridge = (window as unknown as { mostiq?: MostiqBridge }).mostiq;
-    if (!bridge?.openExternalSafe) return false;
-    const res = await bridge.openExternalSafe(target);
-    if (res === false) return false;
-    if (res && typeof res === 'object' && (res as { ok?: unknown }).ok === false) return false;
-    return true;
-  } catch {
-    return false;
+  if (!safeMmOrigin(target) || typeof window === 'undefined') {
+    return { ok: false, error_code: 'UNSAFE_EXTERNAL_URL' };
   }
+  try {
+    const win = window as unknown as { desktopApi?: DesktopBridge; mostiq?: MostiqBridge };
+    const opener = win.desktopApi?.openExternal ?? win.mostiq?.openExternalSafe;
+    if (!opener) return { ok: false, error_code: 'BRIDGE_UNAVAILABLE' };
+    const res = await opener(target);
+    if (res && typeof res === 'object') {
+      const typed = res as { ok?: unknown; error_code?: unknown };
+      if (typed.ok === true) return { ok: true };
+      return { ok: false, error_code: typeof typed.error_code === 'string' ? typed.error_code : 'OPEN_EXTERNAL_FAILED' };
+    }
+    return res === true ? { ok: true } : { ok: false, error_code: 'OPEN_EXTERNAL_FAILED' };
+  } catch {
+    return { ok: false, error_code: 'OPEN_EXTERNAL_FAILED' };
+  }
+}
+
+export async function openSafeExternal(url: string): Promise<boolean> {
+  const res = await openSafeExternalDetailed(url);
+  return res.ok;
 }
 
 /** Clipboard API + fallback textarea; ошибки окружения не пробрасываются. */

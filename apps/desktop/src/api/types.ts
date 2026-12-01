@@ -10,7 +10,7 @@ export const TABS: { key: TabKey; label: string }[] = [
   { key: 'muted', label: 'Замьюченные' },
 ];
 
-export interface RequestOptions { method?: string; body?: unknown }
+export interface RequestOptions { method?: string; body?: unknown; signal?: AbortSignal }
 
 export interface CoreStatus {
   state: 'starting' | 'ready' | 'stopped' | 'error';
@@ -42,11 +42,24 @@ export interface ChannelSummary {
   type: string;
   name: string;
   display_name: string;
+  is_muted?: number;
   notify_enabled?: number;
   sound_enabled?: number;
   is_alert?: number;
-  threads_count: number; unread_count: number;
+  threads_count: number;
+  unread_threads?: number;
+  unread_count: number;
   last_post_at?: number;
+}
+
+export interface ChannelCategory {
+  id: string;
+  team_id?: string;
+  display_name: string;
+  type: string;
+  sort_order: number;
+  collapsed: boolean;
+  channel_ids: string[];
 }
 
 export interface ThreadSummary {
@@ -65,6 +78,8 @@ export interface ThreadSummary {
   last_ts?: number;
   last_post_at?: number;
   last_is_me?: boolean;
+  focus_post_id?: string | null;
+  target_message_id?: string | null;
   mentions_count?: number;
   needs_reply?: boolean;
   needs_reply_code?: string | null;
@@ -109,6 +124,11 @@ export interface ThreadPassport {
 }
 
 export type Passport = ThreadPassport;
+export interface ExtendedPassport extends ThreadPassport {
+  owner?: string | null; next_step?: string | null; points?: string[];
+  channel_id?: string | null; is_alert?: boolean | number; is_muted?: boolean | number;
+  llm_model?: string | null; updated_at?: string | number | null;
+}
 
 export interface ThreadDetail {
   id: string;
@@ -120,7 +140,13 @@ export interface ThreadDetail {
   needs_reply_reason?: string | null;
   total_posts?: number;
   has_more_before?: boolean;
+  has_more_after?: boolean;
   oldest_seq?: number | null;
+  newest_seq?: number | null;
+  focus_post_id?: string | null;
+  focus_found?: boolean;
+  partial_window?: boolean;
+  sync_incomplete?: boolean;
   me_user_id?: string | null;
 }
 
@@ -192,24 +218,26 @@ export interface NotificationSettings {
   alert_channels?: string[];
 }
 
-export interface LlmSettings {
-  provider?: string;
-  model?: string;
-  base_url?: string;
-  enabled?: boolean;
-  has_token: boolean;
-}
+export type ReasoningMode = 'off' | 'minimal' | 'low' | 'auto';
+export type RightPanelTab = 'passport' | 'settings';
 
+export interface WorkspaceSettings {
+  left_width: number; right_width: number; right_panel_open: boolean; active_right_tab: RightPanelTab;
+}
+export interface WorkspaceSettingsResult {
+  settings: WorkspaceSettings; rev: number; degraded_legacy_core: boolean;
+}
+export interface LlmSettings {
+  provider?: string; model?: string; base_url?: string; enabled?: boolean; timeout_ms?: number;
+  reasoning_effort?: ReasoningMode; search_reasoning_effort?: ReasoningMode | null;
+  effective_search_reasoning_effort?: ReasoningMode; llm_fast_mode?: boolean; has_token: boolean;
+}
 export interface LlmSettingsUpdate {
-  provider?: string;
-  model?: string;
-  base_url?: string;
-  enabled?: boolean;
-  token?: string;
+  provider?: string; model?: string; base_url?: string; enabled?: boolean; timeout_ms?: number;
+  reasoning_effort?: ReasoningMode; search_reasoning_effort?: ReasoningMode | null; token?: string;
 }
 
 export type { UiTheme, UiThemeInput };
-
 export type SidebarMode = 'compact' | 'normal' | 'wide';
 export type FeedStyle = 'bubbles' | 'list';
 export type UiDensity = 'compact' | 'cozy' | 'roomy';
@@ -217,39 +245,25 @@ export type BubbleRadius = 'sharp' | 'soft' | 'round';
 export type ContrastMode = 'normal' | 'high';
 
 export interface UiAppearance {
-  sidebar_mode: SidebarMode;
-  feed_style: FeedStyle;
-  density: UiDensity;
-  bubble_radius: BubbleRadius;
-  bubble_tails: boolean;
-  contrast: ContrastMode;
-  overrides: Record<string, string>;
+  sidebar_mode: SidebarMode; feed_style: FeedStyle; density: UiDensity;
+  bubble_radius: BubbleRadius; bubble_tails: boolean; contrast: ContrastMode; overrides: Record<string, string>;
 }
-
 export interface UiSettingsV2Response {
   settings: { schema_version: 2; theme: string; appearance: UiAppearance };
-  capabilities: { schema: number; overrides: boolean; presets: string[] };
-  rev: number;
+  capabilities: { schema: number; overrides: boolean; presets: string[] }; rev: number;
 }
-
 export interface UiSettings { theme: UiThemeInput }
-
 export interface MeInfo {
-  id: string;
-  username?: string;
-  display_name?: string;
-  email?: string;
-  avatar_url?: string | null;
+  id: string; username?: string; display_name?: string; email?: string; avatar_url?: string | null;
 }
-
 export interface NotificationItem {
-  id: string;
-  thread_id: string;
-  title: string;
-  body: string;
-  priority: 'low' | 'normal' | 'high';
+  id: string; thread_id: string; title: string; body: string; priority: 'low' | 'normal' | 'high';
 }
+export interface ExternalOpenResponse { ok: boolean; error_code?: string }
 
 declare global {
-  interface Window { mmApi?: MmBridge }
+  interface Window {
+    mmApi?: MmBridge;
+    desktopApi?: { openExternal?: (url: string) => Promise<ExternalOpenResponse | boolean> };
+  }
 }

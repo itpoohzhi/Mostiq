@@ -199,17 +199,31 @@ function route(call: MockCall, state: MockState): unknown {
   if (call.path.startsWith('/me')) return state.me;
   if (call.path.startsWith('/inbox')) return { threads: state.threads };
   if (call.path.startsWith('/search/visited')) return { ok: true, visited: [] };
-  if (call.path.startsWith('/search')) return { hits: state.hits };
+  if (call.path.startsWith('/search')) return { hits: state.hits, llm_fast_mode: call.path.includes('llm=1'), llm_latency_ms: call.path.includes('llm=1') ? 42 : 3 };
   if (call.path.startsWith('/notifications')) return { notifications: state.notifications };
   if (call.path.startsWith('/settings/llm/test')) return { ok: true, status: 200 };
-  if (call.path.startsWith('/settings/llm')) return { base_url: 'https://litellm.eye.salute.ru/v1', model: 'gpt-4o-mini', has_token: false };
+  if (call.path.startsWith('/settings/llm')) return { base_url: 'https://litellm.eye.salute.ru/v1', model: 'gpt-4o-mini', has_token: false, reasoning_effort: 'minimal', search_reasoning_effort: null };
   if (call.path.startsWith('/settings/notifications')) return { settings: { default_silent: true, mention_override: true, mention_sound_enabled: true } };
+  if (call.path.startsWith('/settings/ui/workspace')) {
+    const ws = ((state as unknown as { workspace?: Record<string, unknown> }).workspace ??= { left_width: 260, right_width: 340, right_panel_open: true, active_right_tab: 'passport', rev: 0 });
+    if (call.method === 'PATCH') {
+      const next = { ...ws, ...(call.body ?? {}) };
+      next.rev = Number(ws.rev ?? 0) + 1;
+      (state as unknown as { workspace?: Record<string, unknown> }).workspace = next;
+      return { settings: { left_width: next.left_width, right_width: next.right_width, right_panel_open: next.right_panel_open, active_right_tab: next.active_right_tab }, rev: next.rev };
+    }
+    return { settings: { left_width: ws.left_width, right_width: ws.right_width, right_panel_open: ws.right_panel_open, active_right_tab: ws.active_right_tab }, rev: ws.rev };
+  }
   if (call.path.startsWith('/settings/ui')) return routeUiSettings(call, state);
   if (call.path.startsWith('/channels/') && call.path.endsWith('/threads')) {
     return { items: state.threads };
   }
   if (call.path === '/channels') {
-    return { channels: [{ id: 'ch-1', type: 'O', name: 'sdk-dev', display_name: 'sdk-dev', notify_enabled: 1, sound_enabled: 0, is_alert: 0, threads_count: state.threads.length, unread_count: 1 }] };
+    return {
+      channels: [{ id: 'ch-1', type: 'O', name: 'sdk-dev', display_name: 'sdk-dev', notify_enabled: 1, sound_enabled: 0, is_alert: 0, threads_count: state.threads.length, unread_count: 1 }],
+      categories: [{ id: 'cat-1', team_id: 'tm-1', display_name: 'Каналы команды', type: 'custom', sort_order: 0, collapsed: false, channel_ids: ['ch-1'] }],
+      categories_source: 'mm_categories',
+    };
   }
   if (call.path.startsWith('/channels/')) return { ok: true, channel: call.body ?? {} };
   if (call.path.startsWith('/mute-rules')) return routeMute(call, state);
