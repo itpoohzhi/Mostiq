@@ -6,7 +6,6 @@ import NotificationStack from './components/NotificationStack';
 import ThreadHeader from './components/ThreadHeader';
 import TopBar from './components/TopBar';
 import TriageBar from './components/TriageBar';
-import SelfUnknownBanner from './components/feed/SelfUnknownBanner';
 import { DotMenu } from './components/menu/DotMenu';
 import { UNDO_WINDOW_MS, type UndoNotice, type UndoNoticeFn } from './components/menu/menuActions';
 import { buildThreadMenuItems } from './components/menu/threadMenuItems';
@@ -109,11 +108,11 @@ export default function App() {
               postsCount={detail?.total_posts} onTriage={session.triage}
             />
           )}
-          {detail && <SelfUnknownBanner meUserId={meUserId} onConnectMm={openSettingsPanel} />}
           <MessageFeed
             messages={detail?.messages ?? []} threadId={selectedId} meUserId={meUserId} highlightMessageId={session.targetMessageId}
             scrollNonce={session.scrollNonce} totalPosts={detail?.total_posts} hasMoreBefore={detail?.has_more_before}
             loadingMore={session.loadingMore} canMarkReply={session.canMarkReply}
+            onConnectMm={openSettingsPanel}
             onMarkAnswered={() => session.triage('answered')} onMarkNoReply={() => session.triage('no_reply_needed')} onLoadMore={session.loadMoreMessages}
           />
           {selectedId && <DraftComposer threadId={selectedId} mmUrl={session.mmUrl} />}
