@@ -1,0 +1,185 @@
+/* Body-level portal and anchored menus. All colors inherit the active theme. */
+#mostiq-menu-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: var(--z-menu);
+}
+
+.dot-menu {
+  position: fixed;
+  box-sizing: border-box;
+  min-width: 184px;
+  width: max-content;
+  padding: var(--space-1);
+  pointer-events: auto;
+  z-index: var(--z-menu);
+  overflow-x: hidden;
+  color: var(--text-primary);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-raised);
+  font: 13px/1.4 var(--font-sans);
+}
+
+.dot-menu--submenu {
+  z-index: var(--z-submenu);
+}
+
+.dot-menu__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dot-menu__item {
+  appearance: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 32px;
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dot-menu__item:hover:not(:disabled):not([aria-disabled="true"]),
+.dot-menu__item:focus-visible:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.dot-menu__item:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
+.dot-menu__item[aria-selected="true"],
+.dot-menu__item[aria-checked="true"] {
+  background: var(--surface-active);
+  color: var(--accent-text);
+}
+
+.dot-menu__item[aria-disabled="true"],
+.dot-menu__item:disabled {
+  opacity: 1;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+.dot-menu__item[aria-disabled="true"] .dot-menu__label,
+.dot-menu__item:disabled .dot-menu__label {
+  opacity: 0.65;
+}
+
+.dot-menu__icon {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  color: currentColor;
+}
+
+.dot-menu__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dot-menu__shortcut {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: var(--caption-size);
+}
+
+/* The disabled reason stays visible without a native-only tooltip. */
+.dot-menu__hint {
+  display: block;
+  visibility: visible;
+  flex: 0 0 100%;
+  margin: 0;
+  padding-left: calc(16px + var(--space-2));
+  color: var(--text-secondary);
+  font-size: var(--caption-size);
+  font-weight: 400;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  opacity: 1;
+}
+
+.dot-menu__separator {
+  height: 1px;
+  margin: var(--space-1) 0;
+  padding: 0;
+  border: 0;
+  background: var(--border-subtle);
+}
+
+/* Triggers remain focusable in the DOM; only their resting paint is hidden. */
+.dot-trigger {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-muted);
+  line-height: 1;
+  opacity: 0;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: opacity var(--duration-fast) ease, background-color var(--duration-fast) ease, color var(--duration-fast) ease;
+}
+
+.dot-trigger:hover,
+.dot-trigger:focus-visible,
+.dot-trigger:focus-within,
+.dot-trigger[aria-expanded="true"],
+:is(.message, .feed-row, [data-message-id], [data-row-key]):hover .dot-trigger,
+:is(.message, .feed-row, [data-message-id], [data-row-key]):focus-within .dot-trigger {
+  opacity: 1;
+}
+
+.dot-trigger:hover,
+.dot-trigger[aria-expanded="true"] {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.dot-trigger:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+  box-shadow: var(--shadow-focus);
+}
+
+@media (hover: none) {
+  .dot-trigger { opacity: 1; }
+}
+
+@media (pointer: coarse) {
+  .dot-trigger { min-width: 44px; min-height: 44px; }
+  .dot-menu__item { min-height: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dot-trigger { transition: none; }
+}

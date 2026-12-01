@@ -2,6 +2,7 @@ import { memo, type ReactNode } from 'react';
 import type { ThreadMessage } from '../../api';
 import { displayAuthorLabel } from '../../lib/displayLabel';
 import type { SelfState } from '../../lib/isSelf';
+import { MessageBody } from './MessageBody';
 
 export type MessageGroupPosition = 'single' | 'first' | 'middle' | 'last';
 
@@ -48,6 +49,14 @@ function selfDataValue(self: SelfState): 'true' | 'false' | 'unknown' {
   return self === null ? 'unknown' : String(self) as 'true' | 'false';
 }
 
+function buildBubbleClassName(self: SelfState, highlighted: boolean): string {
+  return [
+    'message',
+    self === true ? 'message-mine' : 'message-other',
+    highlighted ? 'message-highlighted' : '',
+  ].filter(Boolean).join(' ');
+}
+
 export const MessageBubble = memo(function MessageBubble({
   message,
   self = null,
@@ -57,11 +66,7 @@ export const MessageBubble = memo(function MessageBubble({
   actionsSlot,
 }: MessageBubbleProps) {
   const time = formatTimeMeta(message.ts);
-  const className = [
-    'message',
-    self === true ? 'message-mine' : 'message-other',
-    highlighted ? 'message-highlighted' : '',
-  ].filter(Boolean).join(' ');
+  const className = buildBubbleClassName(self, highlighted);
 
   return (
     <article
@@ -84,7 +89,7 @@ export const MessageBubble = memo(function MessageBubble({
         {actionsSlot}
       </header>
       {quoteSlot}
-      <p className="message-text">{message.text}</p>
+      <MessageBody text={message.text} />
     </article>
   );
 });
