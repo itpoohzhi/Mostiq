@@ -66,6 +66,33 @@ test('ручной заголовок защищён: возвращается s
   assert.equal(again.passport.title, 'Мой ручной заголовок');
 });
 
+test('enrichThread с force: true пересуммаризирует уже обогащённый тред', async (t) => {
+  const ctx = seededDb();
+  t.after(ctx.close);
+  let calls = 0;
+  const client = {
+    model: 'web-access/deepseek/deepseek-v4.1-flash',
+    async chat() {
+      calls += 1;
+      return {
+        model: 'web-access/deepseek/deepseek-v4.1-flash',
+        content: JSON.stringify({ title: `Саммари #${calls}`, gist: `Суть #${calls}` }),
+      };
+    },
+  };
+  const first = await enrichThread(ctx.db, 'p1', { client, now: NOW });
+  assert.equal(calls, 1);
+  assert.equal(first.passport.gist, 'Суть #1');
+
+  const skipped = await enrichThread(ctx.db, 'p1', { client, now: NOW + 1, force: false });
+  assert.equal(skipped.skipped, true);
+  assert.equal(calls, 1);
+
+  const forced = await enrichThread(ctx.db, 'p1', { client, now: NOW + 2, force: true });
+  assert.equal(calls, 2);
+  assert.equal(forced.passport.gist, 'Суть #2');
+});
+
 test('parseSuggestion: фенсы, мусор и fallback', () => {
   const parsed = parseSuggestion('```json\n{"title":"X","pain_points":["a",2]}\n```');
   assert.equal(parsed.title, 'X');
@@ -87,4 +114,17 @@ test('createLlmClient supports reasoning_content fallback when content is empty'
   const client = createLlmClient({ baseUrl: 'http://127.0.0.1:1234/v1', model: 'qwen-reasoning', fetchImpl });
   const res = await client.chat({ messages: [{ role: 'user', content: 'hi' }] });
   assert.ok(res.content.includes('"gist":"Итог"'));
+});
+
+test('createLlmClient masks sk-tokens in upstream HTTP error snippet', async () => {
+  const fetchImpl = async () => ({
+    ok: false,
+    status: 401,
+    text: async () => 'Invalid API key sk-secret1234567890abcdef in request',
+  });
+  const client = createLlmClient({ baseUrl: 'http://127.0.0.1:1234/v1', model: 'm1', fetchImpl });
+  await assert.rejects(
+    () => client.chat({ messages: [{ role: 'user', content: 'hi' }] }),
+    (err) => err?.code === 'LLM_HTTP_ERROR' && err.message.includes('sk-***') && !err.message.includes('sk-secret1234567890abcdef'),
+  );
 });

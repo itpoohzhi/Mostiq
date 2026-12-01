@@ -7,7 +7,9 @@ import { AlertTriangleIcon, BellOffIcon, CheckIcon, HashIcon, MessageSquareIcon,
 
 interface TabsProps {
   value: TabKey;
+  navMode?: 'inbox' | 'channels';
   onChange: (tab: TabKey) => void;
+  onToggleChannels?: () => void;
   searchQuery?: string;
   searchLlm?: boolean;
   onSearchQueryChange?: (value: string) => void;
@@ -16,22 +18,43 @@ interface TabsProps {
   searchInputRef?: RefObject<HTMLInputElement | null>;
 }
 
-/** Triage navigation tabs with 2px CSS underline styling and inline quick search. */
-export function Tabs({ value, onChange, searchQuery = '', searchLlm = false, onSearchQueryChange, onSearchLlmChange, onOpenSearch, searchInputRef }: TabsProps) {
+/** Triage navigation tabs with channels toggle, 2px underline styling, and inline quick search. */
+export function Tabs({
+  value, navMode = 'inbox', onChange, onToggleChannels,
+  searchQuery = '', searchLlm = false, onSearchQueryChange, onSearchLlmChange, onOpenSearch, searchInputRef,
+}: TabsProps) {
   return (
     <div className="tabs" role="tablist" aria-label="Вкладки триажа">
-      {TABS.map((tab) => (
-        <button
-          key={tab.key}
-          type="button"
-          role="tab"
-          aria-selected={value === tab.key}
-          className={value === tab.key ? 'tab tab-active' : 'tab'}
-          onClick={() => onChange(tab.key)}
-        >
-          {tab.label}
-        </button>
-      ))}
+      {TABS.map((tab) => {
+        const active = navMode === 'inbox' && value === tab.key;
+        return (
+          <button
+            key={tab.key}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            className={active ? 'tab tab-active' : 'tab'}
+            onClick={() => onChange(tab.key)}
+          >
+            {tab.label}
+          </button>
+        );
+      })}
+      {onToggleChannels && (
+        <>
+          <span className="tabs-divider" aria-hidden="true" />
+          <button
+            type="button"
+            role="tab"
+            data-testid="toggle-channels-btn"
+            aria-selected={navMode === 'channels'}
+            className={navMode === 'channels' ? 'tab tab-active tab-channels' : 'tab tab-channels'}
+            onClick={onToggleChannels}
+          >
+            Каналы
+          </button>
+        </>
+      )}
       {onSearchQueryChange && (
         <div className="tabs-search">
           <input

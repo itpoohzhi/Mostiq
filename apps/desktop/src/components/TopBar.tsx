@@ -6,13 +6,11 @@ import { ThemeQuickToggle } from './ThemeQuickToggle';
 export interface TopBarProps {
   status: CoreStatus | null;
   meName: string;
-  navMode: 'inbox' | 'channels';
   sidePanelOpen: boolean;
   mmUrl?: string;
   theme: UiTheme;
   onThemeChange: (t: UiTheme) => void;
   themeStatusText?: string | null;
-  onToggleChannels: () => void;
   onConnectMm: () => void;
   onToggleSidePanel: () => void;
 }
@@ -21,13 +19,11 @@ export interface TopBarProps {
 export function TopBar({
   status,
   meName,
-  navMode,
   sidePanelOpen,
   mmUrl,
   theme,
   onThemeChange,
   themeStatusText,
-  onToggleChannels,
   onConnectMm,
   onToggleSidePanel,
 }: TopBarProps) {
@@ -64,9 +60,6 @@ export function TopBar({
       </div>
       <div className="topbar-actions">
         <ThemeQuickToggle theme={theme} onChange={onThemeChange} compact />
-        <button type="button" data-testid="toggle-channels-btn" onClick={onToggleChannels}>
-          {navMode === 'channels' ? 'Триаж' : 'Каналы'}
-        </button>
         <button
           type="button"
           data-testid="mm-connect-topbar-btn"
