@@ -4,40 +4,13 @@ import { getMeta, setMeta } from './db.js';
 import { userDisplayName } from './normalize.js';
 import { buildNotificationDto } from './notification-dto.js';
 import { setTriage } from './triage.js';
-import { newId, str, num, lower, jsonText, parseJson, clampInt, fail } from './util.js';
+import { newId, str, num, lower, jsonText, parseJson, clampInt, fail, isTextMention } from './util.js';
 import { ensureChannelNotifyColumns, getNotificationSettings, findAlertMask } from './notification-settings.js';
 export { DEFAULT_NOTIFICATION_SETTINGS, ensureChannelNotifyColumns, getAppSetting, setAppSetting, getNotificationSettings, updateNotificationSettings, matchMask, detectAlertChannels, updateChannelNotifications } from './notification-settings.js';
-export { buildNotificationDto };
+export { buildNotificationDto, isTextMention };
 
 export const DEBOUNCE_WINDOW_MS = 1500;
 export const NOTIFICATION_ACTIONS = ['open', 'dismiss', 'snooze'];
-
-function isAlnum(ch) {
-  return !!ch && ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9'));
-}
-
-function isTokenChar(ch) {
-  return isAlnum(ch) || ch === '_' || ch === '.' || ch === '-';
-}
-
-export function isTextMention(text, username) {
-  const hay = lower(text);
-  const needle = `@${lower(username)}`;
-  if (!hay || needle === '@') return false;
-  let pos = 0;
-  while (pos < hay.length) {
-    const idx = hay.indexOf(needle, pos);
-    if (idx === -1) return false;
-    const before = idx > 0 ? hay[idx - 1] : '';
-    const afterIdx = idx + needle.length;
-    const after = afterIdx < hay.length ? hay[afterIdx] : '';
-    const nextAfter = afterIdx + 1 < hay.length ? hay[afterIdx + 1] : '';
-    const afterBlocks = isAlnum(after) || (isTokenChar(after) && isAlnum(nextAfter));
-    if (!isTokenChar(before) && !afterBlocks) return true;
-    pos = afterIdx;
-  }
-  return false;
-}
 
 function resolveMentioned(db, input) {
   if (input.isMentioned === true || input.kind === 'mention') return true;

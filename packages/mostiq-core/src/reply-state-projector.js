@@ -1,6 +1,5 @@
 // Материализация thread_reply_state, извлечение post_mentions и аудит ручных действий (REQ-01).
-import { num, str, parseJson, jsonText, fail } from './util.js';
-import { isTextMention } from './notifications.js';
+import { num, str, parseJson, jsonText, fail, isTextMention } from './util.js';
 import {
   compareEventKey,
   computeReplyStateV2,

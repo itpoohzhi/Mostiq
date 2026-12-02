@@ -56,11 +56,12 @@ interface Props {
   renderChannelMenu?: (channel: ChannelSummary) => ReactNode;
   onReload?: () => void;
   onNotice?: (message: string) => void;
+  onShowTechDetails?: (channel: ChannelSummary) => void;
 }
 
 export default function ChannelTree({
   channels, categories, collapsedMap, draftIds, mmUrl,
-  onToggleCategory, onSelectChannel, renderChannelMenu, onReload, onNotice,
+  onToggleCategory, onSelectChannel, renderChannelMenu, onReload, onNotice, onShowTechDetails,
 }: Props) {
   const rows = useMemo(() => buildTreeRows(channels, categories, collapsedMap), [channels, categories, collapsedMap]);
 
@@ -95,6 +96,7 @@ export default function ChannelTree({
             rightActionSlot={renderChannelMenu?.(row.channel)}
             onReload={onReload}
             onNotice={onNotice}
+            onShowTechDetails={onShowTechDetails}
           />
         );
       })}

@@ -74,3 +74,30 @@ export function toStringArray(value) {
 export function uniq(values) {
   return [...new Set(values)];
 }
+
+function isMentionAlnum(ch) {
+  return !!ch && ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9'));
+}
+
+function isMentionTokenChar(ch) {
+  return isMentionAlnum(ch) || ch === '_' || ch === '.' || ch === '-';
+}
+
+export function isTextMention(text, username) {
+  const hay = lower(text);
+  const needle = `@${lower(username)}`;
+  if (!hay || needle === '@') return false;
+  let pos = 0;
+  while (pos < hay.length) {
+    const idx = hay.indexOf(needle, pos);
+    if (idx === -1) return false;
+    const before = idx > 0 ? hay[idx - 1] : '';
+    const afterIdx = idx + needle.length;
+    const after = afterIdx < hay.length ? hay[afterIdx] : '';
+    const nextAfter = afterIdx + 1 < hay.length ? hay[afterIdx + 1] : '';
+    const afterBlocks = isMentionAlnum(after) || (isMentionTokenChar(after) && isMentionAlnum(nextAfter));
+    if (!isMentionTokenChar(before) && !afterBlocks) return true;
+    pos = afterIdx;
+  }
+  return false;
+}
