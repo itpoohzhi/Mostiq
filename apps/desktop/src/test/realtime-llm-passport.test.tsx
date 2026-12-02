@@ -74,10 +74,15 @@ describe('REQ-03..REQ-04, REQ-07: аккордеоны, sticky вкладки и
     fireEvent.click(screen.getByTestId('side-tab-settings'));
     expect(onTab).toHaveBeenCalledWith('settings');
     const settings = render(<SettingsPanel threadId="th-1" channelId="ch-1" channelName="sdk-dev" />);
+    for (const id of ['appearance', 'mm-connection', 'channel', 'policy', 'anti-noise', 'llm']) {
+      expect(settings.getByTestId(`${id}-accordion-toggle`).getAttribute('aria-expanded')).toBe('false');
+    }
     const toggle = settings.getByTestId('mm-connection-accordion-toggle');
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    const llmToggle = settings.getByTestId('llm-accordion-toggle');
+    fireEvent.click(llmToggle);
+    expect(llmToggle.getAttribute('aria-expanded')).toBe('true');
     await waitFor(() => expect(settings.getByTestId('llm-availability-status').textContent).toContain('LLM доступен · моделей: 2'));
     await waitFor(() => expect((settings.getByLabelText('LLM Модель') as HTMLInputElement).value).toBe('web-access/moonshotai/Kimi-K2.6'));
     expect(settings.getByTestId('llm-has-token').textContent).toContain('задан');
@@ -115,19 +120,19 @@ describe('REQ-05: MmSendControls IPC-only (AD-001) и блокировка brows
 
 describe('REQ-06, REQ-08: SSOT llm_available и Паспорт overview/20..50', () => {
   it('SSOT llm_available=false отключает все 4 LLM-контрола и оживает по SSE llm.status', async () => {
-    const { emit } = installCoreBridge(false, 'VPN offline');
+    const { emit } = installCoreBridge(false, 'LLM_DISABLED');
     render(<>
       <ThreadHeader passport={BASE_PASSPORT} onSummarize={vi.fn()} onOpenPassport={vi.fn()} />
-      <PassportPanel passport={BASE_PASSPORT} busy={false} llmAvailable={false} llmStatusReason="VPN offline" onSave={vi.fn()} onEnrich={vi.fn()} />
+      <PassportPanel passport={BASE_PASSPORT} busy={false} llmAvailable={false} llmStatusReason="LLM_DISABLED" onSave={vi.fn()} onEnrich={vi.fn()} />
       <SearchWorkspace query="релиз" llmAssist={false} hits={[]} llmAnswer={null} visitedIds={{}} loading={false} error={null} focusSignal={0} onQueryChange={vi.fn()} onLlmAssistChange={vi.fn()} onSelectHit={vi.fn()} />
     </>);
     await waitFor(() => expect((screen.getByTestId('header-summarize-btn') as HTMLButtonElement).disabled).toBe(true));
-    expect(screen.getByTestId('header-summarize-blocked-reason').textContent).toBe('VPN offline');
+    expect(screen.getByTestId('header-summarize-blocked-reason').textContent).toBe('LLM отключён в настройках');
     expect((screen.getByRole('button', { name: 'Обновить паспорт' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByTestId('passport-llm-hint').textContent).toBe('VPN offline');
+    expect(screen.getByTestId('passport-llm-hint').textContent).toBe('LLM отключён в настройках');
     expect((screen.getByTestId('center-search-llm') as HTMLInputElement).disabled).toBe(true);
-    const aiItem = buildThreadMenuItems({ threadId: 'th-1', llmAvailable: false, llmStatusReason: 'VPN offline' }).find((i) => i.id === 'ai-summary') as ThreadMenuItem;
-    expect(aiItem).toMatchObject({ disabled: true, ariaDisabled: true, reason: 'VPN offline' });
+    const aiItem = buildThreadMenuItems({ threadId: 'th-1', llmAvailable: false, llmStatusReason: 'LLM_DISABLED' }).find((i) => i.id === 'ai-summary') as ThreadMenuItem;
+    expect(aiItem).toMatchObject({ disabled: true, ariaDisabled: true, reason: 'LLM отключён в настройках' });
     act(() => emit({ type: 'llm.status', llm_available: true, llm_status_reason: null }));
     await waitFor(() => expect((screen.getByTestId('header-summarize-btn') as HTMLButtonElement).disabled).toBe(false));
     expect((screen.getByTestId('center-search-llm') as HTMLInputElement).disabled).toBe(false);

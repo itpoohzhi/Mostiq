@@ -199,16 +199,19 @@ describe('Настройки: аккордеоны, Anti-Noise, LLM SSOT & Secur
     fireEvent.click(within(sidePanel).getByRole('tab', { name: 'Настройки' }));
     const settings = await screen.findByTestId('settings-panel');
 
-    const mmToggle = within(settings).getByTestId('mm-connection-accordion-toggle');
-    expect(mmToggle.getAttribute('aria-expanded')).toBe('false');
-    fireEvent.click(mmToggle);
-    expect(mmToggle.getAttribute('aria-expanded')).toBe('true');
+    for (const id of ['appearance', 'mm-connection', 'channel', 'policy', 'anti-noise', 'llm']) {
+      expect(within(settings).getByTestId(`${id}-accordion-toggle`).getAttribute('aria-expanded')).toBe('false');
+    }
+    fireEvent.click(within(settings).getByTestId('mm-connection-accordion-toggle'));
+    expect(within(settings).getByTestId('mm-connection-accordion-toggle').getAttribute('aria-expanded')).toBe('true');
 
+    fireEvent.click(within(settings).getByTestId('channel-accordion-toggle'));
     fireEvent.click(within(settings).getByLabelText('Alert-канал'));
     await screen.findByTestId('thread-header-alert-badge');
     fireEvent.click(within(settings).getByLabelText('Уведомления канала'));
     await screen.findByTestId('thread-header-mute-badge');
 
+    fireEvent.click(within(settings).getByTestId('anti-noise-accordion-toggle'));
     const noise = within(settings).getByTestId('anti-noise-settings');
     fireEvent.click(within(noise).getByLabelText('Канал'));
     await waitFor(() => expect((within(noise).getByLabelText('Цель правила') as HTMLInputElement).value).toBe('sdk-dev'));
@@ -221,6 +224,7 @@ describe('Настройки: аккордеоны, Anti-Noise, LLM SSOT & Secur
     fireEvent.click(within(noise).getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(mock.calls.some((c) => c.path === '/mute-rules/undo/audit-1')).toBe(true));
 
+    fireEvent.click(within(settings).getByTestId('llm-accordion-toggle'));
     const llm = within(settings).getByTestId('llm-settings');
     await waitFor(() => expect(within(llm).getByTestId('llm-availability-status').textContent).toContain('LLM доступен · моделей: 2'));
     const effortSel = within(llm).getByTestId('llm-reasoning-select') as HTMLSelectElement;

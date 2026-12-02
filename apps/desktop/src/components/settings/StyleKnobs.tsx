@@ -89,16 +89,16 @@ export function StyleKnobs({
         />
         Хвостики сообщений
       </label>
-      <button
-        type="button"
-        className={highContrast ? 'style-knob__toggle is-selected' : 'style-knob__toggle'}
-        aria-pressed={highContrast}
-        disabled={disabled}
-        data-testid="knob-contrast-high"
-        onClick={() => onChange({ contrast: highContrast ? 'normal' : 'high' })}
-      >
+      <label className={highContrast ? 'style-knob__toggle is-selected' : 'style-knob__toggle'}>
+        <input
+          type="checkbox"
+          checked={highContrast}
+          disabled={disabled}
+          data-testid="knob-contrast-high"
+          onChange={(event) => onChange({ contrast: event.target.checked ? 'high' : 'normal' })}
+        />
         Повышенный контраст
-      </button>
+      </label>
       {onSetOverride ? (
         <OverrideEditor
           overrides={appearance.overrides}

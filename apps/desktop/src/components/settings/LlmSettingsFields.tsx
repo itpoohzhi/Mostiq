@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { fetchLlmModels, type LlmModelsResponse, type ReasoningMode } from '../../api';
 import { CheckField, TextField } from '../SettingsSections';
+import { formatLlmReason } from '../../lib/statusLabels';
 import LlmEffortSelect from './LlmEffortSelect';
 
 export interface LlmConfig { base_url: string; model: string; has_token: boolean; token_source?: 'saved' | 'env' | 'gigagateway_key_file' | 'none'; auto_enrich_enabled: boolean; auto_enrich_interval_min: number; search_assist_enabled: boolean; reasoning_effort?: ReasoningMode; search_reasoning_effort?: ReasoningMode | null; passport_summary_posts?: number; }
@@ -26,6 +27,7 @@ function tokenHint(llm: LlmConfig): string {
 function availabilityText(catalog: LlmModelsResponse | null): string {
   if (!catalog) return 'Проверка доступности LLM…';
   if (catalog.llm_available) return `LLM доступен · моделей: ${catalog.models.length}`;
+  if (catalog.llm_status_reason?.startsWith('LLM_')) return formatLlmReason(catalog.llm_status_reason);
   return `LLM недоступен${catalog.llm_status_reason ? `: ${catalog.llm_status_reason}` : ' — проверьте URL, токен или EYE VPN'}`;
 }
 

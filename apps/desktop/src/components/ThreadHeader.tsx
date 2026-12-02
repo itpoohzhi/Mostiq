@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { ExtendedPassport } from '../api';
 import { displayChannelLabel, displayThreadTitle } from '../lib/displayLabel';
-import { formatThreadStatusLabel } from '../lib/statusLabels';
+import { formatLlmReason, formatThreadStatusLabel } from '../lib/statusLabels';
 import { AlertTriangleIcon, BellOffIcon, CopyIcon, HashIcon, LockIcon, MessageSquareIcon, UnlockIcon } from './icons';
 import { DotMenu } from './menu/DotMenu';
 import { buildThreadMenuItems } from './menu/threadMenuItems';
@@ -51,7 +51,7 @@ export default function ThreadHeader(props: ThreadHeaderProps) {
   const alertActive = Boolean(isAlert ?? passport.is_alert);
   const mutedActive = Boolean(isMuted ?? passport.is_muted);
   const summarizeBlocked = !llmAvailable;
-  const summarizeHint = summarizeBlocked ? (llmStatusReason || 'LLM недоступен — саммаризация отключена') : undefined;
+  const summarizeHint = summarizeBlocked ? formatLlmReason(llmStatusReason, 'LLM недоступен — саммаризация отключена') : undefined;
   const menuItems = buildThreadMenuItems({
     threadId: passport.thread_id, mmUrl: props.mmUrl, postId: props.postId, llmAvailable, llmStatusReason,
     channelId: props.channelId ?? passport.channel_id ?? '', userId: props.userId,
