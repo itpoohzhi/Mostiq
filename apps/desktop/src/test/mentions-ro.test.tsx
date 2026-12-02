@@ -103,14 +103,17 @@ describe('@Андрей Пронин: омонимы и строго локал�
     expectNoMmNetwork();
   });
 
-  it('code-сегменты не токенизируются; чип внутри <article>, вне <button>-обёрток', () => {
+  it('code-сегменты и inline-код не токенизируются; @Имя Фамилия работает без запятой', () => {
     const context: MentionInteraction = { users: PRONIN, onSearchMention: vi.fn() };
-    const text = '@Андрей Пронин, привет!\n```json\n{ "mention": "@andrey.pronin" }\n```';
+    const text = 'Нужен @Андрей Пронин для доступа, код `@a.pronin` не кликать\n```json\n{ "mention": "@andrey.pronin" }\n```';
     const view = render(<MessageBubble message={message(text)} mentionContext={context} />);
-    const chip = view.container.querySelector('button.mention-chip');
-    expect(chip?.closest('p.message-text')).not.toBeNull();
-    expect(chip?.closest('article')).not.toBeNull();
-    expect(chip?.parentElement?.closest('button') ?? null).toBeNull();
+    const chips = view.container.querySelectorAll('button.mention-chip');
+    expect(chips).toHaveLength(1);
+    const chip = chips[0];
+    expect(chip.textContent).toBe('@Андрей Пронин');
+    expect(chip.closest('p.message-text')).not.toBeNull();
+    expect(chip.closest('article')).not.toBeNull();
+    expect(chip.parentElement?.closest('button') ?? null).toBeNull();
     expect(view.container.querySelector('pre.msg-code code')?.textContent).toContain('@andrey.pronin');
     expect(view.container.querySelectorAll('.msg-code button')).toHaveLength(0);
     expect(document.querySelectorAll('button button')).toHaveLength(0);

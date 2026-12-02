@@ -167,11 +167,12 @@ textarea::placeholder {
 .theme-card__desc { font-size: 12px; font-weight: 400; color: var(--text-secondary); }
 
 /* AD-004: dropdown тем; каждый пункт скоупит токены своей темы через [data-theme-preview]. */
-.theme-select { position: relative; display: inline-flex; flex-direction: column; min-width: 220px; max-width: 100%; }
+.theme-select { position: relative; display: flex; flex-direction: column; width: 100%; min-width: 0; max-width: 100%; }
 button.theme-select__trigger { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); width: 100%; text-align: left; background: var(--surface-primary); border-color: var(--border-default); color: var(--text-primary); }
 button.theme-select__trigger:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--border-strong); color: var(--text-primary); }
-.theme-select__list.theme-preset-grid { position: absolute; top: calc(100% + 4px); left: 0; right: 0; display: flex; flex-direction: column; gap: 2px; margin: 0; padding: var(--space-1); list-style: none; background: var(--surface-raised); border: 1px solid var(--border-default); border-radius: var(--radius-card); box-shadow: var(--shadow-raised); z-index: var(--z-popover); max-height: 320px; overflow-y: auto; }
-.theme-select__option { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-primary); color: var(--text-primary); cursor: pointer; }
+.theme-select__list.theme-preset-grid { position: absolute; top: calc(100% + 4px); left: 0; right: 0; display: flex; flex-direction: column; gap: 3px; margin: 0; padding: var(--space-1); list-style: none; background: var(--surface-raised); border: 1px solid var(--border-default); border-radius: var(--radius-card); box-shadow: var(--shadow-raised); z-index: var(--z-popover); max-height: 360px; overflow-y: auto; }
+.theme-preset.theme-select__option { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px var(--space-2); padding: 8px 10px; border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-primary); color: var(--text-primary); cursor: pointer; }
+.theme-select__option .theme-preset__badge { white-space: nowrap; flex-shrink: 0; font-size: 10px; }
 .theme-select__option:hover { background: var(--surface-hover); }
 .theme-select__option[aria-selected="true"] { border-color: var(--border-focus); box-shadow: var(--shadow-focus); }
 .theme-select__option[aria-selected="true"]:hover { background: var(--surface-active); }

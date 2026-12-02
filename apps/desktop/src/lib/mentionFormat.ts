@@ -53,24 +53,34 @@ export function buildMentionIndex(users: readonly DirectoryUser[]): MentionIndex
 
 function scanNameToken(text: string, start: number): number {
   let end = start;
+  let spaces = 0;
   while (end < text.length) {
     const ch = text[end];
     if (NAME_CHAR_RE.test(ch)) { end += 1; continue; }
-    // Ровно один внутренний пробел для двухсловного «@Имя Фамилия».
-    if (SPACE_RE.test(ch) && end > start && NAME_CHAR_RE.test(text[end + 1] ?? '')) { end += 1; continue; }
+    // До двух внутренних пробелов для многословных «@Имя Фамилия [Отчество]».
+    if (SPACE_RE.test(ch) && spaces < 2 && end > start && NAME_CHAR_RE.test(text[end + 1] ?? '')) {
+      spaces += 1;
+      end += 1;
+      continue;
+    }
     break;
   }
   while (end > start && !/[\p{L}\p{N}]/u.test(text[end - 1])) end -= 1;
   return end;
 }
 
+function wordEndsDesc(text: string, start: number, hardEnd: number): number[] {
+  const ends = [hardEnd];
+  for (let i = hardEnd - 1; i > start; i -= 1) {
+    if (SPACE_RE.test(text[i])) ends.push(i);
+  }
+  return ends;
+}
+
 function pickNameMatches(text: string, start: number, index: MentionIndex): { end: number; matches: DirectoryUser[] } | null {
   const hardEnd = scanNameToken(text, start);
   if (hardEnd <= start) return null;
-  const spaceIdx = text.slice(start, hardEnd).search(SPACE_RE);
-  // Сначала двухсловное «@Имя Фамилия», затем однословное.
-  const candidates = spaceIdx >= 0 ? [hardEnd, start + spaceIdx] : [hardEnd];
-  for (const end of candidates) {
+  for (const end of wordEndsDesc(text, start, hardEnd)) {
     const matches = index.names.get(foldMentionKey(text.slice(start, end)));
     if (matches && matches.length > 0) return { end, matches };
   }
@@ -81,9 +91,10 @@ function matchAt(text: string, at: number, index: MentionIndex): MentionToken | 
   const start = at + 1;
   const hardEnd = scanNameToken(text, start);
   if (hardEnd <= start) return null;
-  // Приоритет (а): точное совпадение username по префиксу (уникален в MM).
-  for (let end = hardEnd; end > start; end -= 1) {
-    const user = SPACE_RE.test(text[end - 1]) ? undefined : index.usernames.get(foldMentionKey(text.slice(start, end)));
+  // Приоритет (а): точное совпадение username по префиксу первого слова.
+  const firstEnd = wordEndsDesc(text, start, hardEnd).at(-1) ?? hardEnd;
+  for (let end = firstEnd; end > start; end -= 1) {
+    const user = index.usernames.get(foldMentionKey(text.slice(start, end)));
     if (user) return { kind: 'mention', text: text.slice(at, end), query: text.slice(start, end), matches: [user], exact: true };
   }
   // Приоритет (б): display_name / first+last / nickname — все омонимы.
@@ -115,6 +126,11 @@ export function tokenizeMentionsWithIndex(text: string, index: MentionIndex): Me
   const tokens: MentionToken[] = [];
   let cursor = 0;
   for (let at = 0; at < source.length; at += 1) {
+    if (source[at] === '`') {
+      const nl = source.indexOf('\n', at + 1);
+      const close = source.indexOf('`', at + 1);
+      if (close > at && (nl === -1 || close < nl)) { at = close; continue; }
+    }
     if (source[at] !== '@') continue;
     if (at > 0 && WORD_RE.test(source[at - 1])) continue;
     const token = matchAt(source, at, index);
