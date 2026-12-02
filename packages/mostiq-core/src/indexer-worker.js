@@ -1,0 +1,181 @@
+// MM backfill worker: только allowlisted GET, нормализация и ACK/backpressure.
+import { isMainThread, parentPort } from 'node:worker_threads';
+import { createHash } from 'node:crypto';
+import { mmAllowlistedGetJson } from './mm-allowlist.js';
+import { normalizeMmPost } from './mm-post-upsert.js';
+import { str, num, clampInt } from './util.js';
+
+export const WORKER_DEFAULTS = Object.freeze({
+  maxPagesPerCycle: 8, perPage: 60, softCapMs: 45_000,
+  pacingMs: 120, overlapMs: 6 * 3600 * 1000,
+});
+const MIB = 1024 * 1024;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
+
+function budgetsOf(input = {}) {
+  return {
+    maxPagesPerCycle: clampInt(input.maxPagesPerCycle, 1, 1000, 8),
+    perPage: clampInt(input.perPage, 1, 60, 60),
+    softCapMs: clampInt(input.softCapMs, 1, 3600_000, 45_000),
+    pacingMs: clampInt(input.pacingMs, 100, 250, 120),
+    overlapMs: clampInt(input.overlapMs, 0, Number.MAX_SAFE_INTEGER, WORKER_DEFAULTS.overlapMs),
+  };
+}
+
+function channelIdOf(cursor) {
+  return str(cursor?.channel_id || cursor?.id).trim();
+}
+
+export function scheduleWorkerChannels(channels = [], now = Date.now()) {
+  return [...channels].filter((c) => c.phase !== 'degraded' || c.reset === true).sort((a, b) => {
+    const aNew = a.next_before || a.newest_before ? 1 : 0;
+    const bNew = b.next_before || b.newest_before ? 1 : 0;
+    return aNew - bNew || num(a.updated_at) - num(b.updated_at) || channelIdOf(a).localeCompare(channelIdOf(b));
+  }).map((c) => ({ ...c, phase: c.reset ? 'backfill' : str(c.phase, 'idle'), _scheduledAt: now }));
+}
+
+export function parseOrderedPosts(payload, channelId = '', perPage = 60) {
+  const map = payload?.posts && typeof payload.posts === 'object' ? payload.posts : {};
+  const order = Array.isArray(payload?.order) ? payload.order : Object.keys(map);
+  const seen = new Set();
+  const posts = order.map((id) => map[id]).filter(Boolean)
+    .map((raw) => normalizeMmPost({ ...raw, channel_id: raw.channel_id || channelId }))
+    .filter((p) => p && (!channelId || p.channel_id === channelId) && !seen.has(p.id) && seen.add(p.id))
+    .sort((a, b) => b.create_at - a.create_at || b.id.localeCompare(a.id)).slice(0, perPage);
+  const latest = posts[0] || null;
+  const oldest = posts.at(-1) || null;
+  return {
+    posts, latestPostId: str(latest?.id), nextBefore: str(oldest?.id),
+    newestCreateAt: num(latest?.create_at), oldestCreateAt: num(oldest?.create_at),
+  };
+}
+
+export function hashWorkerPage(posts) {
+  return createHash('sha256').update(JSON.stringify(posts.map((p) => [
+    p.id, p.create_at, p.update_at, p.message, p.props_json, p.file_ids_json,
+  ]))).digest('hex');
+}
+
+function detectStagnation(cursor, page, hash, newCount) {
+  const sameBefore = Boolean(cursor.next_before) && cursor.next_before === page.nextBefore;
+  const sameHash = Boolean(cursor.last_page_hash) && cursor.last_page_hash === hash;
+  const stagnantRuns = newCount === 0 ? num(cursor.stagnant_runs) + 1 : 0;
+  return {
+    degraded: sameBefore || sameHash || stagnantRuns >= 3,
+    stagnantRuns,
+    errorCode: sameBefore ? 'STAGNANT_BEFORE' : sameHash ? 'REPEATED_PAGE_HASH'
+      : stagnantRuns >= 3 ? 'NO_PROGRESS' : '',
+  };
+}
+
+// Один канал за вызов. Коммит подтверждается Core до следующего GET: в RAM <=2 страницы.
+export async function runWorkerChannelStep(options = {}) {
+  const cursor = { ...options.cursor };
+  const channelId = channelIdOf(cursor);
+  const budget = budgetsOf(options.budgets);
+  const startedAt = num(options.startedAt, Date.now());
+  const clock = options.now || Date.now;
+  if (!/^[a-z0-9]{26}$/.test(channelId)) throw new TypeError('Invalid Mattermost channel id');
+  const commitPage = options.commitPage;
+  if (typeof commitPage !== 'function') throw new TypeError('commitPage is required');
+  let pagesFetched = num(options.pagesFetched);
+  let pacing = budget.pacingMs;
+  let latest = null;
+  const state = {
+    pages: 0, insertedPosts: 0, stopped: false, reason: '', cursor: { ...cursor },
+    rssBytes: num(options.rssBytes, process.memoryUsage().rss), lastPage: null,
+  };
+  while (state.cursor.phase !== 'degraded' && !state.stopped) {
+    if (options.stopRequested?.()) { state.stopped = true; state.reason = 'STOP_REQUESTED'; break; }
+    if (pagesFetched >= budget.maxPagesPerCycle) { state.stopped = true; state.reason = 'PAGE_BUDGET'; break; }
+    if (clock() - startedAt >= budget.softCapMs) { state.stopped = true; state.reason = 'SOFT_CAP'; break; }
+    const first = !state.cursor.newest_before && !state.cursor.next_before;
+    const path = `/api/v4/channels/${channelId}/posts?${first
+      ? `page=0&per_page=${budget.perPage}` : `per_page=${budget.perPage}&before=${state.cursor.next_before || state.cursor.newest_before}`}`;
+    const payload = await mmAllowlistedGetJson({
+      baseUrl: options.mmUrl, token: options.token, path,
+      fetchImpl: options.fetchImpl || globalThis.fetch, timeoutMs: 15_000, maxPerPage: 60,
+    });
+    pagesFetched += 1;
+    state.pages += 1;
+    const page = parseOrderedPosts(payload, channelId, budget.perPage);
+    if (first) state.cursor.newest_before = page.latestPostId;
+    const hash = hashWorkerPage(page.posts);
+    const known = new Set(options.knownPostIds || []);
+    const newCount = page.posts.filter((p) => !known.has(p.id)).length;
+    const loop = detectStagnation(state.cursor, page, hash, newCount);
+    const atOverlap = options.mode === 'incremental' && page.oldestCreateAt > 0
+      && page.oldestCreateAt <= num(state.cursor.newest_create_at, clock()) - budget.overlapMs;
+    const done = page.posts.length < budget.perPage || !page.nextBefore || atOverlap;
+    const cursorPatch = {
+      channel_id: channelId, phase: loop.degraded ? 'degraded' : done ? 'complete' : 'backfill',
+      newest_before: state.cursor.newest_before || page.latestPostId,
+      next_before: loop.degraded || done ? '' : page.nextBefore,
+      newest_create_at: Math.max(num(state.cursor.newest_create_at), page.newestCreateAt),
+      newest_post_id: state.cursor.newest_post_id || page.latestPostId,
+      oldest_create_at: page.oldestCreateAt || num(state.cursor.oldest_create_at),
+      last_page_hash: hash, stagnant_runs: loop.stagnantRuns,
+      pages_in_run: num(state.cursor.pages_in_run) + 1, last_error_code: loop.errorCode,
+    };
+    state.rssBytes = num(options.rssBytes, process.memoryUsage().rss);
+    const message = { type: 'commit_page', runId: options.runId, channelId, posts: page.posts,
+      cursorPatch, pageHash: hash, rssBytes: state.rssBytes, mode: options.mode || 'backfill' };
+    const ack = await commitPage(message);
+    if (ack?.ok === false) throw Object.assign(new Error(ack.code || 'PAGE_COMMIT_FAILED'), { code: ack.code });
+    state.cursor = { ...state.cursor, ...cursorPatch };
+    state.lastPage = { ...page, pageHash: hash };
+    state.insertedPosts += num(ack?.inserted, newCount);
+    latest = page.latestPostId || latest;
+    const rssLimit = options.mode === 'incremental' ? 96 * MIB : 160 * MIB;
+    if (state.rssBytes > rssLimit) {
+      options.onRssExceeded?.({ type: 'rss_budget_exceeded', rssBytes: state.rssBytes });
+      state.stopped = true; state.reason = 'RSS_BUDGET_EXCEEDED'; break;
+    }
+    if (state.cursor.phase === 'degraded' || state.cursor.phase === 'complete') break;
+    pacing = clampInt(pacing + (state.rssBytes > rssLimit * 0.75 ? 25 : -5), 100, 250, budget.pacingMs);
+    if (options.pacing !== false) await sleep(pacing);
+  }
+  return { ...state, latestPostId: latest };
+}
+
+export async function runWorkerCycle(message, context = {}) {
+  const budget = budgetsOf(message.budgets);
+  const startedAt = Date.now();
+  let pagesFetched = 0;
+  const results = [];
+  for (const channel of scheduleWorkerChannels(message.channels, startedAt)) {
+    if (pagesFetched >= budget.maxPagesPerCycle || Date.now() - startedAt >= budget.softCapMs || context.stopRequested?.()) break;
+    const result = await runWorkerChannelStep({
+      ...message, ...context, cursor: channel, startedAt, pagesFetched,
+      budgets: { ...budget, maxPagesPerCycle: budget.maxPagesPerCycle },
+    });
+    pagesFetched += result.pages;
+    results.push(result);
+  }
+  return { runId: message.runId, pagesFetched, results };
+}
+
+function startThread() {
+  let active = null;
+  let stop = false;
+  const pending = new Map();
+  let ackSeq = 0;
+  parentPort.on('message', async (msg) => {
+    if (msg.type === 'stop') { stop = true; return; }
+    if (msg.type === 'page_committed') { pending.get(msg.ack)?.(msg); pending.delete(msg.ack); return; }
+    if (msg.type !== 'run_cycle') return;
+    if (active) { await active; if (stop) return; }
+    active = runWorkerCycle(msg, {
+      stopRequested: () => stop,
+      commitPage: (page) => new Promise((resolve) => {
+        const ack = `${msg.runId}:${++ackSeq}`;
+        pending.set(ack, resolve); parentPort.postMessage({ ...page, ack });
+      }),
+      onRssExceeded: (event) => parentPort.postMessage(event),
+    }).then((result) => parentPort.postMessage({ type: 'cycle_done', ...result }))
+      .catch((err) => parentPort.postMessage({ type: 'cycle_error', runId: msg.runId, code: err.code || 'WORKER_ERROR' }))
+      .finally(() => { active = null; });
+  });
+}
+
+if (!isMainThread && parentPort) startThread();
