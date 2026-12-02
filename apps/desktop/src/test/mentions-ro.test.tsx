@@ -9,6 +9,7 @@ import { MessageBody } from '../components/feed/MessageBody';
 import { MessageBubble } from '../components/feed/MessageBubble';
 import { fetchInbox } from '../api/threads';
 import { resolveMentionUsers } from '../api/users';
+import ChannelBrowser from '../components/ChannelBrowser';
 import { popoverManager } from '../components/menu/popoverManager';
 
 const PRONIN: DirectoryUser[] = [
@@ -25,6 +26,8 @@ function setupFetch(): void {
   fetchSpy.mockImplementation(async (input: unknown) => {
     const url = String(input);
     if (url.startsWith('/api/v1/users/resolve')) return json({ users: PRONIN });
+    if (url.startsWith('/api/v1/channels/dm-2/threads')) return json({ threads: [inboxThread] });
+    if (url === '/api/v1/channels') return json({ channels: [{ id: 'dm-2', display_name: 'Андрей Пронин', type: 'D' }], categories: [] });
     if (url.startsWith('/api/v1/inbox')) return json({ threads: [inboxThread], total: 1, has_more: false });
     throw new Error(`unexpected fetch: ${url}`);
   });
@@ -117,6 +120,14 @@ describe('@Андрей Пронин: омонимы и строго локал�
     expect(view.container.querySelector('pre.msg-code code')?.textContent).toContain('@andrey.pronin');
     expect(view.container.querySelectorAll('.msg-code button')).toHaveLength(0);
     expect(document.querySelectorAll('button button')).toHaveLength(0);
+    expectNoMmNetwork();
+  });
+
+  it('openDmRequest открывает ЛС-канал и автоматически выбирает самый свежий топик', async () => {
+    const onSelectThread = vi.fn();
+    render(<ChannelBrowser selectedThreadId="old-t" onSelectThread={onSelectThread} openDmRequest={{ channelId: 'dm-2', nonce: 1 }} />);
+    await waitFor(() => expect(onSelectThread).toHaveBeenCalledWith('t1'));
+    expect(screen.getByTestId('active-channel-title').textContent).toContain('Андрей Пронин');
     expectNoMmNetwork();
   });
 
