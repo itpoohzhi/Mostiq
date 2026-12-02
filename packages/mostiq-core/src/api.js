@@ -8,10 +8,7 @@ import { scheduleBackgroundThreadBackfill } from './mm-thread-backfill.js';
 import { getPassport, updatePassport } from './passport.js';
 import { setTriage } from './triage.js';
 import { createMuteRule, undoByAuditId, listMuteRules, replay, normalizeReplayRule } from './anti-noise.js';
-import {
-  listNotifications, actOnNotification, getNotificationSettings, updateNotificationSettings,
-  updateChannelNotifications, detectAlertChannels,
-} from './notifications.js';
+import { listNotifications, actOnNotification, getNotificationSettings, updateNotificationSettings, updateChannelNotifications, detectAlertChannels } from './notifications.js';
 import { createLlmClient, enrichThread } from './llm.js';
 import { readLlmToken, readLlmConfig, buildLlmDto, updateLlmConfig, testLlmConfig } from './llm-settings.js';
 import { readSecretFile } from './secret-store.js';
@@ -20,6 +17,8 @@ import { getWorkspaceSettings, updateWorkspaceSettings } from './workspace-setti
 import { getMeta } from './db.js';
 import { str, num, clampInt, fail } from './util.js';
 import { registerRealtimeLlmRoutes, REALTIME_LLM_ROUTES } from './api-realtime-llm.js';
+import { BATCH2_ROUTES, registerBatch2Routes } from './api-batch2-router.js';
+import { queryCrtThreadsPage } from './crt-projection.js';
 
 export const ROUTES = [
   { method: 'GET', pattern: /^\/api\/v1\/health$/, name: 'health' },
@@ -62,6 +61,7 @@ export const ROUTES = [
   { method: 'GET', pattern: /^\/api\/v1\/notifications$/, name: 'notifications' },
   { method: 'POST', pattern: /^\/api\/v1\/notifications\/([^/]+)\/action$/, name: 'notificationAction' },
   ...REALTIME_LLM_ROUTES,
+  ...BATCH2_ROUTES,
 ];
 
 export function matchRoute(pathname, method) {
@@ -84,10 +84,16 @@ const UI_PATCH_ERRORS = new Set([
   'OVERRIDE_KEY_FORBIDDEN', 'OVERRIDE_VALUE_INVALID', 'OVERRIDE_CONTRAST_LOW', 'UNKNOWN_SCHEMA',
 ]);
 
-function unknownSchema(value) {
-  return { status: 400, body: { error: {
-    code: 'UNKNOWN_SCHEMA', message: `Неизвестная схема настроек UI: ${str(value)}`,
-  } } };
+function hasSyncedCrt(db) {
+  return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mm_crt_threads'").get())
+    && Boolean(db.prepare('SELECT 1 FROM mm_crt_threads LIMIT 1').get());
+}
+function replyStateDto(db, threadId, triage, action) {
+  const rs = db.prepare('SELECT needs_reply FROM thread_reply_state WHERE thread_id = ?').get(threadId);
+  const reply_state = { schema_version: 'thread_reply_state/v1', thread_id: threadId,
+    needs_reply: rs ? Boolean(rs.needs_reply) : (action === 'reopen' || action === 'needs_reply'),
+    answered_at: triage.answered_at, manual_reopen: Boolean(triage.manual_reopen), revision: triage.revision };
+  return { triage, reply_state, ...reply_state };
 }
 
 function replayContext(body = {}) {
@@ -108,7 +114,13 @@ export function createHandlers(deps) {
     me: () => ok(getMeInfo(db)),
     inbox: ({ query }) => {
       const tab = str(query.get('tab'), 'all');
-      if (tab === 'threads') {
+      if (tab === 'threads' && (query.has('cursor') || hasSyncedCrt(db))) {
+        return ok(queryCrtThreadsPage(db, {
+          limit: intParam(query, 'limit', 120, 1, 500), cursor: query.get('cursor') || null,
+          filterUnread: flag(query, 'unread'), refresh: flag(query, 'refresh'), now: now(), teamId: str(query.get('team_id')),
+        }));
+      }
+      if (tab === 'threads' || tab === 'all_threads') {
         // REQ-07/AD-007: hidden/done включены по умолчанию (выключаются только явным include_*=0/false);
         // offset >= 0 и total/has_more из buildInbox позволяют догрузку >500 тредов.
         return ok(buildInbox(db, { now: now(), tab,
@@ -126,59 +138,34 @@ export function createHandlers(deps) {
     resolveUsers: ({ query }) => ok(resolveUsersByMention(db, query.get('q'), {
       limit: query.has('limit') ? intParam(query, 'limit', 0, 1, 1_000_000) : null })),
     thread: ({ params, query }) => {
-      const beforeRaw = query.get('before_seq');
-      const afterRaw = query.get('after_seq');
-      const aroundRaw = query.get('around_seq');
-      const focusPostId = str(query.get('focus_post_id') ?? query.get('target_message_id')).trim();
+      const beforeRaw = query.get('before_seq'), afterRaw = query.get('after_seq'), aroundRaw = query.get('around_seq');
       const view = threadView(db, params[0], {
-        now: now(), expandBursts: flag(query, 'expand_bursts'),
-        limit: query.has('limit') ? intParam(query, 'limit', 200, 1, 200) : 200,
+        now: now(), expandBursts: flag(query, 'expand_bursts'), limit: query.has('limit') ? intParam(query, 'limit', 200, 1, 200) : 200,
         beforeSeq: beforeRaw ? intParam(query, 'before_seq', 0, 1, 1_000_000_000) : null,
         afterSeq: afterRaw ? intParam(query, 'after_seq', 0, 1, 1_000_000_000) : null,
         aroundSeq: aroundRaw ? intParam(query, 'around_seq', 0, 1, 1_000_000_000) : null,
-        focusPostId,
+        focusPostId: str(query.get('focus_post_id') ?? query.get('target_message_id')).trim(),
       });
       if (!view) throw fail(404, 'THREAD_NOT_FOUND', `Тред ${params[0]} не найден`);
       if (view.sync_incomplete && deps.dataDir) {
-        const sess = getMmSession(db, deps.dataDir);
-        const mmTok = sess.has_session ? readSecretFile(deps.dataDir, 'mm-session-token') : '';
-        if (sess.has_session && mmTok) {
-          scheduleBackgroundThreadBackfill({ db, threadId: view.thread.root_post_id || view.thread.id, mmUrl: assertSafeMmUrl(sess.mm_url), token: mmTok, fetchImpl: deps.fetchImpl, emit });
-        }
+        const sess = getMmSession(db, deps.dataDir), mmTok = sess.has_session ? readSecretFile(deps.dataDir, 'mm-session-token') : '';
+        if (sess.has_session && mmTok) scheduleBackgroundThreadBackfill({ db, threadId: view.thread.root_post_id || view.thread.id, mmUrl: assertSafeMmUrl(sess.mm_url), token: mmTok, fetchImpl: deps.fetchImpl, emit });
       }
       return ok(view);
     },
     search: async ({ query, req }) => {
-      const useLlm = flag(query, 'llm');
-      const q = query.get('q') || '';
-      const channelId = query.get('channel_id') || null;
+      const useLlm = flag(query, 'llm'), q = query.get('q') || '', channelId = query.get('channel_id') || null;
       let res = search(db, q, { limit: intParam(query, 'limit', 30, 1, 200), channelId, signal: req?.signal });
       if (useLlm) {
-        const cfg = readLlmConfig(db, env);
-        const token = await readLlmToken(deps);
+        const cfg = readLlmConfig(db, env), token = await readLlmToken(deps);
         const client = cfg.enabled ? (deps.hasCustomLlmClient ? deps.llmClient : createLlmClient({ baseUrl: cfg.base_url, apiKey: token, model: cfg.model, timeoutMs: Math.min(cfg.timeout_ms || 8000, 8000), reasoningEffort: cfg.effective_search_reasoning_effort })) : null;
-        res = await assistSearchWithExpansion({
-          db, query: q, searchResult: res, client, searchFn: search, channelId,
-          timeoutMs: Math.min(cfg.timeout_ms || 8000, 8000),
-          fastMode: cfg.llm_fast_mode, reasoningEffort: cfg.effective_search_reasoning_effort, signal: req?.signal,
-        });
+        res = await assistSearchWithExpansion({ db, query: q, searchResult: res, client, searchFn: search, channelId, timeoutMs: Math.min(cfg.timeout_ms || 8000, 8000), fastMode: cfg.llm_fast_mode, reasoningEffort: cfg.effective_search_reasoning_effort, signal: req?.signal });
       }
       return ok(enrichSearchResult(db, res, { useLlm }));
     },
-    listVisited: ({ query }) => {
-      const items = listSearchVisited(db, { limit: intParam(query, 'limit', 100, 1, 500) });
-      return ok({ items, thread_ids: items.map((i) => i.thread_id) });
-    },
-    markVisited: ({ body }) => {
-      const res = markSearchVisited(db, body, { now: now() });
-      emit('search.visited', res);
-      return ok(res);
-    },
-    clearVisited: ({ query, body }) => {
-      const res = clearSearchVisited(db, str(query.get('thread_id') ?? body?.thread_id ?? body?.threadId));
-      emit('search.visited', { deleted: res.deleted, thread_id: res.thread_id });
-      return ok(res);
-    },
+    listVisited: ({ query }) => { const items = listSearchVisited(db, { limit: intParam(query, 'limit', 100, 1, 500) }); return ok({ items, thread_ids: items.map((i) => i.thread_id) }); },
+    markVisited: ({ body }) => { const res = markSearchVisited(db, body, { now: now() }); emit('search.visited', res); return ok(res); },
+    clearVisited: ({ query, body }) => { const res = clearSearchVisited(db, str(query.get('thread_id') ?? body?.thread_id ?? body?.threadId)); emit('search.visited', { deleted: res.deleted, thread_id: res.thread_id }); return ok(res); },
     getPassport: ({ params }) => {
       const passport = getPassport(db, params[0]);
       if (!passport) throw fail(404, 'PASSPORT_NOT_FOUND', `Паспорт треда ${params[0]} не найден`);
@@ -190,22 +177,21 @@ export function createHandlers(deps) {
       return ok(result);
     },
     enrich: async ({ params, body }) => {
-      const cfg = readLlmConfig(db, env);
-      const token = await readLlmToken({ ...deps, baseUrl: cfg.base_url });
+      const cfg = readLlmConfig(db, env), token = await readLlmToken({ ...deps, baseUrl: cfg.base_url });
       const client = (deps.hasCustomLlmClient && deps.llmClient) ? deps.llmClient : createLlmClient({ baseUrl: cfg.base_url, model: cfg.model, apiKey: token || env?.MM_LLM_API_KEY, timeoutMs: cfg.timeout_ms, env });
-      const result = await enrichThread(db, params[0], {
-        client,
-        now: now(),
-        force: body?.force !== false,
-        summary_posts_limit: body?.summary_posts_limit ?? body?.summaryPostsLimit,
-      });
+      const result = await enrichThread(db, params[0], { client, now: now(), force: body?.force !== false, summary_posts_limit: body?.summary_posts_limit ?? body?.summaryPostsLimit });
       emit('passport.enriched', { thread_id: params[0], title_applied: result.title_applied, title_protected: result.title_protected });
       emit('passport.updated', { thread_id: params[0], title_source: result.passport?.title_source || 'llm', title_applied: result.title_applied });
       return ok(result);
     },
-    triage: ({ params, body }) => {
-      const triage = setTriage(db, params[0], body, { now: now() });
-      emit('triage.updated', { thread_id: params[0], status: triage.status });
+    triage: ({ params, body = {} }) => {
+      const expectedRevision = body.expected_revision ?? body.expectedRevision;
+      const triage = setTriage(db, params[0], body, { now: now(), expectedRevision });
+      emit('triage.updated', { thread_id: params[0], status: triage.status, revision: triage.revision });
+      const act = str(body.action);
+      if (['answer', 'answered', 'replied', 'reopen', 'needs_reply'].includes(act)) {
+        return ok(replyStateDto(db, params[0], triage, act));
+      }
       return ok({ triage });
     },
     explain: ({ params }) => {
@@ -233,7 +219,9 @@ export function createHandlers(deps) {
     },
     getUiSettings: ({ query }) => {
       const schema = query.get('schema');
-      if (query.has('schema') && schema !== '1' && schema !== '2') return unknownSchema(schema);
+      if (query.has('schema') && schema !== '1' && schema !== '2') {
+        return { status: 400, body: { error: { code: 'UNKNOWN_SCHEMA', message: `Неизвестная схема настроек UI: ${str(schema)}` } } };
+      }
       // v1 остаётся байт-в-байт прежним; v2 — чистое чтение (допускает readOnly-снапшот).
       return ok(schema === '2' ? getUiSettingsV2(db) : { settings: getUiSettings(db) });
     },
@@ -294,5 +282,6 @@ export function createHandlers(deps) {
       return ok(result);
     },
     ...registerRealtimeLlmRoutes(deps),
+    ...registerBatch2Routes(deps),
   };
 }

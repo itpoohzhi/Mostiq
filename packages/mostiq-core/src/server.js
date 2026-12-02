@@ -1,12 +1,16 @@
 // HTTP+SSE сервер: только 127.0.0.1, обязательный Bearer-токен (файл 0600 в MM_CLIENT_DATA_DIR).
 import http from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { createHandlers, matchRoute } from './api.js';
+import { createIndexerService } from './indexer.js';
 import { createLlmClient } from './llm.js';
 import { getLlmMonitor, getLlmStatusSnapshot } from './llm-status.js';
 import { MmRealtimeClient } from './mm-realtime.js';
 import { getMmSendConsentStore } from './mm-send.js';
 import { restoreMmSession, syncMmReadOnly } from './mm-session.js';
+import { buildNotificationDto } from './notification-dto.js';
 import { ensureDataDir, ensureServerToken } from './paths.js';
 import { newId, str, num, fail } from './util.js';
 
@@ -30,6 +34,8 @@ export const SSE_EVENT_TYPES = [
   'channel_viewed',
   'mm.realtime.status',
   'llm.status',
+  'indexer.status',
+  'chat.updated',
 ];
 
 export function isAuthorized(req, token) {
@@ -139,9 +145,37 @@ function wrapHealthHandler(baseHealth, deps) {
   };
 }
 
+function isPidAlive(pid) {
+  try { process.kill(pid, 0); return true; } catch (err) { return err?.code === 'EPERM'; }
+}
+
+function acquireCoreLock(dir, now) {
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const lockPath = path.join(dir, 'core.lock');
+  if (existsSync(lockPath)) {
+    let pid = 0;
+    try { pid = Number(JSON.parse(readFileSync(lockPath, 'utf8'))?.pid); } catch { pid = 0; }
+    if (Number.isInteger(pid) && pid > 0 && pid !== process.pid && isPidAlive(pid)) {
+      const err = fail(409, 'CORE_LOCKED', `EADDRINUSE: core.lock занят живым процессом PID ${pid}`);
+      err.errno = 'EADDRINUSE';
+      throw err;
+    }
+    rmSync(lockPath, { force: true });
+  }
+  writeFileSync(lockPath, `${JSON.stringify({ pid: process.pid, started_at: now() })}\n`, { mode: 0o600 });
+  return lockPath;
+}
+
+function releaseCoreLock(lockPath) {
+  try {
+    const cur = JSON.parse(readFileSync(lockPath, 'utf8'));
+    if (cur?.pid === process.pid) rmSync(lockPath, { force: true });
+  } catch { rmSync(lockPath, { force: true }); }
+}
+
 export function createCoreServer({
   db, dataDir, token, llmClient = null, hasCustomLlmClient = false, env = process.env, now = Date.now,
-  consentVerifier = null, mmSendFetch = null, llmModelsFetch = null, fetchImpl = null, llmMonitor = null, mmRealtime = null,
+  consentVerifier = null, mmSendFetch = null, llmModelsFetch = null, fetchImpl = null, llmMonitor = null, mmRealtime = null, indexer = null,
 }) {
   if (!db) throw fail(400, 'DB_REQUIRED', 'Нужна рабочая БД');
   if (!str(token)) throw fail(400, 'TOKEN_REQUIRED', 'Нужен Bearer-токен');
@@ -152,14 +186,22 @@ export function createCoreServer({
     }
   };
   const emitNotificationCreated = (result) => {
-    if (result && !result.suppressed) {
-      emit('notification.created', { event: result.event, reason: result.reason, play_sound: Boolean(result.playSound) });
-    }
+    if (!result || result.suppressed) return;
+    const raw = result.notification || result.event || result;
+    const dto = raw?.schema_version === 'notification/v1' && raw?.click
+      ? raw
+      : buildNotificationDto({ ...(raw?.payload || {}), ...raw, play_sound: Boolean(result.play_sound ?? result.playSound ?? raw?.play_sound) });
+    emit('notification.created', {
+      event: 'notification.created',
+      notification: dto,
+      reason: result.reason ?? dto.reason,
+      play_sound: Boolean(dto.play_sound),
+    });
   };
   const deps = {
     db, dataDir, token, llmClient, hasCustomLlmClient, env, now, emit, emitNotificationCreated,
     consentVerifier: typeof consentVerifier === 'function' ? consentVerifier : null,
-    mmSendFetch, llmModelsFetch, fetchImpl, mmRealtime,
+    mmSendFetch, llmModelsFetch, fetchImpl, mmRealtime, indexer,
   };
   deps.llmMonitor = llmMonitor || getLlmMonitor(deps);
   const handlers = createHandlers(deps);
@@ -183,38 +225,48 @@ export async function startServer({
 } = {}) {
   if (!LOOPBACK_HOSTS.includes(str(host))) throw fail(400, 'SERVER_NON_LOOPBACK', 'Сервер слушает только loopback');
   const dir = dataDir || ensureDataDir(env);
-  const resolvedToken = str(token || ensureServerToken(dir, env).token);
-  const hasCustomLlmClient = Boolean(llmClient);
-  const client = llmClient || createLlmClient({ env });
-  const core = createCoreServer({
-    db, dataDir: dir, token: resolvedToken, llmClient: client, hasCustomLlmClient, env, now,
-    consentVerifier, mmSendFetch, llmModelsFetch, fetchImpl,
-  });
-  const { server, emit, emitNotificationCreated, clients, deps } = core;
-  const mmRealtime = new MmRealtimeClient({ db, dataDir: dir, WebSocketImpl, syncFn, emit, emitNotificationCreated, now });
-  deps.mmRealtime = mmRealtime;
-  await new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(num(port, 0), '127.0.0.1', resolve);
-  });
-  const actualPort = server.address().port;
-  void deps.llmMonitor?.probe?.().catch(() => {});
-  void restoreMmSession(db, dir, { fetchImpl }).then(async (sess) => {
-    if (sess?.has_session) await (syncFn ? syncFn(db, dir, { fetchImpl }) : syncMmReadOnly(db, dir, { fetchImpl })).catch(() => {});
-    await mmRealtime.start().catch(() => {});
-  }).catch(() => {});
-  return {
-    server, emit, emitNotificationCreated, clients, mmRealtime, llmMonitor: deps.llmMonitor,
-    token: resolvedToken, dataDir: dir, port: actualPort,
-    url: `http://127.0.0.1:${actualPort}`,
-    async close() {
-      mmRealtime.stop();
-      deps.llmMonitor?.stop?.();
-      getMmSendConsentStore(db, { now }).pruneExpired();
-      for (const c of clients) { try { c.res.end(); } catch { /* уже закрыт */ } }
-      clients.clear();
-      if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
-      await new Promise((resolve) => server.close(resolve));
-    },
-  };
+  const lockPath = acquireCoreLock(dir, now);
+  try {
+    const resolvedToken = str(token || ensureServerToken(dir, env).token);
+    const hasCustomLlmClient = Boolean(llmClient);
+    const client = llmClient || createLlmClient({ env });
+    const indexer = createIndexerService({ db, dataDir: dir, fetchImpl, now });
+    const core = createCoreServer({
+      db, dataDir: dir, token: resolvedToken, llmClient: client, hasCustomLlmClient, env, now,
+      consentVerifier, mmSendFetch, llmModelsFetch, fetchImpl, indexer,
+    });
+    const { server, emit, emitNotificationCreated, clients, deps } = core;
+    const mmRealtime = new MmRealtimeClient({ db, dataDir: dir, WebSocketImpl, syncFn, emit, emitNotificationCreated, now });
+    deps.mmRealtime = mmRealtime;
+    await new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(num(port, 0), '127.0.0.1', resolve);
+    });
+    const actualPort = server.address().port;
+    indexer.start();
+    void deps.llmMonitor?.probe?.().catch(() => {});
+    void restoreMmSession(db, dir, { fetchImpl }).then(async (sess) => {
+      if (sess?.has_session) await (syncFn ? syncFn(db, dir, { fetchImpl }) : syncMmReadOnly(db, dir, { fetchImpl })).catch(() => {});
+      await mmRealtime.start().catch(() => {});
+    }).catch(() => {});
+    return {
+      server, emit, emitNotificationCreated, clients, mmRealtime, llmMonitor: deps.llmMonitor, indexer,
+      token: resolvedToken, dataDir: dir, port: actualPort,
+      url: `http://127.0.0.1:${actualPort}`,
+      async close() {
+        mmRealtime.stop();
+        deps.llmMonitor?.stop?.();
+        await indexer.stop();
+        getMmSendConsentStore(db, { now }).pruneExpired();
+        for (const c of clients) { try { c.res.end(); } catch { /* уже закрыт */ } }
+        clients.clear();
+        if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
+        await new Promise((resolve) => server.close(resolve));
+        releaseCoreLock(lockPath);
+      },
+    };
+  } catch (err) {
+    releaseCoreLock(lockPath);
+    throw err;
+  }
 }
