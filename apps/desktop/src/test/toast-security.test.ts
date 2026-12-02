@@ -147,13 +147,23 @@ describe('W08 toast-security.mjs', () => {
   });
 
   it('не показывает системный тост при default_silent === true без mention/alert', async () => {
-    expect(toast.shouldNotify({ event: { default_silent: true, reason: 'thread' }, reason: 'default_silent' })).toBe(false);
-    expect(toast.shouldNotify({ event: { default_silent: true, reason: 'mention' }, reason: 'mention_override' })).toBe(true);
-    expect(toast.shouldNotify({ event: { default_silent: false, reason: 'alert' }, reason: 'alert_channel' })).toBe(true);
-
-    const res = await toast.showNotificationToast({ event: { default_silent: true, reason: 'thread', body: 'hi' }, reason: 'default_silent' });
-    expect(res).toBe(false);
-    expect(mockWin.showInactive).not.toHaveBeenCalled();
+    const silentPayload = {
+      reason: 'default_silent',
+      default_silent: true,
+      author_name: 'Bob',
+      channel_name: 'eng',
+      thread_title: 'Релиз',
+      body: 'Обычное сообщение в канале',
+    };
+    const shownDefaultSilent = await toast.showNotificationToast(silentPayload);
+    expect(toast.shouldNotify({ reason: 'default_silent', default_silent: true })).toBe(true);
+    expect(toast.shouldNotify({ shouldNotify: false })).toBe(false);
+    expect(toast.shouldNotify({ suppressed: true })).toBe(false);
+    expect(shownDefaultSilent).toBe(true);
+    expect(mockWin.showInactive).toHaveBeenCalled();
+    expect(toast.normalizeToastPayload(silentPayload).play_sound).toBe(false);
+    expect(toast.shouldNotify({ reason: 'mention', default_silent: false })).toBe(true);
+    expect(toast.shouldNotify({ reason: 'alert', default_silent: true })).toBe(true);
   });
 
   it('регрессии rework: пустые body/text не перекрывают message, строковый event + data, channel-only click -> null', () => {
@@ -235,13 +245,28 @@ describe('W20 main.mjs toast onClick -> ui.navigate_thread и side-panel.css', (
     expect(dead.webContents.send).not.toHaveBeenCalled();
   });
 
-  it('handleCoreEvent не показывает тост при default_silent без mention/alert', async () => {
+  it('handleCoreEvent показывает тост без звука при default_silent и рендерит .meta/.title/.text с XSS-экранированием', async () => {
     const mainWin = makeMainWin();
-    const silent = { type: 'notification.created', default_silent: true, reason: 'default_silent', thread_id: 'th_1' };
+    const silent = {
+      type: 'notification.created',
+      default_silent: true,
+      reason: 'default_silent',
+      thread_id: 'th_1',
+      channel_name: 'eng <b/>',
+      thread_title: 'Деплой',
+      author_name: 'Alice <script>',
+      body: 'Текст <img src=x onerror=alert(1)>',
+    };
     mainMod.handleCoreEvent({ event: 'notification.created', data: JSON.stringify(silent) }, { win: mainWin });
     await Promise.resolve();
-    expect(mockWin.showInactive).not.toHaveBeenCalled();
-    expect(toast.handleToastClick()).toBeNull();
+    expect(mockWin.showInactive).toHaveBeenCalled();
+    expect(toast.normalizeToastPayload(silent).play_sound).toBe(false);
+    const html = toast.buildToastHtml(silent);
+    expect(html).toContain('class="toast-silent"');
+    expect(html).toContain('<div class="meta">eng &lt;b/&gt; · Деплой</div>');
+    expect(html).toContain('<div class="title">Alice &lt;script&gt;</div>');
+    expect(html).toContain('<div class="text">Текст &lt;img src=x onerror=alert(1)&gt;</div>');
+    expect(html).not.toContain('<script>');
   });
 
   it('side-panel.css содержит стили thread-chat и tech-details без сырых hex/rgb и в пределах 295 LOC', () => {

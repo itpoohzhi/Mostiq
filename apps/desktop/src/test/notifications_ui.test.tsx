@@ -1,81 +1,73 @@
-import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { NotificationStack, type NotificationToastItem } from '../components/NotificationStack';
 
-describe('W09 NotificationStack notification/v1', () => {
-  it('рендерит channel_name, thread_title, author_name, title, body и priority без обрезки', () => {
-    const longBody = 'Полный текст уведомления без дополнительного вырезания: ' + 'x'.repeat(260);
-    const items: NotificationToastItem[] = [
-      {
-        id: 'ntf_1',
-        thread_id: 'thr_1',
-        schema_version: 'notification/v1',
-        channel_name: 'backend-alerts',
-        thread_title: 'Инцидент 502 на шлюзе',
-        author_name: 'Анна Смирнова',
-        title: 'Анна Смирнова · backend-alerts',
-        body: longBody,
-        priority: 'high',
-      },
-    ];
+const sampleNotifications: NotificationToastItem[] = [
+  {
+    id: 'notif-1',
+    channel_name: 'town-square',
+    author_name: 'Alice',
+    thread_title: 'Release check',
+    body: 'Build is green',
+    attachments: [{ title: 'CI Report', text: 'All checks passed' }],
+  },
+];
 
-    const { container } = render(<NotificationStack notifications={items} />);
-    expect(screen.getByText('backend-alerts')).toBeTruthy();
-    expect(screen.getByText('Инцидент 502 на шлюзе')).toBeTruthy();
-    expect(screen.getByText('Анна Смирнова')).toBeTruthy();
-    expect(screen.getByText('Анна Смирнова · backend-alerts')).toBeTruthy();
-    expect(container.textContent).toContain(longBody);
-    expect(container.querySelector('.toast--high')).toBeTruthy();
+describe('NotificationStack', () => {
+  it('does not render visible notification cards and keeps sr-only live region', () => {
+    const { container } = render(
+      <NotificationStack notifications={sampleNotifications} onDismiss={vi.fn()} />,
+    );
+
+    expect(container.querySelector('section.notifications')).toBeNull();
+    expect(container.querySelector('.toast')).toBeNull();
+
+    const liveRegion = screen.getByTestId('notification-live-region');
+    expect(liveRegion.className).toContain('sr-only');
+    expect(liveRegion.getAttribute('aria-live')).toBe('polite');
+    expect(container.querySelector('button button')).toBeNull();
   });
 
-  it('поддерживает fallback для attachments и attachment_count при пустом body', () => {
-    const items: NotificationToastItem[] = [
-      {
-        id: 'ntf_att_names',
-        thread_id: 'thr_2',
-        title: 'Борис · qa',
-        body: '',
-        priority: 'normal',
-        attachments: [{ name: 'spec.pdf' }, { name: 'trace.log' }],
-        attachment_count: 2,
-      },
-      {
-        id: 'ntf_att_count',
-        thread_id: 'thr_3',
-        title: 'Вера · ops',
-        body: '',
-        priority: 'normal',
-        attachments: [],
-        attachment_count: 4,
-      },
-    ];
-
-    const { container } = render(<NotificationStack notifications={items} />);
-    expect(container.textContent).toContain('spec.pdf, trace.log');
-    expect(container.textContent).toContain('Вложения: 4');
+  it('returns null when error, notice, and notifications are empty', () => {
+    const { container } = render(<NotificationStack notifications={[]} />);
+    expect(container.firstChild).toBeNull();
   });
 
-  it('ограничивает стек до максимум 3 видимых тостов и не содержит вложенных <button>', () => {
-    const onDismiss = vi.fn();
-    const items: NotificationToastItem[] = Array.from({ length: 5 }, (_, idx) => ({
-      id: `ntf_${idx + 1}`,
-      thread_id: `thr_${idx + 1}`,
-      channel_name: `chan-${idx + 1}`,
-      author_name: `Author ${idx + 1}`,
-      thread_title: `Thread ${idx + 1}`,
-      title: `Title ${idx + 1}`,
-      body: `Body ${idx + 1}`,
-      priority: 'normal',
-    }));
+  it('renders error banner with retry and dismiss actions without nested buttons', () => {
+    const onRetry = vi.fn();
+    const onDismissError = vi.fn();
+    const { container } = render(
+      <NotificationStack
+        notifications={[]}
+        error="Connection failed"
+        onRetry={onRetry}
+        onDismissError={onDismissError}
+      />,
+    );
 
-    const { container } = render(<NotificationStack notifications={items} onDismiss={onDismiss} />);
-    const toasts = container.querySelectorAll('.toast');
-    expect(toasts).toHaveLength(3);
-    expect(container.querySelectorAll('button button')).toHaveLength(0);
+    expect(container.querySelector('.banner--error')).not.toBeNull();
+    expect(screen.getByText('Connection failed')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('retry-app-btn'));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss error' }));
+    expect(onDismissError).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('button button')).toBeNull();
+  });
 
-    const dismissButtons = screen.getAllByRole('button', { name: 'Скрыть уведомление' });
-    expect(dismissButtons).toHaveLength(3);
-    fireEvent.click(dismissButtons[1]);
-    expect(onDismiss).toHaveBeenCalledWith('ntf_2');
+  it('renders notice banner and triggers onDismissNotice without nested buttons', () => {
+    const onDismissNotice = vi.fn();
+    const { container } = render(
+      <NotificationStack
+        notifications={[]}
+        notice="Reconnected to server"
+        onDismissNotice={onDismissNotice}
+      />,
+    );
+
+    expect(container.querySelector('.banner--notice')).not.toBeNull();
+    expect(screen.getByText('Reconnected to server')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss notice' }));
+    expect(onDismissNotice).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('button button')).toBeNull();
   });
 });

@@ -9,7 +9,7 @@ type ApiDynamic = Record<string, ((...args: unknown[]) => Promise<unknown>) | un
 type Setter<T> = Dispatch<SetStateAction<T>>;
 const BUFFER_CAP = 600, REFETCH_COALESCE_MS = 1000;
 const SAFE_THREAD_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
-const IGNORED_EVENTS = new Set(['ui.workspace.updated', 'ui.settings.updated', 'settings.updated', 'llm.status', 'search.visited']);
+const IGNORED_EVENTS = new Set(['ui.workspace.updated', 'ui.settings.updated', 'settings.updated', 'llm.status', 'search.visited', 'notification.created', 'notification.action']);
 const callEnrich = (id: string) => ((api as unknown as ApiDynamic).enrichThreadPassport ?? api.enrich)?.(id) ?? api.enrich(id);
 
 function useCoreSync(reloadKey: number, setReloadKey: Setter<number>, setNotice: Setter<string | null>, setError: Setter<string | null>, onThreadUpdated: (threadId?: string) => void, onNavigateThread: (threadId: string) => void) {
@@ -52,7 +52,7 @@ function useCoreSync(reloadKey: number, setReloadKey: Setter<number>, setNotice:
     const handleEvent = (raw: unknown) => {
       const ev = raw as { type?: string; thread_id?: string; title?: string; body?: string } | null;
       const t = ev?.type;
-      if (!t || IGNORED_EVENTS.has(t)) return;
+      if (!t || IGNORED_EVENTS.has(t) || t.startsWith('notification.')) return;
       if (t === 'ui.navigate_thread') {
         const tid = typeof ev.thread_id === 'string' ? ev.thread_id.trim() : '';
         if (SAFE_THREAD_ID_RE.test(tid)) navigateRef.current(tid);
@@ -64,8 +64,11 @@ function useCoreSync(reloadKey: number, setReloadKey: Setter<number>, setNotice:
       scheduleReload();
     };
     const offA = getBridge().onEvent(handleEvent);
-    const w = window as unknown as { mostiq?: { onCoreEvent?: (cb: (p: unknown) => void) => () => void } };
-    const offB = w.mostiq?.onCoreEvent?.(handleEvent);
+    const w = window as unknown as {
+      mmApi?: { onEvent?: unknown };
+      mostiq?: { onCoreEvent?: (cb: (p: unknown) => void) => () => void };
+    };
+    const offB = w.mmApi?.onEvent ? undefined : w.mostiq?.onCoreEvent?.(handleEvent);
     return () => { offA(); offB?.(); if (timer !== null) clearTimeout(timer); };
   }, []);
   return { ...meta, notifications, setNotifications };

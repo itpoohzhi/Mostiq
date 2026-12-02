@@ -25,7 +25,7 @@ function buildMockData() {
   }));
   const messages = [
     { id: 'm1', author: 'Иван', text: 'Проверьте длинный JSON в узком окне', ts: 1736935200000, user_id: 'u-ivan', is_me: false },
-    { id: 'm2', author: 'Иван', text: LONG_JSON, ts: 1736935215000, user_id: 'u-ivan', is_me: false },
+    { id: 'm2', author: 'Иван', text: LONG_JSON, ts: 1736935215000, user_id: 'u-ivan', is_me: false, reply_to_post_id: 'm1' },
     { id: 'm3', author: 'Александр', text: 'Подтверждаю, горизонтальный скролл окна 0px', ts: 1736935245000, user_id: 'u-me', is_me: true },
   ];
   const ui = { schema_version: 2, theme: 'mattermost-denim', appearance: { sidebar_mode: 'compact', feed_style: 'bubbles', density: 'cozy', bubble_radius: 'soft', bubble_tails: false, contrast: 'normal', overrides: {} } };
@@ -180,6 +180,34 @@ export async function runFeedThemesLayoutSpec(page, options = {}) {
         throw new Error('StickyPassport must not render');
       }
       if (i === 0) await checkCenterSearchAndPassport(page);
+      const assertUxDensityAndLayout = async (p, label) => {
+        const err = await p.evaluate((lbl) => {
+          if (document.querySelector('section.notifications, [data-testid="notification-toast"]')) return `${lbl}: unexpected notification`;
+          const hdr = document.querySelector('[data-testid="slim-thread-header"]');
+          if (!hdr || hdr.getBoundingClientRect().height > 44) return `${lbl}: header > 44px`;
+          const dot = document.querySelector('[data-testid="chat-header-dot-menu"]');
+          if (!dot || getComputedStyle(dot).opacity !== '1') return `${lbl}: dot-menu opacity !== 1`;
+          if (document.querySelector('[data-testid="triage-answered-btn"], [data-testid="header-summarize-btn"]')) return `${lbl}: TriageBar present`;
+          const msgs = [...document.querySelectorAll('.message')];
+          if (!msgs.length) return `${lbl}: no .message`;
+          const widths = msgs.map((m) => m.getBoundingClientRect().width).filter((w) => w > 0);
+          if (widths.some((w) => Math.abs(w - widths[0]) > 2)) return `${lbl}: non-uniform .message widths`;
+          for (const msg of msgs) {
+            const h = msg.querySelector('.message-header'), q = msg.querySelector('.reply-quote');
+            if (h && q && h.getBoundingClientRect().top > q.getBoundingClientRect().top) return `${lbl}: header below quote`;
+            const id = msg.querySelector('.message-ident'), meta = msg.querySelector('.message-meta-right');
+            if (!id || !id.textContent.trim() || id.getBoundingClientRect().width <= 0) return `${lbl}: empty ident`;
+            if (!meta) return `${lbl}: missing meta-right`;
+            const mr = msg.getBoundingClientRect(), ir = id.getBoundingClientRect(), mtr = meta.getBoundingClientRect();
+            if (Math.abs(mr.right - mtr.right) > 20 || Math.abs(ir.top - mtr.top) > 6) return `${lbl}: meta-right misaligned`;
+          }
+          const qb = document.querySelector('.message-body-wrap--quoted');
+          if (qb && getComputedStyle(qb).borderTopWidth !== '1px') return `${lbl}: quoted borderTopWidth !== 1px`;
+          return null;
+        }, label);
+        if (err) throw new Error(err);
+      };
+      if (i === 0 || i === 4) await assertUxDensityAndLayout(page, `vp-${vp.width}x${vp.height}`);
       await page.getByRole('tab', { name: 'Нужен ответ' }).click();
       if (vp.width >= 900) await checkDragResizeAndTrace(page, i === 0 ? dragDurationMs : 300);
       await openSettingsTab(page);

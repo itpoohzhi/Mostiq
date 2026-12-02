@@ -5,7 +5,6 @@ import DraftComposer from './DraftComposer';
 import MessageFeed from './MessageFeed';
 import SearchWorkspace, { type SearchHitItem } from './SearchWorkspace';
 import ThreadHeader from './ThreadHeader';
-import TriageBar from './TriageBar';
 import type { UndoNoticeFn } from './menu/menuActions';
 
 interface Props {
@@ -94,20 +93,15 @@ export default function CenterWorkspace(props: Props) {
       )}
       <ThreadHeader
         passport={passport} isAlert={props.isAlert} isMuted={props.isMuted} enriching={props.enriching}
-        rightPanelOpen={props.rightPanelOpen} onSummarize={props.onSummarize} onOpenPassport={props.onOpenPassport}
+        rightPanelOpen={props.rightPanelOpen} postsCount={detail?.total_posts} lastIsMe={props.lastIsMe}
+        needsReplyReason={detail?.needs_reply_reason ?? selectedThread?.needs_reply_reason} onTriage={props.onTriage}
+        onSummarize={props.onSummarize} onOpenPassport={props.onOpenPassport}
         onSavePassport={props.onSavePassport} onExplain={props.onExplain} mmUrl={props.mmUrl}
         postId={selectedId ?? undefined} channelId={props.channelKey || undefined} userId={lastMsg?.user_id}
         pinned={selectedThread?.pinned} channelNotifyEnabled={props.channelNotifyEnabled}
         quoteAuthor={lastMsg?.author} quoteText={lastMsg?.text}
         onReload={props.onReload} onNotice={props.onNotice} onUndoNotice={props.onUndoNotice}
       />
-      {selectedId && (
-        <TriageBar
-          threadId={selectedId} mmUrl={props.mmUrl} status={props.threadStatus} pinned={selectedThread?.pinned}
-          lastIsMe={props.lastIsMe} needsReplyReason={detail?.needs_reply_reason ?? selectedThread?.needs_reply_reason}
-          postsCount={detail?.total_posts} onTriage={props.onTriage}
-        />
-      )}
       {detail?.sync_incomplete && (
         <div className="sync-incomplete-banner" data-testid="sync-incomplete-banner">
           Показана доступная часть истории — выполняется фоновая досинхронизация треда…

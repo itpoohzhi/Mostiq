@@ -72,7 +72,7 @@ export function recomputeThread(db, threadId, now) {
       str(root && root.user_id), str(root && root.channel_id), preview(root && root.message, 80), now, threadId);
 }
 
-export function ingestBundle(db, input, { now = Date.now(), meId = '', burstWindowMs = BURST_WINDOW_MS, notify = true } = {}) {
+export function ingestBundle(db, input, { now = Date.now(), meId = '', burstWindowMs = BURST_WINDOW_MS, notify = true, onNotify } = {}) {
   const bundle = normalizeBundle(input);
   const me = str(bundle.meId || meId || getMeta(db, 'me_user_id'));
   if (me) setMeta(db, 'me_user_id', me);
@@ -105,7 +105,7 @@ export function ingestBundle(db, input, { now = Date.now(), meId = '', burstWind
     if (me) for (const id of touched) recomputeThreadReplyState(db, id, { meId: me, meUsername, now, source: 'import' });
   });
   stats.bursts = computeBursts(db, { windowMs: burstWindowMs }).bursts;
-  if (notify) stats.notifications = generateNotifications(db, { meId: me, now }).events.length;
+  if (notify) stats.notifications = generateNotifications(db, { meId: me, now, onNotify }).events.length;
   return stats;
 }
 

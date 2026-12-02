@@ -18,6 +18,7 @@ const TOAST_CSS = `
   --toast-fg: #e8ecf5;
   --toast-muted: #a9b3c7;
   --toast-accent: #5b8cff;
+  --toast-accent-silent: #64748b;
   --toast-pad: 12px 14px;
   --toast-accent-width: 4px;
   --toast-font: 13px -apple-system, system-ui, sans-serif;
@@ -33,9 +34,10 @@ body {
   user-select: none;
   cursor: default;
 }
-.title { font-weight: 600; margin-bottom: 4px; }
-.thread { color: var(--toast-muted); font-size: 12px; margin-bottom: 2px; }
-.text { color: var(--toast-muted); line-height: 1.35; overflow-wrap: anywhere; }
+body.toast-silent { border-left-color: var(--toast-accent-silent); }
+.meta { color: var(--toast-muted); font-size: 11px; margin-bottom: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.title { font-weight: 600; margin-bottom: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.text { color: var(--toast-muted); line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 `;
 
 let toastWin = null;
@@ -81,11 +83,8 @@ export function shouldNotify(event) {
   const base = event && typeof event === 'object' ? event : {};
   const data = unwrap(base);
   if (base.shouldNotify === false || data.shouldNotify === false) return false;
-  const reason = str(base.reason ?? data.reason).toLowerCase();
-  const isAlertOrMention = reason === 'mention' || reason === 'mention_override' || reason === 'alert' || reason === 'alert_channel';
-  const explicitFalse = base.default_silent === false || data.default_silent === false;
-  const isDefaultSilent = !explicitFalse && (base.default_silent === true || data.default_silent === true || reason === 'default_silent');
-  return !(isDefaultSilent && !isAlertOrMention);
+  if (base.suppressed === true || data.suppressed === true) return false;
+  return true;
 }
 
 function sanitizeClickTarget(base, data) {
@@ -124,16 +123,20 @@ export function normalizeToastPayload(raw) {
 }
 
 export function buildToastHtml(raw) {
-  const { title, body, thread_title } = normalizeToastPayload(raw);
-  const sub = thread_title && thread_title !== body
-    ? `<div class="thread">${escapeHtml(sliceCodePoints(thread_title, MAX_TITLE_CP))}</div>`
+  const { title, body, channel_name, thread_title, author_name, play_sound } = normalizeToastPayload(raw);
+  const metaText = [channel_name, thread_title].map((v) => str(v).trim()).filter(Boolean).join(' · ');
+  const metaHtml = metaText
+    ? `<div class="meta">${escapeHtml(sliceCodePoints(metaText, MAX_TITLE_CP))}</div>`
     : '';
+  const heading = str(author_name).trim() || str(title).trim();
+  const textContent = str(body).trim() || str(thread_title).trim() || heading || 'Новое уведомление';
+  const bodyClass = play_sound === false ? ' class="toast-silent"' : '';
   return `<!doctype html><html lang="ru"><head><meta charset="utf-8">`
     + `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">`
-    + `<style>${TOAST_CSS}</style></head><body>`
-    + `<div class="title">${escapeHtml(title)}</div>`
-    + sub
-    + `<div class="text">${escapeHtml(body)}</div></body></html>`;
+    + `<style>${TOAST_CSS}</style></head><body${bodyClass}>`
+    + metaHtml
+    + `<div class="title">${escapeHtml(heading)}</div>`
+    + `<div class="text">${escapeHtml(textContent)}</div></body></html>`;
 }
 
 export function playGlassSound({ platform = process.platform, now = Date.now() } = {}) {

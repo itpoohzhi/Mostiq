@@ -72,8 +72,10 @@ describe('Slim Header & Панель Паспорта с кликабельны�
     expect(screen.queryByTestId('sticky-passport')).toBeNull();
     expect(document.querySelector('.workspace-grid')).not.toBeNull();
     await waitFor(() => expect(within(header).getByTestId('thread-header-title').textContent).toBe('Релиз SDK 2.0'));
+    expect(within(header).queryByTestId('header-summarize-btn')).toBeNull();
 
-    fireEvent.click(within(header).getByTestId('header-summarize-btn'));
+    fireEvent.click(within(header).getByTestId('chat-header-dot-menu'));
+    fireEvent.click(await screen.findByTestId('menu-item-ai-summary'));
     await waitFor(() => expect(mock.calls.some((c) => c.method === 'POST' && c.path === '/threads/t1/passport/enrich')).toBe(true));
 
     const panel = await screen.findByTestId('passport-panel');
@@ -234,18 +236,32 @@ describe('Настройки: аккордеоны, Anti-Noise, LLM SSOT & Secur
     await waitFor(() => expect(mock.calls.some((c) => c.method === 'PATCH' && c.path === '/settings/llm' && JSON.stringify(c.body).includes('"off"'))).toBe(true));
 
     act(() => mock.emit({ type: 'llm.status', llm_available: false, llm_status_reason: 'VPN offline' }));
-    await waitFor(() => expect((screen.getByTestId('header-summarize-btn') as HTMLButtonElement).disabled).toBe(true));
+    fireEvent.click(screen.getByTestId('chat-header-dot-menu'));
+    await waitFor(() => expect(screen.getByTestId('menu-item-ai-summary').getAttribute('aria-disabled')).toBe('true'));
+    fireEvent.click(screen.getByTestId('chat-header-dot-menu'));
     act(() => mock.emit({ type: 'llm.status', llm_available: true, llm_status_reason: null }));
-    await waitFor(() => expect((screen.getByTestId('header-summarize-btn') as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByTestId('chat-header-dot-menu'));
+    await waitFor(() => expect(screen.getByTestId('menu-item-ai-summary').getAttribute('aria-disabled')).toBeNull());
+    fireEvent.click(screen.getByTestId('chat-header-dot-menu'));
 
     fireEvent.click(within(sidePanel).getByRole('tab', { name: 'Паспорт' }));
     expect(await screen.findByTestId('passport-panel')).toBeTruthy();
 
-    fireEvent.click(screen.getByTestId('triage-answered-btn'));
+    fireEvent.click(screen.getByTestId('chat-header-dot-menu'));
+    fireEvent.click(await screen.findByTestId('menu-item-answered'));
     await waitFor(() => expect(mock.calls.some((c) => c.method === 'POST' && c.path.endsWith('/triage') && JSON.stringify(c.body).includes('answered'))).toBe(true));
     fireEvent.click(screen.getByRole('button', { name: /Анна Петрова/ }));
-    await waitFor(() => expect(screen.getByTestId('triage-reply-reason').textContent).toContain('Вы уже ответили'));
+    fireEvent.click(screen.getByTestId('chat-header-dot-menu'));
+    await waitFor(() => {
+      const answeredItem = screen.getByTestId('menu-item-answered');
+      expect(
+        answeredItem.getAttribute('aria-disabled') === 'true' ||
+        (answeredItem as HTMLButtonElement).disabled ||
+        (answeredItem.textContent ?? '').includes('Вы уже ответили')
+      ).toBe(true);
+    });
     expect(screen.queryByTestId('triage-answered-btn')).toBeNull();
+    expect(screen.queryByTestId('triage-reply-reason')).toBeNull();
   });
 
   it('electron security: isolation, loopback-only core/LLM, quiet toast, narrow preload', () => {

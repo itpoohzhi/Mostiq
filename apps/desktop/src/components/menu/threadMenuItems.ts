@@ -13,11 +13,14 @@ import {
 export interface ThreadMenuItem extends MenuActionItem { ariaDisabled?: boolean }
 export type ThreadMenuEntry = ThreadMenuItem | MenuSeparatorItem;
 
+import { resolveTriageExplainText } from '../threadHeaderModel';
+
 export interface ThreadMenuContext {
   threadId: string;
   mmUrl?: string; postId?: string;
   channelId?: string; userId?: string;
   pinned?: boolean; status?: string;
+  lastIsMe?: boolean; needsReplyReason?: string | null; postsCount?: number;
   channelNotifyEnabled?: boolean;
   llmAvailable?: boolean; llmStatusReason?: string | null;
   quoteAuthor?: string; quoteText?: string;
@@ -25,6 +28,10 @@ export interface ThreadMenuContext {
   onNotice?: (message: string) => void;
   onUndoNotice?: UndoNoticeFn;
   onShowTechDetails?: (threadId: string) => void;
+  onSummarize?: () => void;
+  onExplain?: () => void;
+  onTriage?: (action: ThreadMenuAction) => void;
+  onOpenPassport?: () => void;
 }
 
 const NO_TARGET_REASON = 'Недостаточно данных о цели';
@@ -99,10 +106,20 @@ function buildLinkItems(permalink: string, onNotice?: (message: string) => void)
   ];
 }
 
-function buildTriageItems({ threadId, pinned = false, status, quoteAuthor, quoteText, onReload, onNotice, onUndoNotice }: ThreadMenuContext): ThreadMenuEntry[] {
-  const triage = (id: string, label: string, action: ThreadMenuAction): ThreadMenuItem => ({
-    id, label, onSelect: () => { void applyThreadTriageWithUndo(threadId, action, status, pinned, onReload, onUndoNotice); },
+function buildTriageItems({ threadId, pinned = false, status, lastIsMe, needsReplyReason, quoteAuthor, quoteText, onReload, onNotice, onUndoNotice, onTriage }: ThreadMenuContext): ThreadMenuEntry[] {
+  const explainReason = (lastIsMe || needsReplyReason || status === 'answered' || status === 'no_reply_needed')
+    ? resolveTriageExplainText({ status, lastIsMe, needsReplyReason })
+    : undefined;
+  const triage = (id: string, label: string, action: ThreadMenuAction, extra?: Partial<ThreadMenuItem>): ThreadMenuItem => ({
+    id, label, ...extra,
+    onSelect: () => {
+      if (onTriage) { onTriage(action); return; }
+      void applyThreadTriageWithUndo(threadId, action, status, pinned, onReload, onUndoNotice);
+    },
   });
+  const replyGuard: Partial<ThreadMenuItem> = lastIsMe
+    ? { disabled: true, ariaDisabled: true, reason: explainReason }
+    : (explainReason ? { reason: explainReason } : {});
   const quote: ThreadMenuEntry[] = quoteText ? [{
     id: 'quote-to-draft', label: 'Цитировать в черновик',
     onSelect: () => { appendReplyQuoteToDraft(threadId, quoteAuthor ?? '', quoteText); onNotice?.('Цитата добавлена в локальный черновик'); },
@@ -110,7 +127,8 @@ function buildTriageItems({ threadId, pinned = false, status, quoteAuthor, quote
   return [
     triage('pin-toggle', pinned ? 'Открепить' : 'Закрепить (локально)', pinned ? 'unpin' : 'pin'),
     ...quote, { kind: 'separator', id: 'sep-triage' },
-    triage('answered', 'Ответил', 'answered'), triage('no-reply', 'Без ответа', 'no_reply_needed'),
+    triage('answered', 'Ответил', 'answered', replyGuard),
+    triage('no-reply', 'Без ответа', 'no_reply_needed', replyGuard),
     triage('reopen', 'Вернуть в «Нужен ответ»', 'reopen'), triage('done', 'Готово', 'done'), triage('snooze', 'Отложить', 'snooze'),
   ];
 }
@@ -128,13 +146,22 @@ export function buildThreadMenuItems(ctx: ThreadMenuContext): ThreadMenuEntry[] 
       disabled: ctx.llmAvailable === false, ariaDisabled: ctx.llmAvailable === false,
       reason: ctx.llmAvailable === false ? formatLlmReason(ctx.llmStatusReason, 'LLM недоступен — саммаризация отключена') : undefined,
       onSelect: () => {
+        if (ctx.onSummarize) { ctx.onSummarize(); return; }
         void enrichThreadPassport(threadId)
           .then(() => { onReload?.(); onNotice?.('Саммаризация треда обновлена'); })
           .catch(() => onNotice?.('Ошибка саммаризации — проверьте Настройки → LLM'));
       },
     },
+    ...(ctx.onExplain ? [{
+      id: 'open-llm-explain', label: 'Explain (настройки/статус)',
+      onSelect: () => { ctx.onExplain?.(); },
+    }] : []),
     { kind: 'separator', id: 'sep-links' },
     ...buildLinkItems(permalink, onNotice),
+    ...(ctx.onOpenPassport ? [{
+      id: 'open-passport', label: 'Паспорт треда',
+      onSelect: () => { ctx.onOpenPassport?.(); },
+    }] : []),
     { kind: 'separator', id: 'sep-tech' },
     {
       id: 'copy-thread-id', label: 'Скопировать ID треда', disabled: !threadId,
