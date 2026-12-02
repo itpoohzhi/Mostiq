@@ -1,7 +1,10 @@
+// AD-002 (REQ-02, REQ-07): «Каналы» — элемент №0, TABS (включая «Треды»), затем «Поиск».
+// Чистая модель (порядок, ширины, partition, roving tabindex) вынесена в navTabsModel.ts.
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { TABS, type TabKey } from '../../api';
+import type { TabKey } from '../../api';
 import type { NavMode } from '../../hooks/useThreadSession';
 import { MenuSurface, type MenuActionItem } from '../menu/MenuSurface';
+import { TABS_PAD_X, buildNavItems, nextTabIndex, partitionTabs, type NavItem } from './navTabsModel';
 
 export interface TabsProps {
   value: TabKey;
@@ -9,16 +12,6 @@ export interface TabsProps {
   onChange: (tab: TabKey) => void;
   onToggleChannels?: () => void;
   onOpenSearch?: () => void;
-}
-
-interface NavItem {
-  key: string;
-  label: string;
-  isDividerBefore: boolean;
-  isChannels: boolean;
-  active: boolean;
-  testId?: string;
-  onSelect: () => void;
 }
 
 interface TabButtonProps {
@@ -32,27 +25,6 @@ interface TabButtonProps {
   onKeyDown: (e: KeyboardEvent<HTMLButtonElement>) => void;
 }
 
-const TAB_GAP = 8, DIVIDER_W = 17, MORE_BTN_W = 80, TABS_PAD_X = 32;
-const nextTabIndex = (key: string, i: number, n: number) =>
-  key === 'ArrowRight' ? (i + 1) % n : key === 'ArrowLeft' ? (i - 1 + n) % n : key === 'Home' ? 0 : key === 'End' ? n - 1 : null;
-const estWidth = (item: NavItem, widths: Record<string, number>) => widths[item.key] || Math.max(76, item.label.length * 8 + 20);
-
-function partitionTabs(items: NavItem[], availableWidth: number, widths: Record<string, number>): { visible: NavItem[]; overflow: NavItem[] } {
-  if (availableWidth <= 0 || items.length === 0) return { visible: items, overflow: [] };
-  const totalWidth = items.reduce((sum, item, idx) => sum + estWidth(item, widths) + (idx > 0 ? TAB_GAP : 0) + (item.isDividerBefore ? DIVIDER_W : 0), 0);
-  if (totalWidth <= availableWidth) return { visible: items, overflow: [] };
-  const budget = Math.max(0, availableWidth - MORE_BTN_W - TAB_GAP);
-  const activeIdx = Math.max(0, items.findIndex((item) => item.active));
-  const chosen = new Set<number>([activeIdx]);
-  let used = estWidth(items[activeIdx], widths);
-  for (let i = 0; i < items.length; i += 1) {
-    if (i === activeIdx) continue;
-    const extra = estWidth(items[i], widths) + TAB_GAP + (items[i].isDividerBefore ? DIVIDER_W : 0);
-    if (used + extra <= budget) { chosen.add(i); used += extra; } else break;
-  }
-  return { visible: items.filter((_, i) => chosen.has(i)), overflow: items.filter((_, i) => !chosen.has(i)) };
-}
-
 function TabButton({ label, active, focusable, className, testId, buttonRef, onClick, onKeyDown }: TabButtonProps) {
   return (
     <button ref={buttonRef} type="button" role="tab" data-testid={testId} aria-selected={active} tabIndex={focusable ? 0 : -1} className={className} style={{ whiteSpace: 'nowrap', flexShrink: 0 }} onClick={onClick} onKeyDown={onKeyDown}>
@@ -61,7 +33,7 @@ function TabButton({ label, active, focusable, className, testId, buttonRef, onC
   );
 }
 
-/** Triage navigation tabs with Channels, Search top tab, and responsive «Ещё ▾» overflow. */
+/** Triage navigation tabs: Каналы №0, «Треды» в TABS, Поиск и адаптивное меню «Ещё ▾». */
 export function NavTabs({ value, navMode = 'inbox', onChange, onToggleChannels, onOpenSearch }: TabsProps) {
   const tabsRef = useRef<HTMLDivElement | null>(null);
   const moreBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -71,13 +43,10 @@ export function NavTabs({ value, navMode = 'inbox', onChange, onToggleChannels, 
   const [moreOpen, setMoreOpen] = useState(false);
 
   const channelsActive = Boolean(onToggleChannels) && navMode === 'channels';
-  const searchActive = Boolean(onOpenSearch) && navMode === 'search';
-
-  const allItems = useMemo<NavItem[]>(() => [
-    ...TABS.map((t) => ({ key: t.key, label: t.label, isDividerBefore: false, isChannels: false, active: navMode === 'inbox' && value === t.key, onSelect: () => onChange(t.key) })),
-    ...(onToggleChannels ? [{ key: 'channels', label: 'Каналы', isDividerBefore: true, isChannels: true, active: channelsActive, testId: 'toggle-channels-btn', onSelect: onToggleChannels }] : []),
-    ...(onOpenSearch ? [{ key: 'search', label: 'Поиск', isDividerBefore: !onToggleChannels, isChannels: false, active: searchActive, testId: 'nav-tab-search', onSelect: onOpenSearch }] : []),
-  ], [value, navMode, channelsActive, searchActive, onChange, onToggleChannels, onOpenSearch]);
+  const allItems = useMemo<NavItem[]>(
+    () => buildNavItems({ value, navMode, onChange, onToggleChannels, onOpenSearch }),
+    [value, navMode, onChange, onToggleChannels, onOpenSearch],
+  );
 
   useLayoutEffect(() => {
     const el = tabsRef.current;

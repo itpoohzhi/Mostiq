@@ -3,6 +3,7 @@ export * from './api/client';
 export * from './api/threads';
 export * from './api/search';
 export * from './api/settings';
+export * from './api/users';
 
 import { apiFetch, getCoreConfig } from './api/client';
 import {
@@ -39,6 +40,7 @@ import {
   updateUiSettings,
   updateUiSettingsV2,
 } from './api/settings';
+import { fetchUsersDirectory, resolveMentionUsers } from './api/users';
 import type {
   MuteRule,
   NotificationItem,
@@ -53,6 +55,8 @@ export const api = {
   health: () => apiFetch<{ ok: boolean }>('/health'),
   status: getCoreConfig,
   inbox: fetchInbox,
+  users: fetchUsersDirectory,
+  resolveUsers: resolveMentionUsers,
   channels: fetchChannels,
   channelThreads: fetchChannelThreads,
   thread: fetchThread,

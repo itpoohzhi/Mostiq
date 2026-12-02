@@ -1,5 +1,6 @@
 /* Mattermost Quartz (light theme with light sidebar & topbar) */
-:root[data-theme="mattermost-quartz"] {
+:root[data-theme="mattermost-quartz"],
+[data-theme-preview="mattermost-quartz"] {
   color-scheme: light;
 
   /* Page & surfaces */
@@ -63,6 +64,8 @@
   --rail-border: rgba(63, 67, 80, 0.14);
   --rail-text: #3f4350;
   --rail-text-muted: #5c6170;
+  --rail-muted: var(--rail-text-muted);
+  --rail-active-fg: var(--rail-text);
   --rail-hover: rgba(63, 67, 80, 0.08);
   --rail-active: rgba(28, 88, 217, 0.12);
   --rail-active-bar: #1c58d9;

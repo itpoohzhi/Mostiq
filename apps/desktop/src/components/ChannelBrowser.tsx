@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, type ChannelCategory, type ChannelSummary, type ThreadSummary } from '../api';
 import { useDraftIndex } from '../hooks/useDraftIndex';
 import { HashIcon, MessageSquareIcon } from './icons';
@@ -13,6 +13,8 @@ export interface ChannelBrowserProps {
   renderTopicMenu?: (topic: ThreadSummary) => ReactNode;
   onReload?: () => void;
   onNotice?: (message: string) => void;
+  /** AD-005 «Открыть ЛС»: nonce-запрос перехода на локальный dm_channel_id (0 вызовов к MM). */
+  openDmRequest?: { channelId: string; nonce: number } | null;
 }
 
 const COLLAPSE_STORAGE_KEY = 'mostiq_collapsed_categories_v1';
@@ -26,8 +28,9 @@ function readCollapsedCategories(): Record<string, boolean> {
 
 function useChannelBrowserData(activeChannel: ChannelSummary | null) {
   const [channels, setChannels] = useState<ChannelSummary[]>([]);
+  const [channelsLoaded, setChannelsLoaded] = useState(false);
   const [categories, setCategories] = useState<ChannelCategory[]>([]);
-  const [topics, setTopics] = useState<ThreadSummary[]>([]);
+  const [topicsState, setTopicsState] = useState<{ channelId: string | null; items: ThreadSummary[] }>({ channelId: null, items: [] });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -35,25 +38,27 @@ function useChannelBrowserData(activeChannel: ChannelSummary | null) {
     let alive = true;
     setLoading(true);
     api.channels()
-      .then((res) => { if (alive) { setChannels(res.channels); setCategories(res.categories ?? []); setError(null); } })
-      .catch((err) => { if (alive) setError(String(err)); })
+      .then((res) => { if (alive) { setChannels(res.channels); setCategories(res.categories ?? []); setChannelsLoaded(true); setError(null); } })
+      .catch((err) => { if (alive) { setChannelsLoaded(true); setError(String(err)); } })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, []);
 
   useEffect(() => {
-    setTopics([]);
+    setTopicsState({ channelId: null, items: [] });
     if (!activeChannel) return;
     let alive = true;
     setLoading(true);
     api.channelThreads(activeChannel.id)
-      .then((res) => { if (alive) { setTopics(res.threads); setError(null); } })
-      .catch((err) => { if (alive) setError(String(err)); })
+      .then((res) => { if (alive) { setTopicsState({ channelId: activeChannel.id, items: res.threads }); setError(null); } })
+      .catch((err) => { if (alive) { setTopicsState({ channelId: activeChannel.id, items: [] }); setError(String(err)); } })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, [activeChannel]);
 
-  return { channels, categories, topics, loading, error };
+  const topicsReady = Boolean(activeChannel && topicsState.channelId === activeChannel.id);
+  const topics = topicsReady ? topicsState.items : [];
+  return { channels, channelsLoaded, categories, topics, topicsReady, loading, error };
 }
 
 function ActiveChannelHeader({ channel, onBack }: { channel: ChannelSummary; onBack: () => void }) {
@@ -69,11 +74,30 @@ function ActiveChannelHeader({ channel, onBack }: { channel: ChannelSummary; onB
 }
 
 /** Channel & category tree with collapsible categories and topic drill-down. */
-export default function ChannelBrowser({ selectedThreadId, onSelectThread, mmUrl, renderChannelMenu, renderTopicMenu, onReload, onNotice }: ChannelBrowserProps) {
+export default function ChannelBrowser({ selectedThreadId, onSelectThread, mmUrl, renderChannelMenu, renderTopicMenu, onReload, onNotice, openDmRequest }: ChannelBrowserProps) {
   const [activeChannel, setActiveChannel] = useState<ChannelSummary | null>(null);
   const [collapsedMap, setCollapsedMap] = useState<Record<string, boolean>>(() => readCollapsedCategories());
   const draftIds = useDraftIndex();
-  const { channels, categories, topics, loading, error } = useChannelBrowserData(activeChannel);
+  const { channels, channelsLoaded, categories, topics, topicsReady, loading, error } = useChannelBrowserData(activeChannel);
+  const handledDmNonceRef = useRef<number | null>(null);
+  const pendingDmChannelRef = useRef<string | null>(null);
+
+  // AD-005: локальный ЛС из локального справочника channels + автооткрытие свежего треда ЛС.
+  useEffect(() => {
+    if (!openDmRequest || handledDmNonceRef.current === openDmRequest.nonce) return;
+    if (!channelsLoaded && channels.length === 0) return;
+    handledDmNonceRef.current = openDmRequest.nonce;
+    const dm = channels.find((c) => c.id === openDmRequest.channelId);
+    if (dm) { pendingDmChannelRef.current = dm.id; setActiveChannel(dm); }
+    else onNotice?.('Локальный ЛС-канал не синхронизирован');
+  }, [openDmRequest, channels, channelsLoaded, onNotice]);
+
+  useEffect(() => {
+    const targetId = pendingDmChannelRef.current;
+    if (!targetId || !topicsReady || activeChannel?.id !== targetId) return;
+    pendingDmChannelRef.current = null;
+    if (topics.length > 0) onSelectThread(topics[0].id);
+  }, [activeChannel, topics, topicsReady, openDmRequest, onSelectThread]);
 
   const toggleCategory = useCallback((catId: string) => {
     setCollapsedMap((prev) => {
@@ -88,10 +112,7 @@ export default function ChannelBrowser({ selectedThreadId, onSelectThread, mmUrl
   return (
     <aside className="thread-list" aria-label="Каналы и топики" data-testid="channel-browser">
       {error && (
-        <div role="alert" className="empty-card error">
-          <p>Не удалось загрузить каналы или топики.</p>
-          <p className="empty-hint">Проверьте подключение к Mattermost и повторите попытку ({error}).</p>
-        </div>
+        <div role="alert" className="empty-card error"><p>Не удалось загрузить каналы или топики.</p><p className="empty-hint">Проверьте подключение к Mattermost и повторите попытку ({error}).</p></div>
       )}
       {activeChannel && <ActiveChannelHeader channel={activeChannel} onBack={() => setActiveChannel(null)} />}
       {loading && <p className="muted-text">{activeChannel ? 'Загрузка топиков…' : 'Загрузка каналов…'}</p>}

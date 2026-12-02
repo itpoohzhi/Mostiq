@@ -1,5 +1,6 @@
 /* Mattermost Onyx (dark theme, WCAG AA >= 4.5:1 text & >= 3:1 UI) */
-:root[data-theme="mattermost-onyx"] {
+:root[data-theme="mattermost-onyx"],
+[data-theme-preview="mattermost-onyx"] {
   color-scheme: dark;
 
   /* Page & surfaces */
@@ -67,6 +68,8 @@
   --rail-border: #23272e;
   --rail-text: #ebedf0;
   --rail-text-muted: #9fa6b2;
+  --rail-muted: var(--rail-text-muted);
+  --rail-active-fg: var(--rail-text);
   --rail-hover: rgba(235, 237, 240, 0.08);
   --rail-active: rgba(76, 134, 249, 0.22);
   --rail-active-bar: #6ea0ff;

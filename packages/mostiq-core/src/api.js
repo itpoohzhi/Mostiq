@@ -1,5 +1,6 @@
 // Обработчики локального HTTP API. Все записи — только в локальную БД и dataDir внутри MM_CLIENT_DATA_DIR.
 import { buildInbox, threadView, explainThread, getMeInfo, listSearchVisited, markSearchVisited, clearSearchVisited, enrichSearchResult, listChannels, listChannelThreads } from './inbox.js';
+import { listUsersDirectory, resolveUsersByMention } from './users-directory.js';
 import { search } from './search.js';
 import { assistSearchWithExpansion } from './search-assist.js';
 import { getMmSession, saveMmSession, clearMmSession, syncMmReadOnly, assertSafeMmUrl } from './mm-session.js';
@@ -23,6 +24,8 @@ export const ROUTES = [
   { method: 'GET', pattern: /^\/api\/v1\/health$/, name: 'health' },
   { method: 'GET', pattern: /^\/api\/v1\/me$/, name: 'me' },
   { method: 'GET', pattern: /^\/api\/v1\/inbox$/, name: 'inbox' },
+  { method: 'GET', pattern: /^\/api\/v1\/users$/, name: 'users' },
+  { method: 'GET', pattern: /^\/api\/v1\/users\/resolve$/, name: 'resolveUsers' },
   { method: 'GET', pattern: /^\/api\/v1\/search$/, name: 'search' },
   { method: 'GET', pattern: /^\/api\/v1\/search\/visited$/, name: 'listVisited' },
   { method: 'POST', pattern: /^\/api\/v1\/search\/visited$/, name: 'markVisited' },
@@ -101,9 +104,25 @@ export function createHandlers(deps) {
     health: () => ok({ ok: true, service: 'mostiq-core', read_only_mm: true, sound_enabled: false,
       data_dir: deps.dataDir, llm_base_url: deps.llmClient ? deps.llmClient.baseUrl : readLlmConfig(db, env).base_url, time: now() }),
     me: () => ok(getMeInfo(db)),
-    inbox: ({ query }) => ok(buildInbox(db, { now: now(), tab: str(query.get('tab'), 'all'),
-      includeHidden: flag(query, 'include_hidden') || query.get('tab') === 'muted',
-      includeDone: flag(query, 'include_done'), limit: intParam(query, 'limit', 120, 1, 500) })),
+    inbox: ({ query }) => {
+      const tab = str(query.get('tab'), 'all');
+      if (tab === 'threads') {
+        // REQ-07/AD-007: hidden/done включены по умолчанию (выключаются только явным include_*=0/false);
+        // offset >= 0 и total/has_more из buildInbox позволяют догрузку >500 тредов.
+        return ok(buildInbox(db, { now: now(), tab,
+          includeHidden: !['0', 'false', 'no'].includes(str(query.get('include_hidden')).toLowerCase()),
+          includeDone: !['0', 'false', 'no'].includes(str(query.get('include_done')).toLowerCase()),
+          limit: intParam(query, 'limit', 120, 1, 500),
+          offset: intParam(query, 'offset', 0, 0, Number.MAX_SAFE_INTEGER) }));
+      }
+      return ok(buildInbox(db, { now: now(), tab,
+        includeHidden: flag(query, 'include_hidden') || tab === 'muted',
+        includeDone: flag(query, 'include_done'), limit: intParam(query, 'limit', 120, 1, 500) }));
+    },
+    users: ({ query }) => ok(listUsersDirectory(db, {
+      limit: query.has('limit') ? intParam(query, 'limit', 0, 1, 1_000_000) : null })),
+    resolveUsers: ({ query }) => ok(resolveUsersByMention(db, query.get('q'), {
+      limit: query.has('limit') ? intParam(query, 'limit', 0, 1, 1_000_000) : null })),
     thread: ({ params, query }) => {
       const beforeRaw = query.get('before_seq');
       const afterRaw = query.get('after_seq');

@@ -110,40 +110,46 @@ function normalizePassport(
   };
 }
 
+/** Ответ GET /api/v1/inbox; total/has_more — пагинация REQ-07 (tab=threads, offset>=0). */
+export interface InboxPage {
+  threads: ThreadSummary[];
+  total?: number;
+  has_more?: boolean;
+}
+
 export async function fetchInbox(
   tab: TabKey = 'needs_reply',
-): Promise<{ threads: ThreadSummary[] }> {
-  const raw = await apiFetch<unknown>(`/inbox?tab=${enc(tab)}`);
+  options: { offset?: number; limit?: number; signal?: AbortSignal } = {},
+): Promise<InboxPage> {
+  const params = new URLSearchParams({ tab });
+  const offset = Math.max(0, Math.floor(options.offset ?? 0));
+  if (offset > 0) params.set('offset', String(offset));
+  if (options.limit != null && options.limit > 0) params.set('limit', String(Math.floor(options.limit)));
+  const raw = await apiFetch<unknown>(`/inbox?${params.toString()}`, { signal: options.signal });
   const record = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
-  const threads = list<Record<string, unknown>>(raw, ['threads', 'items', 'inbox'])
-    .map(normalizeSummary);
+  const threads = list<Record<string, unknown>>(raw, ['threads', 'items', 'inbox']).map(normalizeSummary);
+  const paging: Omit<InboxPage, 'threads'> = {};
+  if (typeof record.total === 'number' && Number.isFinite(record.total)) paging.total = record.total;
+  if (typeof record.has_more === 'boolean') paging.has_more = record.has_more;
 
+  // REQ-07 (AD-007): «Треды» — честный pass-through без фильтрации muted и без пересортировки.
+  if (tab === 'threads') return { threads, ...paging };
   // Реальный mostiq-core (отдаёт counters / generated_at) уже фильтрует вкладки по БД.
-  if ('counters' in record || 'generated_at' in record) {
-    return { threads };
-  }
+  if ('counters' in record || 'generated_at' in record) return { threads, ...paging };
 
-  const hasCustomTabs = threads.some((thread) =>
-    thread.muted || thread.pinned || Boolean(thread.mentions_count),
-  );
+  const hasCustomTabs = threads.some((t) => t.muted || t.pinned || Boolean(t.mentions_count));
   if (!hasCustomTabs && tab !== 'muted' && tab !== 'pinned' && tab !== 'mentions') {
-    return { threads };
+    return { threads, ...paging };
   }
-
   const filtered = threads.filter((thread) => {
     if (tab === 'muted') return thread.muted;
     if (thread.muted) return false;
     if (tab === 'pinned') return thread.pinned || thread.triage_status === 'pinned';
-    if (tab === 'mentions') {
-      return thread.triage_status === 'mention' || Boolean(thread.mentions_count);
-    }
-    if (tab === 'needs_reply') {
-      return ['needs_reply', 'new', 'inbox'].includes(thread.triage_status ?? '');
-    }
+    if (tab === 'mentions') return thread.triage_status === 'mention' || Boolean(thread.mentions_count);
+    if (tab === 'needs_reply') return ['needs_reply', 'new', 'inbox'].includes(thread.triage_status ?? '');
     return true;
   });
-
-  return { threads: filtered };
+  return { threads: filtered, ...paging };
 }
 
 export async function fetchThread(

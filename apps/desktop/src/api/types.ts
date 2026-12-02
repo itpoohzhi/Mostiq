@@ -1,6 +1,6 @@
 import type { UiTheme, UiThemeInput } from '../theme';
 
-export type TabKey = 'needs_reply' | 'mentions' | 'active' | 'pinned' | 'muted';
+export type TabKey = 'needs_reply' | 'mentions' | 'active' | 'pinned' | 'muted' | 'threads';
 
 export const TABS: { key: TabKey; label: string }[] = [
   { key: 'needs_reply', label: 'Нужен ответ' },
@@ -8,6 +8,7 @@ export const TABS: { key: TabKey; label: string }[] = [
   { key: 'active', label: 'Активные' },
   { key: 'pinned', label: 'Закреплённые' },
   { key: 'muted', label: 'Замьюченные' },
+  { key: 'threads', label: 'Треды' },
 ];
 
 export interface RequestOptions { method?: string; body?: unknown; signal?: AbortSignal }
@@ -86,6 +87,18 @@ export interface ThreadSummary {
   needs_reply_reason?: string | null;
 }
 
+/** Локальный справочник пользователей из SQLite `users` (GET /api/v1/users, 0 вызовов к MM). */
+export interface DirectoryUser {
+  id: string;
+  username: string;
+  display_name?: string;
+  first_name?: string;
+  last_name?: string;
+  nickname?: string;
+  /** Локальный DM-канал (channels.type='D', peer_user_id=id); null — ЛС не синхронизирован. */
+  dm_channel_id?: string | null;
+}
+
 export interface ThreadMessage {
   id: string;
   author: string;
@@ -151,6 +164,18 @@ export interface ThreadDetail {
 }
 
 export type ThreadView = ThreadDetail;
+
+/** Единый DTO контекста интерактива @упоминаний (AD-005): <=5 параметров у компонентов фида. */
+export interface MentionInteraction {
+  /** Кэш локального справочника пользователей (useUsersDirectory). */
+  users: DirectoryUser[];
+  /** Локальный fallback GET /api/v1/users/resolve?q=... при промахе кэша (0 MM calls). */
+  resolveUsers?: (q: string) => Promise<DirectoryUser[]>;
+  /** «Найти сообщения»: локальный GET /api/v1/search?q=@username. */
+  onSearchMention: (user: DirectoryUser) => void;
+  /** «Открыть ЛС»: переключение на локальный dm_channel_id. */
+  onOpenDm?: (user: DirectoryUser) => void;
+}
 
 export interface SearchHit {
   thread_id: string;

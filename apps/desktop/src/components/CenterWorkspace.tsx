@@ -1,5 +1,5 @@
 import type { RefObject } from 'react';
-import type { ExtendedPassport, ThreadDetail, ThreadSummary } from '../api';
+import type { ExtendedPassport, MentionInteraction, ThreadDetail, ThreadSummary } from '../api';
 import DraftComposer from './DraftComposer';
 import MessageFeed from './MessageFeed';
 import SearchWorkspace, { type SearchHitItem } from './SearchWorkspace';
@@ -54,6 +54,8 @@ interface Props {
   onNotice: (msg: string) => void;
   onUndoNotice: UndoNoticeFn;
   onConnectMm: () => void;
+  /** AD-005: единый DTO интерактива @упоминаний; пробрасывается в MessageFeed. */
+  mentionContext?: MentionInteraction;
 }
 
 export default function CenterWorkspace(props: Props) {
@@ -111,6 +113,7 @@ export default function CenterWorkspace(props: Props) {
         hasMoreBefore={detail?.has_more_before} loadingMore={props.loadingMore} canMarkReply={props.canMarkReply}
         onConnectMm={props.onConnectMm} onMarkAnswered={() => props.onTriage('answered')}
         onMarkNoReply={() => props.onTriage('no_reply_needed')} onLoadMore={props.onLoadMore}
+        mentionContext={props.mentionContext} onNotice={props.onNotice}
       />
       {detail?.has_more_after && (
         <div className="feed-load-more feed-load-after">

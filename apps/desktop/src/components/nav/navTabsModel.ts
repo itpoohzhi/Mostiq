@@ -1,0 +1,101 @@
+// AD-002 (REQ-02, REQ-07): чистая модель NavTabs без DOM/React.
+// «Каналы» — элемент №0, затем TABS (включая «Треды»), затем разделитель и «Поиск».
+// Покрывается unit-тестами без моков DOM; константы ширины используются и в NavTabs.tsx.
+import { TABS, type TabKey } from '../../api/types';
+import type { NavMode } from '../../hooks/useThreadSession';
+
+export interface NavItem {
+  key: string;
+  label: string;
+  isDividerBefore: boolean;
+  isChannels: boolean;
+  active: boolean;
+  testId?: string;
+  onSelect: () => void;
+}
+
+export const TAB_GAP = 8, DIVIDER_W = 17, MORE_BTN_W = 80, TABS_PAD_X = 32;
+
+export interface BuildNavItemsArgs {
+  value: TabKey;
+  navMode: NavMode;
+  onChange: (tab: TabKey) => void;
+  onToggleChannels?: () => void;
+  onOpenSearch?: () => void;
+}
+
+/** Порядок: Каналы (№0) -> TABS (первый с разделителем) -> Поиск (с разделителем). */
+export function buildNavItems(args: BuildNavItemsArgs): NavItem[] {
+  const { value, navMode, onChange, onToggleChannels, onOpenSearch } = args;
+  const hasChannels = Boolean(onToggleChannels);
+  const items: NavItem[] = [];
+  if (onToggleChannels) {
+    items.push({
+      key: 'channels',
+      label: 'Каналы',
+      isDividerBefore: false,
+      isChannels: true,
+      active: navMode === 'channels',
+      testId: 'toggle-channels-btn',
+      onSelect: onToggleChannels,
+    });
+  }
+  TABS.forEach((t, idx) => {
+    items.push({
+      key: t.key,
+      label: t.label,
+      isDividerBefore: hasChannels && idx === 0,
+      isChannels: false,
+      active: navMode === 'inbox' && value === t.key,
+      testId: `nav-tab-${t.key}`,
+      onSelect: () => onChange(t.key),
+    });
+  });
+  if (onOpenSearch) {
+    items.push({
+      key: 'search',
+      label: 'Поиск',
+      isDividerBefore: items.length > 0,
+      isChannels: false,
+      active: navMode === 'search',
+      testId: 'nav-tab-search',
+      onSelect: onOpenSearch,
+    });
+  }
+  return items;
+}
+
+export const estWidth = (item: NavItem, widths: Record<string, number>): number =>
+  widths[item.key] || Math.max(76, item.label.length * 8 + 20);
+
+/** Активная вкладка всегда видима; остальные — пока хватает бюджета под «Ещё ▾». */
+export function partitionTabs(
+  items: NavItem[],
+  availableWidth: number,
+  widths: Record<string, number>,
+): { visible: NavItem[]; overflow: NavItem[] } {
+  if (availableWidth <= 0 || items.length === 0) return { visible: items, overflow: [] };
+  const totalWidth = items.reduce(
+    (sum, item, idx) => sum + estWidth(item, widths) + (idx > 0 ? TAB_GAP : 0) + (item.isDividerBefore ? DIVIDER_W : 0),
+    0,
+  );
+  if (totalWidth <= availableWidth) return { visible: items, overflow: [] };
+  const budget = Math.max(0, availableWidth - MORE_BTN_W - TAB_GAP);
+  const activeIdx = Math.max(0, items.findIndex((item) => item.active));
+  const chosen = new Set<number>([activeIdx]);
+  let used = estWidth(items[activeIdx], widths);
+  for (let i = 0; i < items.length; i += 1) {
+    if (i === activeIdx) continue;
+    const extra = estWidth(items[i], widths) + TAB_GAP + (items[i].isDividerBefore ? DIVIDER_W : 0);
+    if (used + extra <= budget) { chosen.add(i); used += extra; } else break;
+  }
+  return { visible: items.filter((_, i) => chosen.has(i)), overflow: items.filter((_, i) => !chosen.has(i)) };
+}
+
+/** Roving tabindex: ArrowRight/ArrowLeft/Home/End, иначе null (клавиша не наша). */
+export const nextTabIndex = (key: string, i: number, n: number): number | null =>
+  key === 'ArrowRight' ? (i + 1) % n
+    : key === 'ArrowLeft' ? (i - 1 + n) % n
+      : key === 'Home' ? 0
+        : key === 'End' ? n - 1
+          : null;

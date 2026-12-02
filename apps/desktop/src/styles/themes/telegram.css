@@ -1,5 +1,6 @@
 /* Telegram Classic (light theme with green outgoing bubbles) */
-:root[data-theme="telegram-classic"] {
+:root[data-theme="telegram-classic"],
+[data-theme-preview="telegram-classic"] {
   color-scheme: light;
 
   /* Page & surfaces */
@@ -67,6 +68,8 @@
   --rail-border: #d9e0e6;
   --rail-text: #1c242b;
   --rail-text-muted: #55616d;
+  --rail-muted: var(--rail-text-muted);
+  --rail-active-fg: var(--rail-text);
   --rail-hover: #f0f4f8;
   --rail-active: #e3f0fc;
   --rail-active-bar: #3390ec;

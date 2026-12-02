@@ -123,6 +123,8 @@
   --rail-border: #172748;
   --rail-text: #ffffff;
   --rail-text-muted: #b8c7e0;
+  --rail-muted: var(--rail-text-muted);
+  --rail-active-fg: var(--rail-text);
   --rail-hover: #28427b;
   --rail-active: #2f4c8c;
   --rail-active-bar: #5d89ea;
@@ -235,6 +237,8 @@
   --rail-border: #d7ebe0;
   --rail-text: #44505a;
   --rail-text-muted: #546069;
+  --rail-muted: var(--rail-text-muted);
+  --rail-active-fg: var(--rail-text);
   --rail-hover: #e4f4ea;
   --rail-active: #dcf0e3;
   --rail-active-bar: #1a8c2e;
