@@ -5,7 +5,7 @@ import { formatLlmReason, formatThreadStatusLabel } from '../lib/statusLabels';
 import { LockIcon, UnlockIcon } from './icons';
 import PassportLinksText from './PassportLinksText';
 import {
-  clampSummaryWindow, PassportEditFields, PassportOverviewSection, PassportSummaryMeta, PassportTechDetails,
+  clampSummaryWindow, PassportEditFields, PassportOverviewSection, PassportSummaryMeta,
 } from './PassportMetaSection';
 
 interface Props {
@@ -29,7 +29,6 @@ export default function PassportPanel({ passport, busy, llmAvailable = true, llm
   const [gist, setGist] = useState(() => passport?.gist ?? '');
   const [tagsText, setTagsText] = useState(() => toList(passport?.tags).join(', '));
   const [pointsText, setPointsText] = useState(() => (toList(passport?.points).length ? toList(passport?.points) : toList(passport?.pains)).join('\n'));
-  const [copied, setCopied] = useState(false);
 
   const reset = (p: ExtendedPassport) => {
     setTitle(p.title ?? ''); setLocked(Boolean(p.title_locked)); setStatus(p.status ?? 'needs_reply');
@@ -41,14 +40,8 @@ export default function PassportPanel({ passport, busy, llmAvailable = true, llm
 
   useEffect(() => {
     if (!passport) return;
-    setEditing(false); setCopied(false); reset(passport);
+    setEditing(false); reset(passport);
   }, [passport?.thread_id, passport?.title, passport?.title_locked, passport?.status, passport?.owner, passport?.next_step, passport?.overview, passport?.gist, passport?.enriched_at]);
-
-  useEffect(() => {
-    if (!copied) return;
-    const t = window.setTimeout(() => setCopied(false), 2000);
-    return () => window.clearTimeout(t);
-  }, [copied]);
 
   if (!passport) {
     return <section className="passport-panel" data-testid="passport-panel" aria-label="Паспорт треда"><p className="empty">Выберите тред для просмотра паспорта</p></section>;
@@ -66,10 +59,6 @@ export default function PassportPanel({ passport, busy, llmAvailable = true, llm
   const handleSave = () => {
     onSave({ title, title_locked: locked ? 1 : 0, title_source: title !== passport.title ? 'manual' : passport.title_source, status, owner, next_step: nextStep, overview, gist, tags, points, pains: points });
     setEditing(false);
-  };
-  const handleCopyId = async () => {
-    try { await navigator.clipboard?.writeText(passport.thread_id); } catch { /* ignore */ }
-    setCopied(true);
   };
 
   return (
@@ -114,7 +103,6 @@ export default function PassportPanel({ passport, busy, llmAvailable = true, llm
           summaryWindow={summaryWindow} setStatus={setStatus} setOwner={setOwner} setNextStep={setNextStep} setOverview={setOverview} setGist={setGist}
           setTagsText={setTagsText} setPointsText={setPointsText} />
       )}
-      <PassportTechDetails passport={passport} copied={copied} onCopyId={handleCopyId} />
     </section>
   );
 }
