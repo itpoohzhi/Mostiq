@@ -1,19 +1,15 @@
 import { useEffect, useState } from 'react';
 import { api, fetchLlmModels, subscribeEvents, type UiAppearance } from '../api';
 import AppearanceSection from './settings/AppearanceSection';
+import IndexerAndHomeSettings from './settings/IndexerAndHomeSettings';
 import OverrideEditor from './settings/OverrideEditor';
 import SettingsAccordion from './settings/SettingsAccordion';
 import type { UseUiSettingsResult } from '../hooks/useUiSettings';
 import { displayChannelLabel } from '../lib/displayLabel';
 import { DEFAULT_UI_THEME, normalizeTheme, type UiTheme, type UiThemeInput } from '../theme';
-import {
-  AntiNoiseSection, callApi, ChannelSection, LlmSection, MmConnectionSection, PolicySection,
-  type ChannelSettings, type LlmConfig, type MmSessionState, type PolicySettings,
-} from './SettingsSections';
-
+import { AntiNoiseSection, callApi, ChannelSection, LlmSection, MmConnectionSection, PolicySection, type ChannelSettings, type LlmConfig, type MmSessionState, type PolicySettings } from './SettingsSections';
 export type { ChannelSettings };
 const noopThemeChange = () => {};
-
 interface Props {
   threadId: string | null; channelId: string | null; channelName: string;
   onChannelUpdated?: (settings: ChannelSettings) => void;
@@ -144,6 +140,7 @@ export default function SettingsPanel(props: Props) {
       <SettingsAccordion title="Политика уведомлений" testId="policy-accordion"><PolicySection policy={policy} onChange={updatePolicy} /></SettingsAccordion>
       <SettingsAccordion title="Anti-Noise & Replay" testId="anti-noise-accordion"><AntiNoiseSection threadId={threadId} channelName={channelName} run={run} /></SettingsAccordion>
       <SettingsAccordion title="LLM (GigaGateway)" testId="llm-accordion"><LlmSection llm={llm} tokenDraft={tokenDraft} availableModels={availableModels} testResult={testResult} onChange={(patch) => setLlm((p) => ({ ...p, ...patch }))} onTokenChange={setTokenDraft} onSave={saveLlm} onTest={testLlm} /></SettingsAccordion>
+      <IndexerAndHomeSettings llmAvailable={llmAvailable} onNotice={setTestResult} />
     </section>
   );
 }

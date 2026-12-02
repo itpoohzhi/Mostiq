@@ -46,12 +46,38 @@ const stream = createEventStream({
   onOpen: () => { if (supervisor) supervisor.markReady(); },
 });
 
-function handleCoreEvent(frame) {
+const SAFE_NAV_ID = /^[A-Za-z0-9._:-]{1,128}$/;
+
+function isSafeNavId(value) {
+  return typeof value === 'string' && SAFE_NAV_ID.test(value);
+}
+
+export function handleToastNavigate(target, win = mainWindow) {
+  if (!target || typeof target !== 'object' || target.kind !== 'thread') return false;
+  if (!isSafeNavId(target.thread_id)) return false;
+  if (!win || win.isDestroyed?.()) return false;
+  const channelId = isSafeNavId(target.channel_id) ? target.channel_id : '';
+  if (win.isMinimized?.()) win.restore();
+  win.show();
+  win.focus();
+  win.webContents.send(CHANNELS.event, {
+    type: 'ui.navigate_thread',
+    thread_id: target.thread_id,
+    channel_id: channelId,
+  });
+  return true;
+}
+
+export function handleCoreEvent(frame, deps = {}) {
   const payload = parseEventFrame(frame);
   if (!payload) return;
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(CHANNELS.event, payload);
+  const getWin = 'win' in deps ? () => deps.win : () => mainWindow;
+  const win = getWin();
+  if (win && !win.isDestroyed()) win.webContents.send(CHANNELS.event, payload);
   if (payload.type === 'notification.created' && shouldNotify(payload)) {
-    showNotificationToast(payload);
+    showNotificationToast(payload, {
+      onClick: (target) => handleToastNavigate(target, getWin()),
+    });
   }
 }
 

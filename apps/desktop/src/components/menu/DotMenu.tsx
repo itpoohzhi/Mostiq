@@ -41,16 +41,20 @@ export function DotMenu(props: DotMenuProps) {
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const onOpenChangeRef = useRef(onOpenChange);
   onOpenChangeRef.current = onOpenChange;
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const disabledRef = useRef(disabled);
+  disabledRef.current = disabled;
   const [open, setOpen] = useState(false);
   const [initialFocus, setInitialFocus] = useState<'first' | 'last'>('first');
   const identityRef = useRef({ postId, rowKey });
 
   const openMenu = useCallback((focus: 'first' | 'last' = 'first') => {
-    if (disabled || items.length === 0) return;
+    if (disabledRef.current || itemsRef.current.length === 0) return;
     setInitialFocus(focus);
     setOpen(true);
     onOpenChangeRef.current?.(true);
-  }, [disabled, items.length]);
+  }, []);
 
   const handleClose = useCallback((reason: PopoverCloseReason) => {
     setOpen(false);

@@ -9,8 +9,9 @@ const TOAST_HEIGHT = 112;
 const TOAST_MARGIN = 16;
 const TOAST_TTL_MS = 6000;
 const SOUND_DEBOUNCE_MS = 1500;
+const MAX_TITLE_CP = 120;
+const MAX_BODY_CP = 400;
 
-// Все цвета и размеры — только через custom properties в :root, далее var(--*).
 const TOAST_CSS = `
 :root {
   --toast-bg: #141821;
@@ -33,15 +34,22 @@ body {
   cursor: default;
 }
 .title { font-weight: 600; margin-bottom: 4px; }
+.thread { color: var(--toast-muted); font-size: 12px; margin-bottom: 2px; }
 .text { color: var(--toast-muted); line-height: 1.35; overflow-wrap: anywhere; }
 `;
 
 let toastWin = null;
 let toastTimer = null;
 let lastSoundAt = 0;
+let activeOnClick = null;
+let activeClickTarget = null;
+
+function str(v) {
+  return typeof v === 'string' ? v : v == null ? '' : String(v);
+}
 
 function escapeHtml(value) {
-  return String(value)
+  return str(value)
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
@@ -49,31 +57,85 @@ function escapeHtml(value) {
     .replaceAll("'", '&#39;');
 }
 
-function clip(value, max) {
-  return String(value ?? '').slice(0, max);
+export function sliceCodePoints(value, max) {
+  const chars = Array.from(str(value));
+  return chars.length <= max ? chars.join('') : chars.slice(0, Math.max(0, max)).join('');
 }
 
-// Событие Core может нести данные в корне, в `notification` или в `data`.
-function unwrap(event) {
+function safeId(value) {
+  const s = str(value).trim();
+  if (!s || s.includes('://') || /[/\\?#\s]/.test(s)) return '';
+  return /^[A-Za-z0-9._:-]{1,128}$/.test(s) ? s : '';
+}
+
+// Событие Core может нести данные в корне, в `notification`, `event` или `data`.
+export function unwrap(event) {
   const base = event && typeof event === 'object' ? event : {};
-  const inner = base.notification ?? base.data;
-  return inner && typeof inner === 'object' ? inner : base;
+  const inner = [base.notification, base.event, base.data].find(
+    (v) => v && typeof v === 'object' && !Array.isArray(v),
+  );
+  return inner ?? base;
 }
 
 export function shouldNotify(event) {
   const base = event && typeof event === 'object' ? event : {};
-  return base.shouldNotify !== false && unwrap(base).shouldNotify !== false;
+  const data = unwrap(base);
+  if (base.shouldNotify === false || data.shouldNotify === false) return false;
+  const reason = str(base.reason ?? data.reason).toLowerCase();
+  const isAlertOrMention = reason === 'mention' || reason === 'mention_override' || reason === 'alert' || reason === 'alert_channel';
+  const explicitFalse = base.default_silent === false || data.default_silent === false;
+  const isDefaultSilent = !explicitFalse && (base.default_silent === true || data.default_silent === true || reason === 'default_silent');
+  return !(isDefaultSilent && !isAlertOrMention);
 }
 
-export function buildToastHtml({ title, body }) {
+function sanitizeClickTarget(base, data) {
+  const clickSrc = (data.click && typeof data.click === 'object' ? data.click : null)
+    ?? (base.click && typeof base.click === 'object' ? base.click : null) ?? {};
+  const thread_id = safeId(clickSrc.thread_id ?? clickSrc.threadId ?? data.thread_id ?? data.threadId);
+  const channel_id = safeId(clickSrc.channel_id ?? clickSrc.channelId ?? data.channel_id ?? data.channelId);
+  return thread_id ? { kind: 'thread', thread_id, channel_id } : null;
+}
+
+export function normalizeToastPayload(raw) {
+  const base = raw && typeof raw === 'object' ? raw : {};
+  const data = unwrap(base);
+  const channel_name = str(data.channel_name ?? data.channelName).trim();
+  const thread_title = str(data.thread_title ?? data.threadTitle).trim();
+  const author_name = str(data.author_name ?? data.authorName).trim();
+  const rawTitle = author_name && channel_name
+    ? `${author_name} · ${channel_name}`
+    : (author_name || channel_name || str(data.title || data.subject).trim() || 'Mostiq');
+  const attachments = Array.isArray(data.attachments) ? data.attachments : [];
+  const attNames = attachments.map((a) => str(typeof a === 'string' ? a : a?.name ?? a?.filename).trim()).filter(Boolean);
+  const attCount = Math.max(attachments.length, Number(data.attachment_count ?? data.attachmentCount ?? 0) || 0);
+  let rawBody = [data.body, data.text, data.message].map((v) => str(v).trim()).find(Boolean) ?? '';
+  if (!rawBody) {
+    if (attNames.length > 0) rawBody = attNames.join(', ');
+    else if (attCount > 0) rawBody = `Вложения: ${attCount}`;
+    else if (thread_title) rawBody = thread_title;
+  }
+  return {
+    channel_name, thread_title, author_name,
+    title: sliceCodePoints(rawTitle, MAX_TITLE_CP),
+    body: sliceCodePoints(rawBody, MAX_BODY_CP),
+    play_sound: base.play_sound === true || base.playSound === true || data.play_sound === true || data.playSound === true,
+    click: sanitizeClickTarget(base, data),
+  };
+}
+
+export function buildToastHtml(raw) {
+  const { title, body, thread_title } = normalizeToastPayload(raw);
+  const sub = thread_title && thread_title !== body
+    ? `<div class="thread">${escapeHtml(sliceCodePoints(thread_title, MAX_TITLE_CP))}</div>`
+    : '';
   return `<!doctype html><html lang="ru"><head><meta charset="utf-8">`
     + `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">`
     + `<style>${TOAST_CSS}</style></head><body>`
     + `<div class="title">${escapeHtml(title)}</div>`
+    + sub
     + `<div class="text">${escapeHtml(body)}</div></body></html>`;
 }
 
-// Звук: только локальный afplay, без shell; ошибки (нет файла / не darwin) игнорируются.
 export function playGlassSound({ platform = process.platform, now = Date.now() } = {}) {
   if (platform !== 'darwin') return false;
   if (now - lastSoundAt < SOUND_DEBOUNCE_MS) return false;
@@ -81,79 +143,66 @@ export function playGlassSound({ platform = process.platform, now = Date.now() }
   try {
     const child = execFile('/usr/bin/afplay', ['/System/Library/Sounds/Glass.aiff'], { shell: false }, () => {});
     if (child && typeof child.on === 'function') child.on('error', () => {});
-  } catch {
-    // звук — best-effort
-  }
+  } catch { /* звук — best-effort */ }
   return true;
+}
+
+export function handleToastClick(rawTarget) {
+  const target = rawTarget && typeof rawTarget === 'object'
+    ? sanitizeClickTarget({}, rawTarget)
+    : activeClickTarget;
+  if (toastWin && !toastWin.isDestroyed()) toastWin.hide();
+  if (!target || typeof activeOnClick !== 'function') return null;
+  activeOnClick(target);
+  return target;
 }
 
 function ensureToastWindow() {
   if (toastWin && !toastWin.isDestroyed()) return toastWin;
   toastWin = new BrowserWindow({
-    width: TOAST_WIDTH,
-    height: TOAST_HEIGHT,
-    show: false,
-    frame: false,
-    transparent: false,
-    resizable: false,
-    movable: false,
-    focusable: false,
-    skipTaskbar: true,
-    alwaysOnTop: true,
-    fullscreenable: false,
-    acceptFirstMouse: false,
-    webPreferences: {
-      ...WEB_PREFERENCES,
-      contextIsolation: true,
-      sandbox: true,
-      nodeIntegration: false,
-      javascript: false,
-    },
+    width: TOAST_WIDTH, height: TOAST_HEIGHT, show: false, frame: false, transparent: false,
+    resizable: false, movable: false, focusable: false, skipTaskbar: true, alwaysOnTop: true,
+    fullscreenable: false, acceptFirstMouse: false,
+    webPreferences: { ...WEB_PREFERENCES, contextIsolation: true, sandbox: true, nodeIntegration: false, javascript: false },
   });
   toastWin.setAlwaysOnTop(true, 'screen-saver');
   toastWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: false });
   guardContents(toastWin.webContents, {});
+  toastWin.webContents?.on?.('input-event', (_ev, ev) => {
+    if (ev?.type === 'mouseUp') handleToastClick();
+  });
   toastWin.on('closed', () => { toastWin = null; });
   return toastWin;
 }
 
 function positionToast(win) {
   const { workArea } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-  win.setPosition(
-    Math.round(workArea.x + workArea.width - TOAST_WIDTH - TOAST_MARGIN),
-    Math.round(workArea.y + TOAST_MARGIN),
-    false,
-  );
+  win.setPosition(Math.round(workArea.x + workArea.width - TOAST_WIDTH - TOAST_MARGIN), Math.round(workArea.y + TOAST_MARGIN), false);
 }
 
-export async function showNotificationToast(event) {
-  const data = unwrap(event);
-  const content = {
-    title: clip(data.title || data.subject || 'Mostiq', 120),
-    body: clip(data.body || data.text || data.message || '', 400),
-  };
+export async function showNotificationToast(event, { onClick } = {}) {
+  if (!shouldNotify(event)) return false;
+  const payload = normalizeToastPayload(event);
+  activeOnClick = typeof onClick === 'function' ? onClick : null;
+  activeClickTarget = payload.click;
   const win = ensureToastWindow();
   try {
-    const html = buildToastHtml(content);
-    await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
-  } catch {
-    // загрузка могла быть вытеснена следующим тостом или окно закрыто
-  }
-  if (!toastWin || toastWin.isDestroyed()) return;
+    await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(buildToastHtml(payload))}`);
+  } catch { /* вытеснено или закрыто */ }
+  if (!toastWin || toastWin.isDestroyed()) return false;
   positionToast(toastWin);
-  // Показ строго без активации приложения и без кражи фокуса.
   toastWin.showInactive();
-  const base = event && typeof event === 'object' ? event : {};
-  if (base.playSound === true || data.playSound === true) playGlassSound();
+  if (payload.play_sound) playGlassSound();
   if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    if (toastWin && !toastWin.isDestroyed()) toastWin.hide();
-  }, TOAST_TTL_MS);
+  toastTimer = setTimeout(() => { if (toastWin && !toastWin.isDestroyed()) toastWin.hide(); }, TOAST_TTL_MS);
+  return true;
 }
 
 export function disposeToast() {
   if (toastTimer) clearTimeout(toastTimer);
   toastTimer = null;
+  activeOnClick = null;
+  activeClickTarget = null;
   if (toastWin && !toastWin.isDestroyed()) toastWin.destroy();
   toastWin = null;
 }

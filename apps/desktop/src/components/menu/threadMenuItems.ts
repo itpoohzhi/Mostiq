@@ -24,6 +24,7 @@ export interface ThreadMenuContext {
   onReload?: () => void;
   onNotice?: (message: string) => void;
   onUndoNotice?: UndoNoticeFn;
+  onShowTechDetails?: (threadId: string) => void;
 }
 
 const NO_TARGET_REASON = 'Недостаточно данных о цели';
@@ -134,6 +135,22 @@ export function buildThreadMenuItems(ctx: ThreadMenuContext): ThreadMenuEntry[] 
     },
     { kind: 'separator', id: 'sep-links' },
     ...buildLinkItems(permalink, onNotice),
+    { kind: 'separator', id: 'sep-tech' },
+    {
+      id: 'copy-thread-id', label: 'Скопировать ID треда', disabled: !threadId,
+      onSelect: () => {
+        void copyToClipboardSafe(threadId).then((ok) => onNotice?.(ok ? 'ID треда скопирован' : 'Не удалось скопировать ID'));
+      },
+    },
+    {
+      id: 'thread-tech-details', label: 'Технические сведения', disabled: !threadId,
+      onSelect: () => {
+        if (ctx.onShowTechDetails) { ctx.onShowTechDetails(threadId); return; }
+        void apiFetch<Record<string, unknown>>(`/threads/${encodeURIComponent(threadId)}/diagnostics`)
+          .then((d) => onNotice?.(`Постов: ${d.post_count ?? '—'}, needs_reply: ${d.needs_reply ?? '—'}`))
+          .catch(() => onNotice?.('Технические сведения недоступны'));
+      },
+    },
     { kind: 'separator', id: 'sep-g3' },
     {
       id: 'local-unread', label: 'Локально непрочитанное (тред)', disabled: true, ariaDisabled: true,

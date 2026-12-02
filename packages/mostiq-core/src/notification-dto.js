@@ -1,0 +1,142 @@
+// Канонический notification/v1 DTO: surrogate-safe обрезка, RW-002 body и 16 KiB бюджет.
+import { str, num } from './util.js';
+
+export const NOTIFICATION_SCHEMA_VERSION = 'notification/v1';
+export const MAX_TITLE_CODE_POINTS = 120;
+export const MAX_BODY_CODE_POINTS = 400;
+export const MAX_DTO_BYTES = 16 * 1024;
+
+export function sliceCodePoints(value, max) {
+  const chars = Array.from(str(value));
+  if (chars.length <= max) return chars.join('');
+  return chars.slice(0, Math.max(0, max)).join('');
+}
+
+export function safeId(value) {
+  const s = str(value).trim();
+  if (!s || s.includes('://') || /[/\\?#\s]/.test(s)) return '';
+  return /^[A-Za-z0-9._:-]{1,128}$/.test(s) ? s : '';
+}
+
+function normalizeAttachments(rawAttachments) {
+  if (!Array.isArray(rawAttachments)) return [];
+  const out = [];
+  for (const item of rawAttachments) {
+    const name = str(typeof item === 'string' ? item : item?.name ?? item?.filename).trim();
+    if (name) out.push({ name: sliceCodePoints(name, 160) });
+  }
+  return out;
+}
+
+function resolveReason(raw) {
+  const src = str(raw.reason || raw.decision_reason || raw.kind).toLowerCase();
+  if (raw.is_mentioned === true || raw.isMentioned === true || src === 'mention' || src === 'mention_override') {
+    return 'mention';
+  }
+  if (src === 'alert' || src === 'alert_channel') return 'alert';
+  if (src === 'direct' || src === 'dm' || str(raw.channel_type ?? raw.channelType).toUpperCase() === 'D') {
+    return 'direct';
+  }
+  return 'thread';
+}
+
+function resolveTitle(authorName, channelName) {
+  if (authorName && channelName) return sliceCodePoints(`${authorName} · ${channelName}`, MAX_TITLE_CODE_POINTS);
+  if (authorName || channelName) return sliceCodePoints(authorName || channelName, MAX_TITLE_CODE_POINTS);
+  return 'Mostiq';
+}
+
+function resolveBody(raw, attachments, attachmentCount) {
+  const hasMsg = raw.message !== undefined && raw.message !== null;
+  const msg = hasMsg
+    ? str(raw.message).trim()
+    : str(raw.text !== undefined ? raw.text : raw.body).trim();
+  if (msg) {
+    const suffix = attachmentCount > 0 ? ` · Вложения: ${attachmentCount}` : '';
+    return sliceCodePoints(`${msg}${suffix}`, MAX_BODY_CODE_POINTS);
+  }
+  if (attachments.length > 0) {
+    return sliceCodePoints(attachments.map((a) => a.name).join(', '), MAX_BODY_CODE_POINTS);
+  }
+  if (attachmentCount > 0) {
+    return sliceCodePoints(`Вложения: ${attachmentCount}`, MAX_BODY_CODE_POINTS);
+  }
+  return '';
+}
+
+function byteSize(obj) {
+  return Buffer.byteLength(JSON.stringify(obj), 'utf8');
+}
+
+function shrinkFieldToBudget(dto, key) {
+  const chars = Array.from(str(dto[key]));
+  if (!chars.length) return;
+  let lo = 0;
+  let hi = chars.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    dto[key] = chars.slice(0, mid).join('');
+    if (byteSize(dto) <= MAX_DTO_BYTES) lo = mid;
+    else hi = mid - 1;
+  }
+  dto[key] = chars.slice(0, lo).join('');
+}
+
+function enforceByteBudget(dto) {
+  if (byteSize(dto) <= MAX_DTO_BYTES) return dto;
+  while (dto.attachments.length > 0 && byteSize(dto) > MAX_DTO_BYTES) {
+    dto.attachments = dto.attachments.slice(0, Math.floor(dto.attachments.length / 2));
+  }
+  if (byteSize(dto) > MAX_DTO_BYTES) shrinkFieldToBudget(dto, 'body');
+  if (byteSize(dto) > MAX_DTO_BYTES) shrinkFieldToBudget(dto, 'thread_title');
+  if (byteSize(dto) > MAX_DTO_BYTES) shrinkFieldToBudget(dto, 'title');
+  return dto;
+}
+
+export function buildNotificationDto(raw = {}) {
+  const channelId = safeId(raw.channel_id ?? raw.channelId);
+  const threadId = safeId(raw.thread_id ?? raw.threadId);
+  const teamId = safeId(raw.team_id ?? raw.teamId);
+  const authorName = sliceCodePoints(str(raw.author_name ?? raw.authorName).trim(), 120);
+  const isDm = str(raw.channel_type ?? raw.channelType).toUpperCase() === 'D';
+  const rawChannelName = str(raw.channel_name ?? raw.channelName).trim();
+  const channelName = sliceCodePoints(
+    isDm && authorName ? 'ЛС' : (rawChannelName || (isDm ? 'ЛС' : '')),
+    120,
+  );
+  const threadTitle = sliceCodePoints(str(raw.thread_title ?? raw.threadTitle).trim(), 200);
+  const attachments = normalizeAttachments(raw.attachments);
+  const fileIds = Array.isArray(raw.file_ids ?? raw.fileIds) ? (raw.file_ids ?? raw.fileIds) : [];
+  const attachmentCount = Math.max(
+    attachments.length,
+    num(raw.attachment_count ?? raw.attachmentCount, 0),
+    fileIds.length,
+  );
+  const reason = resolveReason(raw);
+  const priority = reason === 'mention' || reason === 'alert' || raw.priority === 'high' ? 'high' : 'normal';
+  const dto = {
+    schema_version: NOTIFICATION_SCHEMA_VERSION,
+    id: str(raw.id),
+    thread_id: threadId || str(raw.thread_id ?? raw.threadId),
+    channel_id: channelId || str(raw.channel_id ?? raw.channelId),
+    channel_name: channelName,
+    thread_title: threadTitle,
+    author_name: authorName,
+    title: resolveTitle(authorName, channelName),
+    body: resolveBody(raw, attachments, attachmentCount),
+    attachments,
+    attachment_count: attachmentCount,
+    reason,
+    priority,
+    play_sound: Boolean(raw.play_sound ?? raw.playSound),
+    default_silent: Boolean(raw.default_silent ?? raw.defaultSilent),
+    created_at: num(raw.created_at ?? raw.createdAt, 0),
+    click: {
+      kind: 'thread',
+      team_id: teamId,
+      channel_id: channelId,
+      thread_id: threadId,
+    },
+  };
+  return enforceByteBudget(dto);
+}

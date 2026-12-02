@@ -1,0 +1,266 @@
+// Проекция Mattermost Collapsed Reply Threads (CRT): синхронизация и ключевой снапшот (REQ-06).
+import { createHash } from 'node:crypto';
+import { getMeta, setMeta, withTransaction } from './db.js';
+import { mmAllowlistedGetJson } from './mm-allowlist.js';
+import { upsertMmPostsBatch } from './mm-post-upsert.js';
+import { boolInt, clampInt, fail, newId, num, str } from './util.js';
+
+export const MAX_CRT_ENTRIES = 20_000;
+export const CRT_SNAPSHOT_TTL_MS = 10 * 60 * 1000;
+
+const CRT_UPSERT_SQL = `
+INSERT INTO mm_crt_threads (
+  thread_id, team_id, channel_id, root_post_id, reply_count,
+  is_following, last_reply_at, last_post_at, activity_at,
+  unread, unread_replies, unread_mentions, projection_seq, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(thread_id) DO UPDATE SET
+  team_id = COALESCE(NULLIF(excluded.team_id, ''), mm_crt_threads.team_id),
+  channel_id = COALESCE(NULLIF(excluded.channel_id, ''), mm_crt_threads.channel_id),
+  root_post_id = COALESCE(NULLIF(excluded.root_post_id, ''), mm_crt_threads.root_post_id),
+  reply_count = excluded.reply_count,
+  is_following = excluded.is_following,
+  last_reply_at = excluded.last_reply_at,
+  last_post_at = excluded.last_post_at,
+  activity_at = COALESCE(NULLIF(excluded.last_reply_at, 0), excluded.last_post_at),
+  unread = excluded.unread_replies + excluded.unread_mentions,
+  unread_replies = excluded.unread_replies,
+  unread_mentions = excluded.unread_mentions,
+  projection_seq = excluded.projection_seq,
+  updated_at = excluded.updated_at
+`;
+
+export function normalizeCrtThread(raw, teamId = '') {
+  if (!raw || typeof raw !== 'object') return null;
+  const threadId = str(raw.id || raw.thread_id || raw.post_id || raw.root_post_id || raw.post?.id).trim();
+  if (!threadId) return null;
+  const rootPostId = str(raw.post?.id || raw.root_post_id || raw.post_id || threadId).trim() || threadId;
+  const channelId = str(raw.channel_id || raw.post?.channel_id || raw.channel?.id).trim();
+  const resolvedTeamId = str(raw.team_id || raw.channel?.team_id || teamId).trim();
+  const replyCount = Math.max(0, Math.trunc(num(raw.reply_count, 0)));
+  const isFollowing = boolInt(raw.is_following);
+  const lastReplyAt = Math.max(0, Math.trunc(num(raw.last_reply_at, 0)));
+  const lastPostAt = Math.max(0, Math.trunc(num(raw.last_post_at ?? raw.post?.create_at, 0)));
+  const activityAt = lastReplyAt !== 0 ? lastReplyAt : lastPostAt;
+  const unreadReplies = Math.max(0, Math.trunc(num(raw.unread_replies, 0)));
+  const unreadMentions = Math.max(0, Math.trunc(num(raw.unread_mentions, 0)));
+  return {
+    thread_id: threadId,
+    team_id: resolvedTeamId,
+    channel_id: channelId,
+    root_post_id: rootPostId,
+    reply_count: replyCount,
+    is_following: isFollowing,
+    last_reply_at: lastReplyAt,
+    last_post_at: lastPostAt,
+    activity_at: activityAt,
+    unread: unreadReplies + unreadMentions,
+    unread_replies: unreadReplies,
+    unread_mentions: unreadMentions,
+  };
+}
+
+function upsertExtendedChannel(stmt, ch, fallbackTeamId, now) {
+  if (!ch || typeof ch !== 'object') return;
+  const id = str(ch.id).trim();
+  if (!id) return;
+  const name = str(ch.name);
+  const display = str(ch.display_name);
+  stmt.run(
+    id, str(ch.team_id, fallbackTeamId), str(ch.type, 'O'),
+    name, display, display || name, now,
+  );
+}
+
+function collectExtendedEntities(data, rawThreads, teamId) {
+  const posts = [];
+  const channels = [];
+  for (const item of rawThreads) {
+    if (item?.post && typeof item.post === 'object') posts.push(item.post);
+    if (item?.channel && typeof item.channel === 'object') channels.push(item.channel);
+  }
+  const extraCh = Array.isArray(data?.channels) ? data.channels : Object.values(data?.channels || {});
+  for (const ch of extraCh) { if (ch && typeof ch === 'object') channels.push(ch); }
+  const extraPosts = Array.isArray(data?.posts) ? data.posts : Object.values(data?.posts || {});
+  for (const p of extraPosts) { if (p && typeof p === 'object') posts.push(p); }
+  return { posts, channels, teamId };
+}
+
+export function materializeCrtThreads(db, items, { posts = [], channels = [], teamId = '', now = Date.now() } = {}) {
+  const at = Math.trunc(num(now, Date.now()));
+  return withTransaction(db, () => {
+    const chStmt = db.prepare(`
+      INSERT INTO channels(id, team_id, type, name, display_name, resolved_display_name, updated_at)
+      VALUES(?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        team_id = COALESCE(NULLIF(excluded.team_id, ''), channels.team_id),
+        type = COALESCE(NULLIF(excluded.type, ''), channels.type),
+        name = COALESCE(NULLIF(excluded.name, ''), channels.name),
+        display_name = COALESCE(NULLIF(excluded.display_name, ''), channels.display_name),
+        resolved_display_name = COALESCE(NULLIF(excluded.resolved_display_name, ''), channels.resolved_display_name),
+        updated_at = MAX(channels.updated_at, excluded.updated_at)
+    `);
+    for (const ch of channels) upsertExtendedChannel(chStmt, ch, teamId, at);
+    if (posts.length) upsertMmPostsBatch(db, posts, { incrementUnread: false, now: at });
+    const seq = num(getMeta(db, 'crt_projection_seq'), 0) + 1;
+    const stmt = db.prepare(CRT_UPSERT_SQL);
+    for (const row of items) {
+      stmt.run(
+        row.thread_id, row.team_id, row.channel_id, row.root_post_id, row.reply_count,
+        row.is_following, row.last_reply_at, row.last_post_at, row.activity_at,
+        row.unread, row.unread_replies, row.unread_mentions, seq, at,
+      );
+    }
+    db.prepare(`
+      DELETE FROM mm_crt_threads
+      WHERE thread_id NOT IN (
+        SELECT thread_id FROM mm_crt_threads ORDER BY activity_at DESC, thread_id DESC LIMIT ?
+      )
+    `).run(MAX_CRT_ENTRIES);
+    const total = num(db.prepare('SELECT COUNT(*) AS c FROM mm_crt_threads').get()?.c, 0);
+    setMeta(db, 'crt_projection_seq', String(seq));
+    setMeta(db, 'crt_last_synced_at', String(at));
+    setMeta(db, 'crt_last_error', '');
+    setMeta(db, 'crt_source', 'mm_crt');
+    return { seq, total };
+  });
+}
+
+export async function fetchAndSyncMmCrtThreads(db, { mmUrl, token, teamId, fetchImpl = globalThis.fetch, now = Date.now() } = {}) {
+  const tid = str(teamId).trim();
+  const at = Math.trunc(num(now, Date.now()));
+  const path = `/api/v4/users/me/teams/${tid}/threads?pageSize=200&extended=true&deleted=false&unread=false&threadsOnly=true`;
+  try {
+    const data = await mmAllowlistedGetJson({ baseUrl: mmUrl, path, token, fetchImpl, maxPerPage: 200 });
+    const rawThreads = Array.isArray(data) ? data : (Array.isArray(data?.threads) ? data.threads : []);
+    const normalized = rawThreads.map((item) => normalizeCrtThread(item, tid)).filter(Boolean);
+    const ext = collectExtendedEntities(data, rawThreads, tid);
+    const res = materializeCrtThreads(db, normalized, { ...ext, now: at });
+    return { ok: true, synced: normalized.length, total: res.total, crt_source: 'mm_crt', synced_at: at };
+  } catch (err) {
+    try { setMeta(db, 'crt_last_error', str(err?.code || err?.message || 'CRT_SYNC_ERROR')); } catch { /* ignore */ }
+    throw err;
+  }
+}
+
+function computeQueryHash({ filterUnread, teamId }) {
+  return createHash('sha256')
+    .update(JSON.stringify({ filterUnread: Boolean(filterUnread), teamId: str(teamId).trim() }))
+    .digest('hex')
+    .slice(0, 16);
+}
+
+function encodeCursor(snapshotId, pos) {
+  return `${snapshotId}:${pos}`;
+}
+
+function decodeCursor(cursor) {
+  const raw = str(cursor).trim();
+  const idx = raw.lastIndexOf(':');
+  if (idx <= 0) return null;
+  const snapshotId = raw.slice(0, idx);
+  const pos = Number(raw.slice(idx + 1));
+  if (!snapshotId || !Number.isSafeInteger(pos) || pos < 0) return null;
+  return { snapshotId, pos };
+}
+
+function readSnapshotSlice(db, snapshotId, afterPos, pageLimit) {
+  const rows = db.prepare(`
+    SELECT s.pos, c.*,
+      c.thread_id AS id,
+      COALESCE(NULLIF(p.title, ''), NULLIF(t.title, ''), NULLIF(SUBSTR(TRIM(rp.message), 1, 120), ''), c.thread_id) AS title,
+      COALESCE(ch.name, '') AS channel_name,
+      COALESCE(NULLIF(ch.resolved_display_name, ''), NULLIF(ch.display_name, ''), ch.name, '') AS resolved_display_name,
+      COALESCE(ch.type, '') AS channel_type,
+      COALESCE(ch.is_muted, 0) AS muted,
+      COALESCE(tr.status, 'inbox') AS triage_status,
+      COALESCE(tr.pinned, 0) AS pinned,
+      SUBSTR(TRIM(COALESCE(rp.message, '')), 1, 160) AS first_preview,
+      s.activity_at AS last_ts
+    FROM crt_page_snapshot s
+    JOIN mm_crt_threads c ON c.thread_id = s.thread_id
+    LEFT JOIN threads t ON t.id = c.thread_id
+    LEFT JOIN channels ch ON ch.id = c.channel_id
+    LEFT JOIN thread_passports p ON p.thread_id = c.thread_id
+    LEFT JOIN triage_state tr ON tr.thread_id = c.thread_id
+    LEFT JOIN posts rp ON rp.id = COALESCE(NULLIF(c.root_post_id, ''), c.thread_id)
+    WHERE s.snapshot_id = ? AND s.pos > ?
+    ORDER BY s.pos ASC
+    LIMIT ?
+  `).all(snapshotId, afterPos, pageLimit + 1);
+  const hasMore = rows.length > pageLimit;
+  const items = hasMore ? rows.slice(0, pageLimit) : rows;
+  const nextCursor = hasMore && items.length ? encodeCursor(snapshotId, items[items.length - 1].pos) : null;
+  return { items, hasMore, nextCursor };
+}
+
+function buildCrtSnapshot(db, { filterUnread, teamId, queryHash, now }) {
+  const snapshotId = newId('crt');
+  const expiresAt = now + CRT_SNAPSHOT_TTL_MS;
+  const conds = ['is_following = 1', 'reply_count > 0'];
+  const args = [];
+  if (filterUnread) conds.push('unread > 0');
+  if (teamId) { conds.push('team_id = ?'); args.push(teamId); }
+  const sql = `
+    SELECT thread_id, COALESCE(NULLIF(last_reply_at, 0), last_post_at) AS activity_at
+    FROM mm_crt_threads
+    WHERE ${conds.join(' AND ')}
+    ORDER BY activity_at DESC, thread_id DESC
+    LIMIT ?
+  `;
+  const total = withTransaction(db, () => {
+    db.prepare('DELETE FROM crt_page_snapshot WHERE expires_at < ?').run(now);
+    const candidates = db.prepare(sql).all(...args, MAX_CRT_ENTRIES);
+    const ins = db.prepare(`
+      INSERT INTO crt_page_snapshot(snapshot_id, pos, query_hash, thread_id, activity_at, expires_at)
+      VALUES(?, ?, ?, ?, ?, ?)
+    `);
+    for (let i = 0; i < candidates.length; i += 1) {
+      const c = candidates[i];
+      ins.run(snapshotId, i + 1, queryHash, c.thread_id, num(c.activity_at, 0), expiresAt);
+    }
+    return candidates.length;
+  });
+  return { snapshotId, expiresAt, total };
+}
+
+export function queryCrtThreadsPage(db, {
+  limit = 200, cursor = null, filterUnread = false, refresh = false, now = Date.now(), teamId = '',
+} = {}) {
+  const pageLimit = clampInt(limit, 1, 200, 200);
+  const at = Math.trunc(num(now, Date.now()));
+  const tid = str(teamId).trim();
+  const queryHash = computeQueryHash({ filterUnread, teamId: tid });
+
+  if (cursor && !refresh) {
+    const parsed = decodeCursor(cursor);
+    if (!parsed) throw fail(409, 'CRT_SNAPSHOT_EXPIRED', 'Некорректный курсор снапшота CRT');
+    const meta = db.prepare('SELECT query_hash, expires_at FROM crt_page_snapshot WHERE snapshot_id = ? LIMIT 1').get(parsed.snapshotId);
+    if (!meta || num(meta.expires_at, 0) < at || meta.query_hash !== queryHash) {
+      throw fail(409, 'CRT_SNAPSHOT_EXPIRED', 'Снапшот CRT устарел или не соответствует запросу');
+    }
+    const total = num(db.prepare('SELECT COUNT(*) AS c FROM crt_page_snapshot WHERE snapshot_id = ?').get(parsed.snapshotId)?.c, 0);
+    const slice = readSnapshotSlice(db, parsed.snapshotId, parsed.pos, pageLimit);
+    return {
+      items: slice.items, next_cursor: slice.nextCursor, has_more: slice.hasMore,
+      snapshot_id: parsed.snapshotId, expires_at: num(meta.expires_at, 0), total,
+      crt_source: str(getMeta(db, 'crt_source'), 'mm_crt'), stale_or_empty: false, fallback_all_threads: false,
+    };
+  }
+
+  const hasAny = Boolean(db.prepare('SELECT 1 FROM mm_crt_threads LIMIT 1').get());
+  const lastSynced = getMeta(db, 'crt_last_synced_at');
+  if (!hasAny && !lastSynced) {
+    return {
+      items: [], next_cursor: null, has_more: false, snapshot_id: null, expires_at: null, total: 0,
+      crt_source: 'uninitialized', stale_or_empty: true, fallback_all_threads: false,
+    };
+  }
+  const snap = buildCrtSnapshot(db, { filterUnread, teamId: tid, queryHash, now: at });
+  const slice = readSnapshotSlice(db, snap.snapshotId, 0, pageLimit);
+  return {
+    items: slice.items, next_cursor: slice.nextCursor, has_more: slice.hasMore,
+    snapshot_id: snap.snapshotId, expires_at: snap.expiresAt, total: snap.total,
+    crt_source: str(getMeta(db, 'crt_source'), 'mm_crt'), stale_or_empty: false, fallback_all_threads: false,
+  };
+}

@@ -2,9 +2,8 @@ import { memo, useCallback, useMemo, useState, type ReactNode } from 'react';
 import { apiFetch } from '../../api/client';
 import type { ChannelSummary } from '../../api';
 import { AlertTriangleIcon, BellOffIcon, GlobeIcon, LockIcon, MessageSquareIcon, PencilIcon } from '../icons';
-import { DotMenu, type MenuItem } from '../menu/DotMenu';
-import { copyToClipboardSafe, openSafeExternal } from '../menu/menuActions';
-import { buildSafeChannelUrl, formatChannelName } from './ChannelRows';
+import { DotMenu } from '../menu/DotMenu';
+import { buildChannelMenuItems, buildSafeChannelUrl, formatChannelName } from './ChannelRows';
 
 export interface ChannelTreeRowProps {
   channel: ChannelSummary;
@@ -14,6 +13,7 @@ export interface ChannelTreeRowProps {
   mmUrl?: string;
   onReload?: () => void;
   onNotice?: (message: string) => void;
+  onShowTechDetails?: (channel: ChannelSummary) => void;
 }
 
 function ChannelTypeGlyph({ type }: { type: string }) {
@@ -22,18 +22,8 @@ function ChannelTypeGlyph({ type }: { type: string }) {
   return <GlobeIcon size={14} aria-hidden />;
 }
 
-function buildMenuItems(notifyEnabled: boolean, channelUrl: string, onToggle: (next: boolean) => void, onNotice?: (msg: string) => void): MenuItem[] {
-  const reason = channelUrl ? undefined : 'URL Mattermost не настроен или небезопасен';
-  return [
-    { id: 'channel-notify-toggle', checked: notifyEnabled, label: notifyEnabled ? 'Уведомления канала: выключить' : 'Уведомления канала: включить', onSelect: () => onToggle(!notifyEnabled) },
-    { kind: 'separator', id: 'sep-channel-links' },
-    { id: 'copy-channel-link', label: 'Копировать ссылку канала', disabled: !channelUrl, reason, onSelect: () => { void copyToClipboardSafe(channelUrl).then((ok) => onNotice?.(ok ? 'Ссылка скопирована' : 'Не удалось скопировать')); } },
-    { id: 'open-channel-mm', label: 'Открыть канал в MM', disabled: !channelUrl, reason, onSelect: () => { void openSafeExternal(channelUrl).then((ok) => { if (!ok) onNotice?.('Мост открытия ссылок недоступен'); }); } },
-  ];
-}
-
 export const ChannelTreeRow = memo(function ChannelTreeRow({
-  channel, hasDraft = false, onSelect, rightActionSlot, mmUrl = '', onReload, onNotice,
+  channel, hasDraft = false, onSelect, rightActionSlot, mmUrl = '', onReload, onNotice, onShowTechDetails,
 }: ChannelTreeRowProps) {
   const [localNotify, setLocalNotify] = useState<{ id: string; base: number | undefined; enabled: boolean } | null>(null);
   const notifyEnabled = localNotify && localNotify.id === channel.id && localNotify.base === channel.notify_enabled ? localNotify.enabled : channel.notify_enabled !== 0;
@@ -50,7 +40,10 @@ export const ChannelTreeRow = memo(function ChannelTreeRow({
       .catch(() => { setLocalNotify(null); onNotice?.('Не удалось изменить уведомления канала'); });
   }, [channel.id, channel.notify_enabled, onReload, onNotice]);
 
-  const menuItems = useMemo(() => buildMenuItems(notifyEnabled, channelUrl, handleToggleNotify, onNotice), [notifyEnabled, channelUrl, handleToggleNotify, onNotice]);
+  const menuItems = useMemo(
+    () => buildChannelMenuItems(channel, notifyEnabled, channelUrl, handleToggleNotify, onNotice, onShowTechDetails),
+    [channel, notifyEnabled, channelUrl, handleToggleNotify, onNotice, onShowTechDetails],
+  );
   const ariaLabel = `Канал ${name}${isUnread ? `, непрочитано ${unread}` : ''}, топиков: ${channel.threads_count}`;
 
   return (

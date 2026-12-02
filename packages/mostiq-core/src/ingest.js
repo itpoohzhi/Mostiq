@@ -5,6 +5,7 @@ import { normalizeBundle, readIndexDir, readSnapshot } from './sources.js';
 import { computeBursts, BURST_WINDOW_MS } from './bursts.js';
 import { generateNotifications } from './notifications.js';
 import { resolveIndexPath } from './paths.js';
+import { extractPostMentions, recomputeThreadReplyState } from './reply-state-projector.js';
 import { str, num, lower, jsonText, preview } from './util.js';
 
 export function upsertUser(db, u, now) {
@@ -83,6 +84,7 @@ export function ingestBundle(db, input, { now = Date.now(), meId = '', burstWind
       if (u) { upsertUser(db, u, now); stats.users += 1; }
     }
     const users = new Map(db.prepare('SELECT * FROM users').all().map((r) => [r.id, r]));
+    const meUsername = str(users.get(me)?.username);
     for (const raw of bundle.channels) {
       const c = normalizeChannel(raw, { meId: me, users });
       if (c) { upsertChannel(db, c, now); stats.channels += 1; }
@@ -91,6 +93,7 @@ export function ingestBundle(db, input, { now = Date.now(), meId = '', burstWind
       const p = normalizePost(raw);
       if (!p) continue;
       const res = upsertPost(db, p);
+      if (me) extractPostMentions(db, p, me, meUsername);
       stats[res.inserted ? 'posts_inserted' : 'posts_updated'] += 1;
       touched.add(p.thread_id);
     }
@@ -99,6 +102,7 @@ export function ingestBundle(db, input, { now = Date.now(), meId = '', burstWind
       if (t) { upsertThread(db, t, now); stats.threads += 1; touched.add(t.id); }
     }
     for (const id of touched) recomputeThread(db, id, now);
+    if (me) for (const id of touched) recomputeThreadReplyState(db, id, { meId: me, meUsername, now, source: 'import' });
   });
   stats.bursts = computeBursts(db, { windowMs: burstWindowMs }).bursts;
   if (notify) stats.notifications = generateNotifications(db, { meId: me, now }).events.length;
@@ -194,6 +198,7 @@ export function ingestSnapshotFast(
       }
     });
 
+    const meUsername = resolvedMe ? str(db.prepare('SELECT username FROM users WHERE id = ?').get(resolvedMe)?.username) : '';
     if (tables.has('posts')) {
       const insertPost = db.prepare(`INSERT OR IGNORE INTO posts(id,thread_id,channel_id,user_id,create_at,update_at,message,message_lower,type,props_json,file_ids_json,raw_json)
         VALUES(?,?,?,?,?,?,?,?,'','{}',?,'{}')`);
@@ -214,6 +219,7 @@ export function ingestSnapshotFast(
               num(r.create_at), num(r.update_at), msg, lower(msg),
               str(r.file_ids_json, '[]'),
             );
+            if (resolvedMe && msg.includes('@')) extractPostMentions(db, { id, thread_id: threadId, channel_id: str(r.channel_id), user_id: str(r.author_id), create_at: num(r.create_at), message: msg }, resolvedMe, meUsername);
             stats.posts_inserted += num(info.changes);
           }
         });
@@ -249,9 +255,9 @@ export function ingestSnapshotFast(
                'auto',
                CASE WHEN LENGTH(TRIM(t.title)) > 0 THEN REPLACE(SUBSTR(TRIM(t.title), 1, 160), CHAR(10), ' ') ELSE 'Контекст треда' END,
                '[]',
-               CASE WHEN (SELECT p.user_id FROM posts p WHERE p.thread_id = t.id ORDER BY p.create_at DESC, p.seq DESC LIMIT 1) = ? THEN 'done' ELSE 'needs_reply' END,
+               'new',
                ?
-        FROM threads t`).run(resolvedMe || 'me', now);
+        FROM threads t`).run(now);
     });
 
     if (buildFts) {
@@ -272,6 +278,7 @@ export function ingestSnapshotFast(
       const topIds = db.prepare('SELECT id FROM threads ORDER BY last_post_at DESC LIMIT ?').all(burstThreadsLimit);
       for (const row of topIds) {
         stats.bursts += computeBursts(db, { threadId: row.id }).bursts;
+        if (resolvedMe) recomputeThreadReplyState(db, row.id, { meId: resolvedMe, meUsername, now, source: 'import' });
       }
     }
     return stats;

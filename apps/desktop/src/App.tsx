@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, getBridge, type DirectoryUser, type MentionInteraction } from './api';
+import { getBridge, type ChannelSummary, type DirectoryUser, type MentionInteraction, type ThreadSummary } from './api';
 import CenterWorkspace from './components/CenterWorkspace';
 import { ChannelBrowser, Tabs, ThreadList } from './components/Navigation';
 import NotificationStack from './components/NotificationStack';
@@ -7,6 +7,7 @@ import SidePanel from './components/SidePanel';
 import TopBar from './components/TopBar';
 import WorkspaceShell from './components/WorkspaceShell';
 import { DotMenu } from './components/menu/DotMenu';
+import { TechDetailsModal, type TechDetailsTarget } from './components/menu/TechDetailsModal';
 import { UNDO_WINDOW_MS, type UndoNotice, type UndoNoticeFn } from './components/menu/menuActions';
 import { buildThreadMenuItems } from './components/menu/threadMenuItems';
 import type { ChannelSettings } from './components/SettingsPanel';
@@ -18,6 +19,8 @@ import { useWorkspaceLayout } from './hooks/useWorkspaceLayout';
 import { normalizeTheme } from './theme';
 
 const UNDO_TOAST_STYLE = { position: 'fixed', right: 'var(--space-4)', bottom: 'var(--space-4)', zIndex: 'var(--z-menu)' } as const;
+const RAIL_STACK_STYLE = { display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0, height: '100%' } as const;
+const CRT_BAR_STYLE = { flexShrink: 0, padding: 'var(--space-2)', display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' } as const;
 
 function syncDraftInput(threadId: string): void {
   if (typeof document === 'undefined' || typeof HTMLTextAreaElement === 'undefined') return;
@@ -36,6 +39,7 @@ export default function App() {
   const [drawerLeftOpen, setDrawerLeftOpen] = useState(false);
   const [channelOverrides, setChannelOverrides] = useState<Record<string, ChannelSettings>>({});
   const [undoToast, setUndoToast] = useState<UndoNotice | null>(null);
+  const [techDetails, setTechDetails] = useState<TechDetailsTarget | null>(null);
   const [dmRequest, setDmRequest] = useState<{ channelId: string; nonce: number } | null>(null);
   const [mmConnected, setMmConnected] = useState(true);
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -46,8 +50,8 @@ export default function App() {
   const ws = useWorkspaceLayout(workspaceRef, coreReady);
   const directory = useUsersDirectory({ enabled: coreReady, reloadKey: session.reloadKey });
   const activeTheme = normalizeTheme(uiSettings.theme);
-  const openPassport = useCallback(() => ws.setActiveRightTab('passport'), [ws.setActiveRightTab]);
-  const openSettings = useCallback(() => ws.setActiveRightTab('settings'), [ws.setActiveRightTab]);
+  const openPassport = useCallback(() => ws.setActiveRightTab('passport'), [ws.setActiveRightTab]), openSettings = useCallback(() => ws.setActiveRightTab('settings'), [ws.setActiveRightTab]);
+  const closeTechDetails = useCallback(() => setTechDetails(null), []), showThreadTech = useCallback((t: ThreadSummary) => setTechDetails({ kind: 'thread', id: t.id, title: t.title }), []), showChannelTech = useCallback((c: ChannelSummary) => setTechDetails({ kind: 'channel', id: c.id, title: c.display_name || c.name }), []);
   const showUndoToast = useCallback<UndoNoticeFn>((item) => {
     if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
     setUndoToast(item);
@@ -73,18 +77,6 @@ export default function App() {
     if (msg === 'Цитата добавлена в локальный черновик' && selectedId) syncDraftInput(selectedId);
   }, [selectedId, session.setNotice]);
   const handleSent = useCallback(() => { handleNotice('Сообщение отправлено в Mattermost'); session.reload(); }, [handleNotice, session.reload]);
-  // REQ-07: догрузка «Треды» (offset >= 0, total/has_more) — >500 тредов доступны подгрузкой.
-  const [extraThreads, setExtraThreads] = useState<{ tabKey: number; items: typeof session.threads; hasMore: boolean; total: number | null; loading: boolean }>({ tabKey: -1, items: [], hasMore: false, total: null, loading: false });
-  const loadMoreThreads = useCallback(async () => {
-    const offset = session.threads.length + (extraThreads.tabKey === session.reloadKey ? extraThreads.items.length : 0);
-    setExtraThreads((p) => ({ ...p, loading: true }));
-    try {
-      const page = await api.inbox('threads', { offset, limit: 500 });
-      setExtraThreads((p) => { const base = p.tabKey === session.reloadKey ? p.items : []; const seen = new Set(session.threads.map((t) => t.id)); return { tabKey: session.reloadKey, items: [...base, ...page.threads.filter((t) => t.id && !seen.has(t.id))], hasMore: Boolean(page.has_more), total: page.total ?? null, loading: false }; });
-    } catch (err) { session.setError(String(err)); setExtraThreads((p) => ({ ...p, loading: false })); }
-  }, [session.threads, session.reloadKey, extraThreads.tabKey, extraThreads.items.length, session.setError]);
-  const threadsPage = extraThreads.tabKey === session.reloadKey ? extraThreads : { items: [], hasMore: Boolean(session.tab === 'threads' && session.threads.length > 0), total: null, loading: false };
-  const visibleThreads = useMemo(() => session.tab === 'threads' && threadsPage.items.length > 0 ? [...session.threads, ...threadsPage.items] : session.threads, [session.tab, session.threads, threadsPage.items]);
   const searchMention = useCallback((user: DirectoryUser) => { session.openSearch(); session.setSearchQuery(`@${user.username}`); setDrawerLeftOpen(false); }, [session.openSearch, session.setSearchQuery]);
   const openDm = useCallback((user: DirectoryUser) => {
     if (!user.dm_channel_id) return;
@@ -93,18 +85,24 @@ export default function App() {
   }, [session.setNavMode]);
   const mentionContext = useMemo<MentionInteraction>(() => ({ users: directory.users, resolveUsers: directory.resolve, onSearchMention: searchMention, onOpenDm: openDm }), [directory.users, directory.resolve, searchMention, openDm]);
   const leftRail = session.navMode === 'channels' ? (
-    <ChannelBrowser selectedThreadId={selectedId} onSelectThread={(id) => { session.selectThread(id); setDrawerLeftOpen(false); }} mmUrl={session.mmUrl} onReload={session.reload} onNotice={handleNotice} openDmRequest={dmRequest}
+    <ChannelBrowser selectedThreadId={selectedId} onSelectThread={(id) => { session.selectThread(id); setDrawerLeftOpen(false); }} mmUrl={session.mmUrl} onReload={session.reload} onNotice={handleNotice} onShowTechDetails={showChannelTech} openDmRequest={dmRequest}
       renderTopicMenu={(topic) => (
-        <DotMenu items={buildThreadMenuItems({ threadId: topic.id, mmUrl: session.mmUrl, postId: topic.id, pinned: topic.pinned, status: topic.triage_status ?? topic.status, llmAvailable: llm.llmAvailable, llmStatusReason: llm.llmStatusReason, onReload: session.reload, onNotice: handleNotice, onUndoNotice: showUndoToast })} label="Действия с топиком" rowKey={`topic-${topic.id}`} testId={`topic-dot-menu-${topic.id}`} menuTestId={`topic-dot-menu-surface-${topic.id}`} />
+        <DotMenu items={buildThreadMenuItems({ threadId: topic.id, mmUrl: session.mmUrl, postId: topic.id, pinned: topic.pinned, status: topic.triage_status ?? topic.status, llmAvailable: llm.llmAvailable, llmStatusReason: llm.llmStatusReason, onReload: session.reload, onNotice: handleNotice, onUndoNotice: showUndoToast, onShowTechDetails: (id) => setTechDetails({ kind: 'thread', id, title: topic.title }) })} label="Действия с топиком" rowKey={`topic-${topic.id}`} testId={`topic-dot-menu-${topic.id}`} menuTestId={`topic-dot-menu-surface-${topic.id}`} />
       )} />
   ) : (
-    <div className="rail-stack" style={{ display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0, height: '100%' }}>
-      <ThreadList threads={visibleThreads} selectedId={selectedId} onSelect={(id) => { session.selectThread(id); setDrawerLeftOpen(false); }} />
-      {session.tab === 'threads' && (threadsPage.hasMore || threadsPage.items.length > 0) && (
-        <div className="feed-load-more" style={{ flexShrink: 0, padding: 'var(--space-2)' }}>
-          <button type="button" data-testid="threads-load-more-btn" disabled={threadsPage.loading} onClick={() => void loadMoreThreads()}>{threadsPage.loading ? 'Загрузка…' : 'Загрузить ещё треды'}</button>
-          {threadsPage.total != null && <p className="muted-text" data-testid="threads-total" style={{ margin: 0 }}>{`Загружено ${visibleThreads.length} из ${threadsPage.total}`}</p>}
-        </div>)}
+    <div className="rail-stack" style={RAIL_STACK_STYLE}>
+      {session.tab === 'threads' && <div className="feed-load-more" data-testid="crt-toolbar" style={CRT_BAR_STYLE}>
+        <span className="muted-text" data-testid="crt-status">{session.crtStatusText}</span>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-1)' }}>
+          <button type="button" className="btn-secondary" data-testid="threads-mode-toggle" onClick={session.toggleThreadsMode}>{session.threadsMode === 'crt' ? 'Все локальные треды (не MM CRT)' : 'MM CRT треды'}</button>
+          <button type="button" className="btn-secondary" data-testid="crt-refresh-btn" aria-label="Обновить MM CRT" disabled={session.crtRefreshing} onClick={() => void session.refreshCrt()}>{session.crtRefreshing ? 'Обновление…' : 'Обновить CRT'}</button>
+        </div>
+      </div>}
+      <ThreadList threads={session.threads} selectedId={selectedId} onSelect={(id) => { session.selectThread(id); setDrawerLeftOpen(false); }} onShowTechDetails={showThreadTech} />
+      {session.tab === 'threads' && (session.crtHasMore || session.crtTotal != null) && <div className="feed-load-more" style={{ flexShrink: 0, padding: 'var(--space-2)' }}>
+        {session.crtHasMore && <button type="button" data-testid="threads-load-more-btn" disabled={session.threadsLoadingMore} onClick={() => void session.loadMoreThreads()}>{session.threadsLoadingMore ? 'Загрузка…' : 'Загрузить ещё треды'}</button>}
+        {session.crtTotal != null && <p className="muted-text" data-testid="threads-total" style={{ margin: 0 }}>{`Загружено ${session.threads.length} из ${session.crtTotal}`}</p>}
+      </div>}
     </div>
   );
   const centerPane = (
@@ -120,7 +118,7 @@ export default function App() {
   const rightPane = (
     <SidePanel activeTab={ws.activeRightTab} onTabChange={ws.setActiveRightTab} passport={passport} enriching={session.enriching}
       coreReady={coreReady} llmAvailable={llm.llmAvailable} llmStatusReason={llm.llmStatusReason}
-      onSavePassport={session.savePassport} onEnrichPassport={session.enrich} onNotice={handleNotice} threadId={selectedId}
+      onSavePassport={session.savePassport} onEnrichPassport={session.enrich} onNotice={handleNotice} onOpenThread={session.selectThread} threadId={selectedId}
       theme={activeTheme} themeStatusText={uiSettings.statusText} onThemeChange={(t) => void uiSettings.setPreset(t)} uiSettings={uiSettings}
       onChannelUpdated={(cfg) => setChannelOverrides((p) => ({ ...p, ...(cfg.channel_id ? { [cfg.channel_id]: cfg } : {}), ...(cfg.channel_name ? { [cfg.channel_name]: cfg } : {}) }))} />
   );
@@ -143,6 +141,7 @@ export default function App() {
         <button type="button" className="btn-secondary" data-testid="undo-toast-btn" onClick={handleUndo}>Отменить</button>
         <button type="button" className="toast__dismiss" aria-label="Скрыть уведомление" onClick={clearUndo}>✕</button>
       </div>}
+      <TechDetailsModal target={techDetails} onClose={closeTechDetails} onNotice={handleNotice} />
     </div>
   );
 }

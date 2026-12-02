@@ -1,19 +1,13 @@
-// Пути данных. Жёсткий инвариант: запись только внутри MM_CLIENT_DATA_DIR, nunca в Google Drive.
+// Пути данных. Жёсткий инвариант: запись только внутри MM_CLIENT_DATA_DIR, никогда в Google Drive.
 import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
+import { expandHome, isDrivePathCanonical, assertWritablePathStrict } from './path-containment.js';
 import { str, fail } from './util.js';
 
 export const DEFAULT_TRACK = 'mostiq';
-const DRIVE_MARKERS = ['мой диск', 'my drive', 'googledrive', 'google drive'];
-
-export function expandHome(p) {
-  const s = str(p);
-  if (s === '~') return homedir();
-  if (s.startsWith('~/')) return path.join(homedir(), s.slice(2));
-  return s;
-}
+export { expandHome };
 
 export function resolveDataDir(env = process.env) {
   const raw = str(env.MM_CLIENT_DATA_DIR).trim();
@@ -28,21 +22,12 @@ export function resolveIndexPath(env = process.env) {
 }
 
 export function isDrivePath(target) {
-  const abs = path.resolve(expandHome(str(target))).toLowerCase();
-  return DRIVE_MARKERS.some((marker) => abs.includes(marker));
+  return isDrivePathCanonical(target);
 }
 
 export function assertWritablePath(target, dataDir) {
-  const abs = path.resolve(expandHome(str(target)));
-  if (isDrivePath(abs)) {
-    throw fail(400, 'DRIVE_WRITE_FORBIDDEN', `Запись в Google Drive запрещена: ${abs}`);
-  }
-  const root = path.resolve(expandHome(str(dataDir)));
-  const rel = path.relative(root, abs);
-  if (rel.startsWith('..') || path.isAbsolute(rel)) {
-    throw fail(400, 'DATA_DIR_ESCAPE', `Путь вне MM_CLIENT_DATA_DIR: ${abs}`);
-  }
-  return abs;
+  assertWritablePathStrict(target, dataDir);
+  return path.resolve(expandHome(str(target)));
 }
 
 export function ensureDataDir(env = process.env) {

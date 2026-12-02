@@ -13,6 +13,7 @@ export interface ChannelBrowserProps {
   renderTopicMenu?: (topic: ThreadSummary) => ReactNode;
   onReload?: () => void;
   onNotice?: (message: string) => void;
+  onShowTechDetails?: (channel: ChannelSummary) => void;
   /** AD-005 «Открыть ЛС»: nonce-запрос перехода на локальный dm_channel_id (0 вызовов к MM). */
   openDmRequest?: { channelId: string; nonce: number } | null;
 }
@@ -74,7 +75,7 @@ function ActiveChannelHeader({ channel, onBack }: { channel: ChannelSummary; onB
 }
 
 /** Channel & category tree with collapsible categories and topic drill-down. */
-export default function ChannelBrowser({ selectedThreadId, onSelectThread, mmUrl, renderChannelMenu, renderTopicMenu, onReload, onNotice, openDmRequest }: ChannelBrowserProps) {
+export default function ChannelBrowser({ selectedThreadId, onSelectThread, mmUrl, renderChannelMenu, renderTopicMenu, onReload, onNotice, onShowTechDetails, openDmRequest }: ChannelBrowserProps) {
   const [activeChannel, setActiveChannel] = useState<ChannelSummary | null>(null);
   const [collapsedMap, setCollapsedMap] = useState<Record<string, boolean>>(() => readCollapsedCategories());
   const draftIds = useDraftIndex();
@@ -126,7 +127,7 @@ export default function ChannelBrowser({ selectedThreadId, onSelectThread, mmUrl
         <ChannelTree
           channels={channels} categories={categories} collapsedMap={collapsedMap} draftIds={draftIds} mmUrl={mmUrl}
           onToggleCategory={toggleCategory} onSelectChannel={setActiveChannel} renderChannelMenu={renderChannelMenu}
-          onReload={onReload} onNotice={onNotice}
+          onReload={onReload} onNotice={onNotice} onShowTechDetails={onShowTechDetails}
         />
       )}
       {activeChannel && topics.length > 0 && (

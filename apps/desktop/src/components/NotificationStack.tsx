@@ -1,10 +1,23 @@
 import type { NotificationItem } from '../api';
 import { AlertTriangleIcon, BellIcon } from './icons';
 
+export interface NotificationAttachment {
+  name: string;
+}
+
+export interface NotificationToastItem extends NotificationItem {
+  schema_version?: string;
+  channel_name?: string;
+  thread_title?: string;
+  author_name?: string;
+  attachments?: NotificationAttachment[];
+  attachment_count?: number;
+}
+
 export interface NotificationStackProps {
   notice?: string | null;
   error?: string | null;
-  notifications?: NotificationItem[];
+  notifications?: NotificationToastItem[];
   onDismissNotice?: () => void;
   onDismissError?: () => void;
   onRetry?: () => void;
@@ -26,7 +39,18 @@ function formatErrorMessage(raw: string): string {
   return cleaned || 'Произошёл сбой при обращении к сервису';
 }
 
-/** Displays system notice/error banners and silent toast notifications. */
+function renderAttachmentsFallback(item: NotificationToastItem): string | null {
+  if (item.body) return null;
+  if (item.attachments && item.attachments.length > 0) {
+    return item.attachments.map((att) => att.name).filter(Boolean).join(', ') || null;
+  }
+  if ((item.attachment_count ?? 0) > 0) {
+    return `Вложения: ${item.attachment_count}`;
+  }
+  return null;
+}
+
+/** Displays system notice/error banners and silent toast notifications (notification/v1). */
 export function NotificationStack({
   notice,
   error,
@@ -36,7 +60,9 @@ export function NotificationStack({
   onRetry,
   onDismiss,
 }: NotificationStackProps) {
-  const visible = notifications.filter((item) => item.title || item.body).slice(0, 3);
+  const visible = notifications
+    .filter((item) => item.title || item.body || item.channel_name || item.thread_title || item.author_name || (item.attachment_count ?? 0) > 0 || (item.attachments?.length ?? 0) > 0)
+    .slice(0, 3);
   if (!notice && !error && visible.length === 0) return null;
 
   return (
@@ -69,19 +95,29 @@ export function NotificationStack({
       ) : null}
       {visible.length > 0 ? (
         <section className="notifications" aria-label="Уведомления">
-          {visible.map((item) => (
-            <div className={`notification toast toast--${item.priority ?? 'normal'}`} key={item.id}>
-              <BellIcon size={14} className="toast__icon" />
-              <span className="toast__body">
-                {item.title ? <strong className="toast__title">{item.title}</strong> : null}
-                {item.title && item.body ? ' — ' : ''}
-                {item.body}
-              </span>
-              <button type="button" className="toast__dismiss" aria-label="Скрыть уведомление" onClick={() => onDismiss?.(item.id)}>
-                <CloseIcon />
-              </button>
-            </div>
-          ))}
+          {visible.map((item) => {
+            const attachmentFallback = renderAttachmentsFallback(item);
+            return (
+              <div className={`notification toast toast--${item.priority ?? 'normal'}`} key={item.id}>
+                <BellIcon size={14} className="toast__icon" />
+                <div className="toast__body">
+                  {(item.channel_name || item.author_name || item.thread_title) ? (
+                    <div className="toast__meta">
+                      {item.channel_name ? <span className="toast__channel">{item.channel_name}</span> : null}
+                      {item.author_name ? <span className="toast__author">{item.author_name}</span> : null}
+                      {item.thread_title ? <span className="toast__thread">{item.thread_title}</span> : null}
+                    </div>
+                  ) : null}
+                  {item.title ? <strong className="toast__title">{item.title}</strong> : null}
+                  {item.title && (item.body || attachmentFallback) ? ' — ' : ''}
+                  {item.body || attachmentFallback}
+                </div>
+                <button type="button" className="toast__dismiss" aria-label="Скрыть уведомление" onClick={() => onDismiss?.(item.id)}>
+                  <CloseIcon />
+                </button>
+              </div>
+            );
+          })}
         </section>
       ) : null}
     </div>

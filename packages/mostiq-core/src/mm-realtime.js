@@ -3,8 +3,9 @@ import { getMeta } from './db.js';
 import { readSecretFile } from './secret-store.js';
 import { assertSafeMmUrl, getMmSession, syncMmReadOnly } from './mm-session.js';
 import { upsertMmPost, deleteMmPost, markChannelViewed, normalizeMmPost } from './mm-post-upsert.js';
+import { userDisplayName } from './normalize.js';
 import { emitNotification } from './notifications.js';
-import { str, num, clampInt } from './util.js';
+import { str, parseJson, clampInt } from './util.js';
 
 const MM_TOKEN_FILE = 'mm-session-token';
 
@@ -225,6 +226,24 @@ export class MmRealtimeClient {
     return this.#db ? str(getMeta(this.#db, 'me_user_id')) : '';
   }
 
+  #enrichNotificationInput(data, norm, res) {
+    const ch = res.channel_id ? this.#db.prepare('SELECT team_id, type, name, display_name, resolved_display_name FROM channels WHERE id = ?').get(res.channel_id) : null;
+    const th = res.thread_id ? this.#db.prepare('SELECT title FROM threads WHERE id = ?').get(res.thread_id) : null;
+    const tp = res.thread_id ? this.#db.prepare('SELECT title FROM thread_passports WHERE thread_id = ?').get(res.thread_id) : null;
+    const usr = norm.user_id ? this.#db.prepare('SELECT id, username, first_name, last_name, nickname, display_name FROM users WHERE id = ?').get(norm.user_id) : null;
+    const props = parseJson(norm.props_json, {});
+    return {
+      threadId: res.thread_id, channelId: res.channel_id, postId: res.post_id, userId: norm.user_id,
+      teamId: str(ch?.team_id || data.team_id), channelType: str(ch?.type || data.channel_type),
+      channelName: str(ch?.resolved_display_name || ch?.display_name || ch?.name) || str(data.channel_display_name || data.channel_name).trim(),
+      threadTitle: str(tp?.title || th?.title),
+      authorName: userDisplayName(usr) || str(data.sender_name).replace(/^@/, '').trim(),
+      message: norm.message, attachments: Array.isArray(props.attachments) ? props.attachments : [],
+      fileIds: parseJson(norm.file_ids_json, []), meId: this.#meId(),
+      payload: { message: norm.message.slice(0, 400), create_at: norm.create_at },
+    };
+  }
+
   #onPosted(data) {
     if (!this.#db || !data?.post) return;
     const now = this.#now();
@@ -237,15 +256,10 @@ export class MmRealtimeClient {
       this.#emit('thread_updated', { thread_id: res.thread_id, channel_id: res.channel_id });
     }
     if (res.inserted && norm && (!meId || norm.user_id !== meId)) {
-      emitNotification(this.#db, {
-        threadId: res.thread_id,
-        channelId: res.channel_id,
-        postId: res.post_id,
-        userId: norm.user_id,
-        message: norm.message,
-        meId,
-        payload: { message: norm.message.slice(0, 300), create_at: norm.create_at },
-      }, { now, onNotify: this.#emitNotificationCreated });
+      const onNotify = this.#emitNotificationCreated
+        ? (out) => this.#emitNotificationCreated({ ...out, notification: out.event, play_sound: Boolean(out.playSound) })
+        : null;
+      emitNotification(this.#db, this.#enrichNotificationInput(data, norm, res), { now, onNotify });
     }
   }
 
