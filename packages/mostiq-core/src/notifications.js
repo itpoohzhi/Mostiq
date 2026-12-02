@@ -174,13 +174,9 @@ export function generateNotifications(db, { meId = '', now = Date.now(), windowM
   return { events, suppressed: events.filter((e) => e.suppressed).length, watermark: maxSeq };
 }
 
-export function listNotifications(db, { includeSuppressed = false, includeActed = false, limit = 50 } = {}) {
-  const where = [];
-  if (!includeSuppressed) where.push('suppressed=0');
-  if (!includeActed) where.push("(action IS NULL OR action='')");
-  const clause = where.length ? ` WHERE ${where.join(' AND ')}` : '';
-  const sql = `SELECT * FROM notification_events${clause} ORDER BY created_at DESC, rowid DESC LIMIT ?`;
-  return db.prepare(sql).all(clampInt(limit, 1, 500, 50)).map(mapEvent);
+export function listNotifications(db, { includeSuppressed = false, includeActed = true, limit = 50 } = {}) {
+  const sql = "SELECT * FROM notification_events WHERE (? = 1 OR suppressed = 0) AND (? = 1 OR action = '') ORDER BY created_at DESC, rowid DESC LIMIT ?";
+  return db.prepare(sql).all(includeSuppressed ? 1 : 0, includeActed ? 1 : 0, clampInt(limit, 1, 500, 50)).map(mapEvent);
 }
 
 export function actOnNotification(db, id, action, { now = Date.now(), snoozeMinutes = 60 } = {}) {

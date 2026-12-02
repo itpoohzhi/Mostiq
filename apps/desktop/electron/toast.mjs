@@ -114,12 +114,16 @@ export function normalizeToastPayload(raw) {
     else if (attCount > 0) rawBody = `Вложения: ${attCount}`;
     else if (thread_title) rawBody = thread_title;
   }
-  const forceSilent = data.reason === 'default_silent' || base.reason === 'default_silent';
+  const reason = str(base.reason ?? data.reason).trim().toLowerCase();
+  const isAlertOrMention = reason === 'mention' || reason === 'mention_override' || reason === 'alert' || reason === 'alert_channel';
+  const explicitSilentFalse = base.default_silent === false || data.default_silent === false;
+  const forceSilent = !isAlertOrMention && (reason === 'default_silent' || (!explicitSilentFalse && (base.default_silent === true || data.default_silent === true)));
+  const requestedSound = base.play_sound === true || base.playSound === true || data.play_sound === true || data.playSound === true;
   return {
     channel_name, thread_title, author_name,
     title: sliceCodePoints(rawTitle, MAX_TITLE_CP),
     body: sliceCodePoints(rawBody, MAX_BODY_CP),
-    play_sound: !forceSilent && (base.play_sound === true || base.playSound === true || data.play_sound === true || data.playSound === true),
+    play_sound: !forceSilent && requestedSound,
     click: sanitizeClickTarget(base, data),
   };
 }

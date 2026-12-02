@@ -43,13 +43,24 @@ function formatLiveSummary(item: NotificationToastItem): string {
   return parts.join(': ');
 }
 
+function parseNotificationTs(raw: string | number | undefined): number {
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : -Infinity;
+  if (typeof raw === 'string' && raw.trim()) {
+    const num = Number(raw);
+    if (Number.isFinite(num)) return num;
+    const parsed = Date.parse(raw);
+    return Number.isFinite(parsed) ? parsed : -Infinity;
+  }
+  return -Infinity;
+}
+
 function pickLatestNotification(items: NotificationToastItem[]): NotificationToastItem | null {
   if (items.length === 0) return null;
   let best = items[0];
-  let bestTs = typeof best.created_at === 'number' && Number.isFinite(best.created_at) ? best.created_at : -Infinity;
+  let bestTs = parseNotificationTs(best.created_at);
   for (let i = 1; i < items.length; i += 1) {
     const cur = items[i];
-    const ts = typeof cur.created_at === 'number' && Number.isFinite(cur.created_at) ? cur.created_at : -Infinity;
+    const ts = parseNotificationTs(cur.created_at);
     if (ts > bestTs) {
       best = cur;
       bestTs = ts;

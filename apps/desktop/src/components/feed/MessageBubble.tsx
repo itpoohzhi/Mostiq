@@ -4,6 +4,7 @@ import type { FeedGroupPosition } from '../../lib/feedGrouping';
 import type { SelfState } from '../../lib/isSelf';
 import { MessageBody } from './MessageBody';
 import { ReplyQuote, type ReplyQuoteData } from './ReplyQuote';
+import { resolveMessageIdent } from './messageHeaderModel';
 
 export type MessageGroupPosition = FeedGroupPosition;
 
@@ -84,8 +85,6 @@ function resolveQuoteNode(props: Pick<MessageBubbleProps, 'quoteSlot' | 'replyQu
     />
   );
 }
-
-import { resolveMessageIdent } from './messageHeaderModel';
 
 export const MessageBubble = memo(function MessageBubble(props: MessageBubbleProps) {
   const {

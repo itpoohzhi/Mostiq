@@ -262,6 +262,9 @@ describe('W20 main.mjs toast onClick -> ui.navigate_thread и side-panel.css', (
     expect(mockWin.showInactive).toHaveBeenCalled();
     expect(toast.normalizeToastPayload(silent).play_sound).toBe(false);
     expect(toast.normalizeToastPayload({ ...silent, play_sound: true }).play_sound).toBe(false);
+    expect(toast.normalizeToastPayload({ default_silent: true, play_sound: true, thread_id: 'th_1' }).play_sound).toBe(false);
+    expect(toast.normalizeToastPayload({ reason: 'DEFAULT_SILENT', play_sound: true, thread_id: 'th_1' }).play_sound).toBe(false);
+    expect(toast.normalizeToastPayload({ default_silent: true, reason: 'mention', play_sound: true, thread_id: 'th_1' }).play_sound).toBe(true);
     const html = toast.buildToastHtml(silent);
     expect(html).toContain('class="toast-silent"');
     expect(html).toContain('<div class="meta">eng &lt;b/&gt; · Деплой</div>');

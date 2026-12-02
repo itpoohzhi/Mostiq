@@ -28,8 +28,8 @@ describe('NotificationStack', () => {
     expect(container.querySelector('button button')).toBeNull();
   });
 
-  it('announces the newest notification even when array is ordered DESC by created_at', () => {
-    render(
+  it('announces the newest notification even when array is ordered DESC by created_at (numeric or ISO)', () => {
+    const { rerender } = render(
       <NotificationStack
         notifications={[
           { id: 'n-new', author_name: 'Bob', body: 'Newest msg', created_at: 2000 },
@@ -40,6 +40,16 @@ describe('NotificationStack', () => {
     const live = screen.getByTestId('notification-live-region');
     expect(live.textContent).toContain('Newest msg');
     expect(live.textContent).not.toContain('Older msg');
+
+    rerender(
+      <NotificationStack
+        notifications={[
+          { id: 's-old', author_name: 'Alice', body: 'Earlier ISO', created_at: '2026-12-03T09:00:00Z' },
+          { id: 's-new', author_name: 'Bob', body: 'Later ISO', created_at: '2026-12-03T10:00:00Z' },
+        ]}
+      />,
+    );
+    expect(screen.getByTestId('notification-live-region').textContent).toContain('Later ISO');
   });
 
   it('returns null when error, notice, and notifications are empty', () => {

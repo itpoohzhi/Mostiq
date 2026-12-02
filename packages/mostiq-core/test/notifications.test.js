@@ -50,7 +50,7 @@ function makeBundle(suffix, mentionedUser = 'alice') {
   };
 }
 
-test('listNotifications hides acted notifications by default and returns them with includeActed', () => {
+test('listNotifications preserves acted rows by default and hides them with includeActed: false', () => {
   const db = openMemoryDatabase();
   try {
     emitNotification(db, {
@@ -61,14 +61,14 @@ test('listNotifications hides acted notifications by default and returns them wi
       body: 'Hello @alice',
     });
 
-    const activeBefore = listNotifications(db);
+    const activeBefore = listNotifications(db, { includeActed: false });
     assert.equal(activeBefore.length, 1);
     const id = activeBefore[0].id;
 
     actOnNotification(db, id, 'dismiss');
 
-    assert.equal(listNotifications(db).length, 0);
-    const all = listNotifications(db, { includeActed: true });
+    assert.equal(listNotifications(db, { includeActed: false }).length, 0);
+    const all = listNotifications(db);
     assert.equal(all.length, 1);
     assert.equal(all[0].id, id);
     assert.equal(all[0].action, 'dismiss');
