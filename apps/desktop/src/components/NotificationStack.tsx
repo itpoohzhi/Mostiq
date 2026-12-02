@@ -43,6 +43,21 @@ function formatLiveSummary(item: NotificationToastItem): string {
   return parts.join(': ');
 }
 
+function pickLatestNotification(items: NotificationToastItem[]): NotificationToastItem | null {
+  if (items.length === 0) return null;
+  let best = items[0];
+  let bestTs = typeof best.created_at === 'number' && Number.isFinite(best.created_at) ? best.created_at : -Infinity;
+  for (let i = 1; i < items.length; i += 1) {
+    const cur = items[i];
+    const ts = typeof cur.created_at === 'number' && Number.isFinite(cur.created_at) ? cur.created_at : -Infinity;
+    if (ts > bestTs) {
+      best = cur;
+      bestTs = ts;
+    }
+  }
+  return best;
+}
+
 export const NotificationStack: FC<NotificationStackProps> = ({
   notifications = [],
   error,
@@ -51,7 +66,7 @@ export const NotificationStack: FC<NotificationStackProps> = ({
   onDismissError,
   onDismissNotice,
 }) => {
-  const latestNotification = notifications.length > 0 ? notifications[notifications.length - 1] : null;
+  const latestNotification = pickLatestNotification(notifications);
 
   if (!error && !notice && !latestNotification) {
     return null;

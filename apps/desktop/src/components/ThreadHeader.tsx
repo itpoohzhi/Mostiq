@@ -6,7 +6,7 @@ import { DotMenu } from './menu/DotMenu';
 import { buildThreadMenuItems } from './menu/threadMenuItems';
 import type { ThreadMenuAction, UndoNoticeFn } from './menu/menuActions';
 import { useLlmAvailability } from '../hooks/useLlmAvailability';
-import { buildThreadCountLabel, isCriticalThreadStatus, resolveTriageExplainText } from './threadHeaderModel';
+import { buildThreadCountChip, buildThreadCountLabel, isCriticalThreadStatus, resolveTriageExplainText } from './threadHeaderModel';
 
 export interface ThreadHeaderProps {
   passport: ExtendedPassport | null;
@@ -73,7 +73,7 @@ export default function ThreadHeader(props: ThreadHeaderProps) {
         {mutedActive && <span className="badge badge-muted" data-testid="thread-header-mute-badge"><BellOffIcon size={12} /><span>MUTE</span></span>}
         {postsCount != null && (
           <span className="thread-count-chip tabular-nums" data-testid="thread-header-count" title={buildThreadCountLabel(postsCount) ?? undefined}>
-            {postsCount}
+            {buildThreadCountChip(postsCount)}
           </span>
         )}
       </div>

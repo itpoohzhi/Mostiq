@@ -9,11 +9,10 @@ import {
   buildSafePermalink, copyToClipboardSafe, openSafeExternal,
   type MenuMuteScope, type ThreadMenuAction, type UndoNoticeFn,
 } from './menuActions';
+import { resolveTriageExplainText } from '../threadHeaderModel';
 
 export interface ThreadMenuItem extends MenuActionItem { ariaDisabled?: boolean }
 export type ThreadMenuEntry = ThreadMenuItem | MenuSeparatorItem;
-
-import { resolveTriageExplainText } from '../threadHeaderModel';
 
 export interface ThreadMenuContext {
   threadId: string;
