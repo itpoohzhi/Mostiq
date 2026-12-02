@@ -1,5 +1,5 @@
-/** @deprecated Actions moved to ThreadHeader DotMenu. */
-export function TriageBar(_props?: Record<string, unknown>): null {
+// Устаревшая панель кнопок перенесена в контекстное меню DotMenu заголовка.
+export function TriageBar(): null {
   return null;
 }
 

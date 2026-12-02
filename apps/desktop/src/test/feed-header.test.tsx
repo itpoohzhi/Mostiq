@@ -3,6 +3,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import ThreadHeader from '../components/ThreadHeader';
+import { buildThreadMenuItems } from '../components/menu/threadMenuItems';
 import { MessageBubble } from '../components/feed/MessageBubble';
 
 const srcRoot = resolve(__dirname, '..');
@@ -135,6 +136,32 @@ describe('T-GUI REQ-U02..REQ-U07: ThreadHeader, MessageBubble и CSS токен�
       const stripped = css.replace(/\/\*[\s\S]*?\*\//g, '');
       expect(stripped.match(/#[0-9a-fA-F]{3,8}\b/g) ?? []).toHaveLength(0);
       expect(stripped.match(/rgba?\(/gi) ?? []).toHaveLength(0);
+    }
+  });
+
+  it('REQ-U02/LLM: ai-summary в DotMenu задизейблен при llmAvailable=false или enriching=true и не вызывает onSummarize', () => {
+    const onSummarize = vi.fn();
+    const disabledItems = buildThreadMenuItems({
+      threadId: 'th-42',
+      llmAvailable: false,
+      llmStatusReason: 'Нет API-ключа',
+      onSummarize,
+    });
+    const item = disabledItems.find((e) => e.id === 'ai-summary');
+    expect(item && !('kind' in item && item.kind === 'separator')).toBe(true);
+    if (item && 'disabled' in item) {
+      expect(item.disabled).toBe(true);
+      expect(item.ariaDisabled).toBe(true);
+      expect(item.reason).toContain('Нет API-ключа');
+      item.onSelect?.();
+      expect(onSummarize).not.toHaveBeenCalled();
+    }
+    const enrichingItem = buildThreadMenuItems({ threadId: 'th-42', llmAvailable: true, enriching: true, onSummarize })
+      .find((e) => e.id === 'ai-summary');
+    if (enrichingItem && 'disabled' in enrichingItem) {
+      expect(enrichingItem.disabled).toBe(true);
+      enrichingItem.onSelect?.();
+      expect(onSummarize).not.toHaveBeenCalled();
     }
   });
 });

@@ -32,8 +32,9 @@ export interface NotificationStackProps {
 }
 
 function formatErrorMessage(raw: string): string {
-  const trimmed = raw.trim();
-  return trimmed.length > 0 ? trimmed : 'Unexpected error';
+  const firstLine = raw.split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? '';
+  const cleaned = firstLine.replace(/^(Error|TypeError|SyntaxError|ReferenceError|RangeError):\s*/i, '').trim();
+  return cleaned || 'Произошёл сбой при обращении к сервису';
 }
 
 function formatLiveSummary(item: NotificationToastItem): string {
@@ -62,28 +63,26 @@ export const NotificationStack: FC<NotificationStackProps> = ({
         <div className="banner banner--error" role="alert">
           <AlertTriangleIcon size={16} className="banner__icon" />
           <span className="banner__text">{formatErrorMessage(error)}</span>
-          <div className="banner__actions">
-            {onRetry ? (
-              <button
-                type="button"
-                className="banner__btn retry-app-btn"
-                data-testid="retry-app-btn"
-                onClick={onRetry}
-              >
-                Retry
-              </button>
-            ) : null}
-            {onDismissError ? (
-              <button
-                type="button"
-                className="banner__dismiss"
-                aria-label="Dismiss error"
-                onClick={onDismissError}
-              >
-                ×
-              </button>
-            ) : null}
-          </div>
+          {onRetry ? (
+            <button
+              type="button"
+              className="banner__action"
+              data-testid="retry-app-btn"
+              onClick={onRetry}
+            >
+              Повторить
+            </button>
+          ) : null}
+          {onDismissError ? (
+            <button
+              type="button"
+              className="banner__close"
+              aria-label="Закрыть ошибку"
+              onClick={onDismissError}
+            >
+              ×
+            </button>
+          ) : null}
         </div>
       ) : null}
       {notice ? (
@@ -92,8 +91,8 @@ export const NotificationStack: FC<NotificationStackProps> = ({
           {onDismissNotice ? (
             <button
               type="button"
-              className="banner__dismiss"
-              aria-label="Dismiss notice"
+              className="banner__close"
+              aria-label="Закрыть уведомление"
               onClick={onDismissNotice}
             >
               ×

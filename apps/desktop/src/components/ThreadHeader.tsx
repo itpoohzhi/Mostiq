@@ -43,6 +43,7 @@ export default function ThreadHeader(props: ThreadHeaderProps) {
     threadId: passport.thread_id, mmUrl: props.mmUrl, postId: props.postId, llmAvailable, llmStatusReason,
     channelId: props.channelId ?? passport.channel_id ?? '', userId: props.userId, pinned: props.pinned,
     status: passport.status, lastIsMe, needsReplyReason, postsCount, channelNotifyEnabled: props.channelNotifyEnabled,
+    enriching: props.enriching,
     quoteAuthor: props.quoteAuthor, quoteText: props.quoteText, onSummarize, onExplain, onTriage,
     onOpenPassport: !rightPanelOpen ? onOpenPassport : undefined,
     onReload: props.onReload, onNotice: props.onNotice, onUndoNotice: props.onUndoNotice,

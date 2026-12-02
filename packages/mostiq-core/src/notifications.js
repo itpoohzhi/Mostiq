@@ -177,7 +177,7 @@ export function generateNotifications(db, { meId = '', now = Date.now(), windowM
 export function listNotifications(db, { includeSuppressed = false, includeActed = false, limit = 50 } = {}) {
   const where = [];
   if (!includeSuppressed) where.push('suppressed=0');
-  if (!includeActed) where.push("action=''");
+  if (!includeActed) where.push("(action IS NULL OR action='')");
   const clause = where.length ? ` WHERE ${where.join(' AND ')}` : '';
   const sql = `SELECT * FROM notification_events${clause} ORDER BY created_at DESC, rowid DESC LIMIT ?`;
   return db.prepare(sql).all(clampInt(limit, 1, 500, 50)).map(mapEvent);

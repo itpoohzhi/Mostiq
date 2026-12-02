@@ -22,6 +22,7 @@ export interface ThreadMenuContext {
   pinned?: boolean; status?: string;
   lastIsMe?: boolean; needsReplyReason?: string | null; postsCount?: number;
   channelNotifyEnabled?: boolean;
+  enriching?: boolean;
   llmAvailable?: boolean; llmStatusReason?: string | null;
   quoteAuthor?: string; quoteText?: string;
   onReload?: () => void;
@@ -142,10 +143,12 @@ export function buildThreadMenuItems(ctx: ThreadMenuContext): ThreadMenuEntry[] 
     buildMuteSubmenu(ctx),
     buildChannelNotifySubmenu(ctx),
     {
-      id: 'ai-summary', label: 'AI-саммаризация треда',
-      disabled: ctx.llmAvailable === false, ariaDisabled: ctx.llmAvailable === false,
+      id: 'ai-summary', label: ctx.enriching ? 'Саммари…' : 'AI-саммаризация треда',
+      disabled: Boolean(ctx.enriching) || ctx.llmAvailable === false,
+      ariaDisabled: Boolean(ctx.enriching) || ctx.llmAvailable === false,
       reason: ctx.llmAvailable === false ? formatLlmReason(ctx.llmStatusReason, 'LLM недоступен — саммаризация отключена') : undefined,
       onSelect: () => {
+        if (ctx.llmAvailable === false || ctx.enriching) return;
         if (ctx.onSummarize) { ctx.onSummarize(); return; }
         void enrichThreadPassport(threadId)
           .then(() => { onReload?.(); onNotice?.('Саммаризация треда обновлена'); })

@@ -18,6 +18,7 @@ const TOAST_CSS = `
   --toast-fg: #e8ecf5;
   --toast-muted: #a9b3c7;
   --toast-accent: #5b8cff;
+  /* Автономный data: CSP тоста не грузит tokens.css; согласовано с --text-muted */
   --toast-accent-silent: #64748b;
   --toast-pad: 12px 14px;
   --toast-accent-width: 4px;
@@ -113,11 +114,12 @@ export function normalizeToastPayload(raw) {
     else if (attCount > 0) rawBody = `Вложения: ${attCount}`;
     else if (thread_title) rawBody = thread_title;
   }
+  const forceSilent = data.reason === 'default_silent' || base.reason === 'default_silent';
   return {
     channel_name, thread_title, author_name,
     title: sliceCodePoints(rawTitle, MAX_TITLE_CP),
     body: sliceCodePoints(rawBody, MAX_BODY_CP),
-    play_sound: base.play_sound === true || base.playSound === true || data.play_sound === true || data.playSound === true,
+    play_sound: !forceSilent && (base.play_sound === true || base.playSound === true || data.play_sound === true || data.playSound === true),
     click: sanitizeClickTarget(base, data),
   };
 }

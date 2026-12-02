@@ -261,6 +261,7 @@ describe('W20 main.mjs toast onClick -> ui.navigate_thread и side-panel.css', (
     await Promise.resolve();
     expect(mockWin.showInactive).toHaveBeenCalled();
     expect(toast.normalizeToastPayload(silent).play_sound).toBe(false);
+    expect(toast.normalizeToastPayload({ ...silent, play_sound: true }).play_sound).toBe(false);
     const html = toast.buildToastHtml(silent);
     expect(html).toContain('class="toast-silent"');
     expect(html).toContain('<div class="meta">eng &lt;b/&gt; · Деплой</div>');

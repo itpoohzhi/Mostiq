@@ -39,7 +39,7 @@ describe('NotificationStack', () => {
     const { container } = render(
       <NotificationStack
         notifications={[]}
-        error="Connection failed"
+        error={'Error: Connection failed\n  at stack:1'}
         onRetry={onRetry}
         onDismissError={onDismissError}
       />,
@@ -47,9 +47,14 @@ describe('NotificationStack', () => {
 
     expect(container.querySelector('.banner--error')).not.toBeNull();
     expect(screen.getByText('Connection failed')).toBeTruthy();
-    fireEvent.click(screen.getByTestId('retry-app-btn'));
+    const retryBtn = screen.getByTestId('retry-app-btn');
+    expect(retryBtn.className).toContain('banner__action');
+    expect(retryBtn.textContent).toBe('Повторить');
+    fireEvent.click(retryBtn);
     expect(onRetry).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss error' }));
+    const closeBtn = screen.getByRole('button', { name: 'Закрыть ошибку' });
+    expect(closeBtn.className).toContain('banner__close');
+    fireEvent.click(closeBtn);
     expect(onDismissError).toHaveBeenCalledTimes(1);
     expect(container.querySelector('button button')).toBeNull();
   });
@@ -66,7 +71,9 @@ describe('NotificationStack', () => {
 
     expect(container.querySelector('.banner--notice')).not.toBeNull();
     expect(screen.getByText('Reconnected to server')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss notice' }));
+    const closeBtn = screen.getByRole('button', { name: 'Закрыть уведомление' });
+    expect(closeBtn.className).toContain('banner__close');
+    fireEvent.click(closeBtn);
     expect(onDismissNotice).toHaveBeenCalledTimes(1);
     expect(container.querySelector('button button')).toBeNull();
   });
