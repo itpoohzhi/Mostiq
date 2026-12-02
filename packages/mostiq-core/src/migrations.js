@@ -108,6 +108,16 @@ function backfillDecisions(db) {
   db.prepare("UPDATE notification_events SET decision_json = '{}' WHERE decision_json IS NULL").run();
 }
 
+// Идемпотентный пересчёт устаревших threads.last_post_at по локальным posts (индекс posts_thread_time).
+// Повторные запуски дают 0 изменённых строк; channel_stats синхронизируется триггером trg_threads_stats_upd.
+export function backfillThreadLastPostAt(db) {
+  db.prepare(`
+    UPDATE threads
+    SET last_post_at = MAX(last_post_at, COALESCE((SELECT MAX(create_at) FROM posts WHERE posts.thread_id = threads.id), 0))
+    WHERE COALESCE((SELECT MAX(create_at) FROM posts WHERE posts.thread_id = threads.id), 0) > last_post_at
+  `).run();
+}
+
 export function backfillChannelStats(db) {
   const hasRows = db.prepare('SELECT 1 AS ok FROM channel_stats LIMIT 1').get();
   if (hasRows) return;
@@ -145,6 +155,7 @@ export function migrateV1ToV2(db, version = '2') {
     addMissingColumns(db);
     db.exec(V2_TABLES_SQL);
     backfillDecisions(db);
+    backfillThreadLastPostAt(db);
     backfillChannelStats(db);
     writeVersion(db, version);
     db.exec('COMMIT');

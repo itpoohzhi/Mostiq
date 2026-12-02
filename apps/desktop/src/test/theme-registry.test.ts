@@ -78,34 +78,69 @@ function UiSettingsHarness() {
 }
 
 describe('theme registry: 1:1 паритет ui-presets.json / theme.ts / CSS / ThemePresetGrid', () => {
-  it('множества ID совпадают 1:1 между JSON, theme.ts, CSS [data-theme=...] и ThemePresetGrid', () => {
+  it('множества ID совпадают 1:1 между JSON, theme.ts, CSS [data-theme=...] и dropdown ThemeSelect', () => {
     const themeTsIds = extractThemeTsIds();
     const cssThemes = extractCssThemeSelectors();
     render(createElement(ThemePresetGrid, { value: DEFAULT_UI_THEME, onChange: vi.fn() }));
+    const trigger = screen.getByTestId('theme-select-trigger');
+    expect(trigger.getAttribute('aria-haspopup')).toBe('listbox');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(trigger.getAttribute('data-theme-preview')).toBe(DEFAULT_UI_THEME);
+    expect(screen.queryByRole('listbox')).toBeNull();
+    fireEvent.click(trigger);
 
-    const gridIds = screen.getAllByRole('radio')
-      .map((el) => (el.getAttribute('data-testid') ?? '').replace(/^theme-option-/, ''));
+    const listbox = screen.getByRole('listbox');
+    expect(listbox.getAttribute('data-testid')).toBe('theme-preset-grid');
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    const options = screen.getAllByRole('option');
+    const gridIds = options.map((el) => (el.getAttribute('data-testid') ?? '').replace(/^theme-option-/, ''));
 
     expect(JSON_PRESET_IDS).toHaveLength(5);
     expect(sorted(themeTsIds)).toEqual(sorted(JSON_PRESET_IDS));
     expect(cssThemes.canonical).toEqual(sorted(JSON_PRESET_IDS));
     expect(cssThemes.legacy).toEqual(sorted(LEGACY_ALIASES));
     expect(gridIds).toEqual(JSON_PRESET_IDS);
+    for (const el of options) {
+      const id = (el.getAttribute('data-testid') ?? '').replace(/^theme-option-/, '');
+      expect(el.getAttribute('data-theme-preview')).toBe(id);
+      expect(el.getAttribute('aria-selected')).toBe(String(id === DEFAULT_UI_THEME));
+      expect(el.querySelector('button')).toBeNull();
+    }
 
     for (const id of JSON_PRESET_IDS) expect(normalizeTheme(id)).toBe(id);
     expect(normalizeTheme('unknown-preset')).toBe(DEFAULT_UI_THEME);
   });
 
-  it('main.tsx импортирует все CSS-файлы тем, а ThemePresetGrid переключает пресеты и бейджи', () => {
+  it('main.tsx импортирует все CSS-файлы тем, а ThemeSelect переключает пресеты и бейджи', () => {
     const mainSrc = readFileSync(path.join(SRC_DIR, 'main.tsx'), 'utf8');
     for (const file of extractCssThemeSelectors().files) expect(mainSrc).toContain(`./styles/themes/${file}`);
     const onChange = vi.fn();
     render(createElement(ThemePresetGrid, { value: 'mattermost-denim', onChange }));
-    expect(screen.getByTestId('theme-option-mattermost-denim').getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(screen.getByTestId('theme-select-trigger'));
+    expect(screen.getByTestId('theme-option-mattermost-denim').getAttribute('aria-selected')).toBe('true');
     expect(screen.getByTestId('theme-option-mattermost-quartz').textContent).toContain('Предварительная палитра');
     expect(screen.getByTestId('theme-option-sber-corporate').textContent).not.toContain('Предварительная палитра');
     fireEvent.click(screen.getByTestId('theme-option-sber-corporate'));
     expect(onChange).toHaveBeenCalledWith('sber-corporate');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(screen.getByTestId('theme-select-trigger').getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('клавиатура: Enter выбирает, Escape закрывает список и возвращает фокус на триггер', () => {
+    const onChange = vi.fn();
+    render(createElement(ThemePresetGrid, { value: 'mattermost-denim', onChange }));
+    const trigger = screen.getByTestId('theme-select-trigger');
+    fireEvent.click(trigger);
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'ArrowDown' });
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Enter' });
+    expect(onChange).toHaveBeenCalledWith('mattermost-quartz');
+    expect(document.activeElement).toBe(trigger);
+
+    fireEvent.click(trigger);
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    expect(onChange).toHaveBeenCalledTimes(1);
   });
 });
 

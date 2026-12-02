@@ -35,70 +35,70 @@ export function collectIncompleteThreadIds(db, maxThreads = 20) {
   return rows.map((r) => str(r.root_post_id || r.id)).filter(Boolean);
 }
 
+function ingestThreadPosts(db, posts, stmts, rootId, state) {
+  let added = 0;
+  for (const p of posts) {
+    if (state.totalFetched >= state.maxPosts) break;
+    state.totalFetched += 1;
+    const msg = str(p.message);
+    const msgLower = lower(msg);
+    const tid = str(p.root_id) || str(p.id);
+    const fileIds = Array.isArray(p.file_ids) ? p.file_ids.filter((v) => typeof v === 'string' && v) : [];
+    const res = stmts.insPost.run(
+      state.nextSeq + 1, p.id, tid, str(p.channel_id), str(p.user_id),
+      num(p.create_at), num(p.update_at), msg, msgLower, str(p.type),
+      jsonText(cleanPostProps(p), {}), jsonText(fileIds, []),
+    );
+    if (res.changes > 0) {
+      state.nextSeq += 1;
+      state.inserted += 1;
+      added += 1;
+      try { stmts.insFts.run(p.id, tid, msgLower); } catch { /* fts optional */ }
+    }
+    if (tid === rootId) state.maxCreateAt = Math.max(state.maxCreateAt, num(p.create_at, 0));
+    if (p.id === rootId && num(p.reply_count, 0) > 0) {
+      db.prepare('UPDATE threads SET reply_count = MAX(reply_count, ?) WHERE id = ?').run(num(p.reply_count), rootId);
+    }
+  }
+  return added;
+}
+
 export async function backfillThreadFromMm(db, threadId, {
-  mmUrl,
-  token,
-  fetchImpl = globalThis.fetch,
-  maxPages = 10,
-  maxPosts = 600,
-  deadlineMs = 10000,
+  mmUrl, token, fetchImpl = globalThis.fetch, maxPages = 10, maxPosts = 600, deadlineMs = 10000,
 } = {}) {
   const rootId = str(threadId);
   if (!rootId || !mmUrl || !token) return { ok: false, inserted: 0, reason: 'missing_session' };
-
   const startEpoch = readEpoch(db);
   const startedAt = Date.now();
-  let inserted = 0;
-  let totalFetched = 0;
   let page = 0;
   let cursorPostId = '';
-
   const maxSeqRow = db.prepare('SELECT COALESCE(MAX(seq), 0) AS max_seq FROM posts').get();
-  let nextSeq = num(maxSeqRow?.max_seq, 0);
-  const insPost = db.prepare(`INSERT INTO posts(seq,id,thread_id,channel_id,user_id,create_at,update_at,message,message_lower,type,props_json,file_ids_json,is_burst,burst_id)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0,NULL)
-    ON CONFLICT(id) DO UPDATE SET props_json=excluded.props_json, file_ids_json=excluded.file_ids_json,
-    message=excluded.message, message_lower=excluded.message_lower, update_at=MAX(posts.update_at, excluded.update_at)`);
-  const insFts = db.prepare('INSERT OR IGNORE INTO posts_fts(post_id,thread_id,message_lower) VALUES(?,?,?)');
-
-  while (page < maxPages && totalFetched < maxPosts && (Date.now() - startedAt) < deadlineMs) {
-    if (startEpoch !== readEpoch(db)) return { ok: false, stale: true, reason: 'STALE_SESSION_EPOCH', inserted };
+  const state = { nextSeq: num(maxSeqRow?.max_seq, 0), inserted: 0, totalFetched: 0, maxPosts, maxCreateAt: 0 };
+  const stmts = {
+    insPost: db.prepare(`INSERT INTO posts(seq,id,thread_id,channel_id,user_id,create_at,update_at,message,message_lower,type,props_json,file_ids_json,is_burst,burst_id)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0,NULL)
+      ON CONFLICT(id) DO UPDATE SET props_json=excluded.props_json, file_ids_json=excluded.file_ids_json,
+      message=excluded.message, message_lower=excluded.message_lower, update_at=MAX(posts.update_at, excluded.update_at)`),
+    insFts: db.prepare('INSERT OR IGNORE INTO posts_fts(post_id,thread_id,message_lower) VALUES(?,?,?)'),
+  };
+  while (page < maxPages && state.totalFetched < maxPosts && (Date.now() - startedAt) < deadlineMs) {
+    if (startEpoch !== readEpoch(db)) return { ok: false, stale: true, reason: 'STALE_SESSION_EPOCH', inserted: state.inserted };
     const qs = cursorPostId ? `?perPage=60&fromPost=${encodeURIComponent(cursorPostId)}` : '?perPage=60';
     const data = await mmGet(`/api/v4/posts/${encodeURIComponent(rootId)}/thread${qs}`, { token, fetchImpl, baseUrl: mmUrl });
-    if (startEpoch !== readEpoch(db)) return { ok: false, stale: true, reason: 'STALE_SESSION_EPOCH', inserted };
+    if (startEpoch !== readEpoch(db)) return { ok: false, stale: true, reason: 'STALE_SESSION_EPOCH', inserted: state.inserted };
     const postMap = data?.posts && typeof data.posts === 'object' ? data.posts : {};
     const posts = Object.values(postMap).filter(Boolean).sort((a, b) => num(a.create_at) - num(b.create_at));
     if (!posts.length) break;
-
-    let addedThisPage = 0;
-    for (const p of posts) {
-      if (totalFetched >= maxPosts) break;
-      totalFetched += 1;
-      const msg = str(p.message);
-      const msgLower = lower(msg);
-      const tid = str(p.root_id) || str(p.id);
-      const fileIds = Array.isArray(p.file_ids) ? p.file_ids.filter((v) => typeof v === 'string' && v) : [];
-      const res = insPost.run(
-        nextSeq + 1, p.id, tid, str(p.channel_id), str(p.user_id),
-        num(p.create_at), num(p.update_at), msg, msgLower, str(p.type),
-        jsonText(cleanPostProps(p), {}), jsonText(fileIds, []),
-      );
-      if (res.changes > 0) {
-        nextSeq += 1;
-        inserted += 1;
-        addedThisPage += 1;
-        try { insFts.run(p.id, tid, msgLower); } catch { /* fts optional */ }
-      }
-      if (p.id === rootId && num(p.reply_count, 0) > 0) {
-        db.prepare('UPDATE threads SET reply_count = MAX(reply_count, ?) WHERE id = ?').run(num(p.reply_count), rootId);
-      }
-    }
+    const addedThisPage = ingestThreadPosts(db, posts, stmts, rootId, state);
     page += 1;
     const nextCursor = str(data?.next_post_id || data?.prev_post_id);
     if (!nextCursor || nextCursor === cursorPostId || posts.length < 60 || addedThisPage === 0) break;
     cursorPostId = nextCursor;
   }
-  return { ok: true, inserted, total_fetched: totalFetched, pages: page };
+  if (state.maxCreateAt > 0 && startEpoch === readEpoch(db)) {
+    db.prepare('UPDATE threads SET last_post_at = MAX(last_post_at, ?) WHERE id = ?').run(state.maxCreateAt, rootId);
+  }
+  return { ok: true, inserted: state.inserted, total_fetched: state.totalFetched, pages: page };
 }
 
 export function scheduleBackgroundThreadBackfill({

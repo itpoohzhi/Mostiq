@@ -11,13 +11,15 @@ function renderApp() {
 }
 
 describe('Триаж, Workspace и Side Panel вкладки', () => {
-  it('показывает 5 вкладок inbox, Каналы, Поиск в NavTabs и Паспорт по умолчанию справа', async () => {
+  it('показывает Каналы №1, 6 вкладок inbox (с Треды) и Поиск в NavTabs; Паспорт справа', async () => {
     const mock = renderApp();
     const navTabs = within(document.querySelector('.tabs') as HTMLElement).getAllByRole('tab');
     expect(navTabs.map((t) => t.textContent)).toEqual([
-      'Нужен ответ', '@Упоминания', 'Активные', 'Закреплённые', 'Замьюченные', 'Каналы', 'Поиск',
+      'Каналы', 'Нужен ответ', '@Упоминания', 'Активные', 'Закреплённые', 'Замьюченные', 'Треды', 'Поиск',
     ]);
-    expect(navTabs[0].getAttribute('aria-selected')).toBe('true');
+    expect(navTabs[0].getAttribute('data-testid')).toBe('toggle-channels-btn');
+    expect(navTabs[0].getAttribute('aria-selected')).toBe('false');
+    expect(screen.getByTestId('nav-tab-needs_reply').getAttribute('aria-selected')).toBe('true');
 
     const sidePanel = screen.getByTestId('side-panel');
     const sideTabs = within(sidePanel).getAllByRole('tab');
@@ -28,6 +30,15 @@ describe('Триаж, Workspace и Side Panel вкладки', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Замьюченные' }));
     await waitFor(() => expect(mock.calls.some((c) => c.path === '/inbox?tab=muted')).toBe(true));
     expect(screen.getByRole('tab', { name: 'Замьюченные' }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('вкладка «Треды» шлёт GET /inbox?tab=threads и не фильтрует треды локально', async () => {
+    const mock = renderApp();
+    await screen.findByTestId('slim-thread-header');
+    fireEvent.click(screen.getByTestId('nav-tab-threads'));
+    await waitFor(() => expect(mock.calls.some((c) => c.method === 'GET' && c.path === '/inbox?tab=threads')).toBe(true));
+    expect(screen.getByTestId('nav-tab-threads').getAttribute('aria-selected')).toBe('true');
+    expect(mock.calls.filter((c) => c.method !== 'GET' && c.path.startsWith('/inbox'))).toHaveLength(0);
   });
 
   it('двигание разделителя шлёт 0 PATCH во время move и 1 PATCH на release', async () => {

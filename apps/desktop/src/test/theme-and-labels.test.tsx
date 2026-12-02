@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ThreadMessage, UiAppearance } from '../api/types';
 import { applyAppearance, cacheTheme, initFirstFrameTheme, normalizeTheme, THEME_STORAGE_KEY } from '../theme';
 import { useUiSettings } from '../hooks/useUiSettings';
@@ -136,7 +136,7 @@ describe('themes, sidebar modes, message alignment, XSS safety & read-only menus
     expect(document.documentElement.dataset.sidebar).toBe('wide');
   });
 
-  it('AppearanceSection отображает 5 тем, переключается с клавиатуры и работает с ThemeQuickToggle', () => {
+  it('AppearanceSection: триггер открывает listbox из 5 тем, aria-selected и ArrowDown -> Enter', () => {
     const onChange = vi.fn();
     const appearance: UiAppearance = {
       sidebar_mode: 'compact', feed_style: 'bubbles', density: 'cozy', bubble_radius: 'soft', bubble_tails: false, contrast: 'normal', overrides: {},
@@ -147,11 +147,34 @@ describe('themes, sidebar modes, message alignment, XSS safety & read-only menus
         <ThemeQuickToggle theme="mattermost-denim" onChange={onChange} />
       </>,
     );
-    for (const id of CANONICAL_THEMES) expect(screen.getByTestId(`theme-option-${id}`)).toBeTruthy();
-    const denimCard = screen.getByTestId('theme-option-mattermost-denim');
-    expect(denimCard.getAttribute('aria-checked')).toBe('true');
-    fireEvent.keyDown(denimCard, { key: 'ArrowRight' });
+    const trigger = screen.getByTestId('theme-select-trigger');
+    expect(trigger.getAttribute('aria-haspopup')).toBe('listbox');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByTestId('theme-preset-grid')).toBeNull();
+
+    fireEvent.click(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    const listbox = screen.getByTestId('theme-preset-grid');
+    expect(listbox.getAttribute('role')).toBe('listbox');
+    expect(within(listbox).getAllByRole('option')).toHaveLength(CANONICAL_THEMES.length);
+    expect(listbox.querySelectorAll('button button')).toHaveLength(0);
+    for (const id of CANONICAL_THEMES) {
+      const option = within(listbox).getByTestId(`theme-option-${id}`);
+      expect(option.getAttribute('role')).toBe('option');
+      expect(option.getAttribute('data-theme-preview')).toBe(id);
+      expect(option.getAttribute('aria-selected')).toBe(id === 'mattermost-denim' ? 'true' : 'false');
+    }
+
+    const denimOption = screen.getByTestId('theme-option-mattermost-denim');
+    const quartzOption = screen.getByTestId('theme-option-mattermost-quartz');
+    expect(document.activeElement).toBe(denimOption);
+    fireEvent.keyDown(denimOption, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(quartzOption);
+    fireEvent.keyDown(quartzOption, { key: 'Enter' });
     expect(onChange).toHaveBeenCalledWith('mattermost-quartz');
+    expect(screen.queryByTestId('theme-preset-grid')).toBeNull();
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+
     fireEvent.click(screen.getByTestId('theme-toggle-sber'));
     expect(onChange).toHaveBeenCalledWith('sber-corporate');
   });

@@ -145,6 +145,8 @@ textarea::placeholder {
 .theme-quick-toggle__btn { min-height: 28px; padding: 2px var(--space-2); font-size: 12px; border: 1px solid transparent; background: transparent; color: var(--topbar-muted); }
 .theme-quick-toggle__btn:hover:not(:disabled) { background: var(--topbar-btn-hover); color: var(--topbar-fg); }
 .theme-quick-toggle__btn.is-active, .theme-quick-toggle__btn[aria-pressed="true"] { background: var(--topbar-toggle-active-bg); border-color: var(--topbar-btn-border); color: var(--topbar-toggle-active-fg); }
+/* AD-006: hover активной кнопки (0,4,0) не перебивается .theme-quick-toggle__btn:hover:not(:disabled) (0,3,0). */
+.theme-quick-toggle__btn.is-active:hover:not(:disabled), .theme-quick-toggle__btn[aria-pressed="true"]:hover:not(:disabled) { background: var(--topbar-toggle-active-bg); border-color: var(--topbar-btn-border); color: var(--topbar-toggle-active-fg); }
 
 .theme-radio-grid, .theme-radiogroup, .theme-preset-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--space-2); }
 .theme-radio-card, .theme-card, .theme-preset { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); padding: var(--space-3); text-align: left; background: var(--surface-primary); border: 1px solid var(--border-default); border-radius: var(--radius-card); }
@@ -164,6 +166,27 @@ textarea::placeholder {
 .theme-card__title { font-size: 13px; font-weight: 600; color: var(--text-primary); }
 .theme-card__desc { font-size: 12px; font-weight: 400; color: var(--text-secondary); }
 
+/* AD-004: dropdown тем; каждый пункт скоупит токены своей темы через [data-theme-preview]. */
+.theme-select { position: relative; display: inline-flex; flex-direction: column; min-width: 220px; max-width: 100%; }
+button.theme-select__trigger { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); width: 100%; text-align: left; background: var(--surface-primary); border-color: var(--border-default); color: var(--text-primary); }
+button.theme-select__trigger:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--border-strong); color: var(--text-primary); }
+.theme-select__list.theme-preset-grid { position: absolute; top: calc(100% + 4px); left: 0; right: 0; display: flex; flex-direction: column; gap: 2px; margin: 0; padding: var(--space-1); list-style: none; background: var(--surface-raised); border: 1px solid var(--border-default); border-radius: var(--radius-card); box-shadow: var(--shadow-raised); z-index: var(--z-popover); max-height: 320px; overflow-y: auto; }
+.theme-select__option { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-primary); color: var(--text-primary); cursor: pointer; }
+.theme-select__option:hover { background: var(--surface-hover); }
+.theme-select__option[aria-selected="true"] { border-color: var(--border-focus); box-shadow: var(--shadow-focus); }
+.theme-select__option[aria-selected="true"]:hover { background: var(--surface-active); }
+.theme-select__option[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+.theme-select__preview { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; }
+.theme-select__preview-rail { width: 12px; height: 18px; border-radius: 3px; background: var(--rail-bg-top); border: 1px solid var(--border-default); }
+.theme-select__preview-accent { width: 12px; height: 18px; border-radius: 3px; background: var(--accent-primary); border: 1px solid var(--border-default); }
+.theme-select__label { flex: 1 1 auto; min-width: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.theme-preset[data-theme-preview] { background: var(--surface-primary); color: var(--text-primary); border-color: var(--border-default); }
+
+/* AD-005: кликабельное @упоминание внутри p.message-text (никогда внутри button-обёрток). */
+button.mention-chip { display: inline; min-height: 0; padding: 0 3px; margin: 0; border: none; border-radius: var(--radius-control); background: var(--accent-soft-bg); color: var(--accent-text); font: inherit; font-weight: 600; line-height: inherit; vertical-align: baseline; cursor: pointer; }
+button.mention-chip:hover:not(:disabled) { background: var(--surface-active); color: var(--accent-text); text-decoration: underline; }
+button.mention-chip:focus-visible { outline-offset: 0; }
+
 .style-knobs { display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--border-subtle); }
 .style-knob { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .style-knob__label { padding: 0; margin-bottom: 2px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: var(--caption-tracking); color: var(--text-caption); }
@@ -171,8 +194,11 @@ textarea::placeholder {
 .style-knob__option { min-height: 28px; padding: 3px var(--space-2); font-size: 12px; border-radius: var(--radius-control); border: 1px solid var(--border-default); background: var(--surface-secondary); color: var(--text-primary); }
 .style-knob__option:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--border-strong); }
 .style-knob__option.is-selected, .style-knob__option[aria-pressed="true"] { background: var(--accent-btn-bg, var(--accent-primary)); border-color: var(--accent-btn-bg, var(--accent-primary)); color: var(--accent-btn-fg, var(--text-inverse)); font-weight: 600; }
+/* AD-006: hover выбранной кнопки (0,4,0) остаётся на акцентном фоне, а не светлом --surface-hover. */
+.style-knob__option.is-selected:hover:not(:disabled), .style-knob__option[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent-btn-hover, var(--accent-hover)); border-color: var(--accent-btn-hover, var(--accent-hover)); color: var(--accent-btn-fg, var(--text-inverse)); }
 .style-knob__toggle { display: inline-flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2); border-radius: var(--radius-control); border: 1px solid var(--border-subtle); background: var(--surface-secondary); font-size: 12px; font-weight: 500; color: var(--text-primary); cursor: pointer; }
 .style-knob__toggle.is-selected { border-color: var(--accent-bar); background: var(--accent-soft-bg); color: var(--accent-text); font-weight: 600; }
+.style-knob__toggle.is-selected:hover:not(:disabled) { border-color: var(--accent-bar); background: var(--surface-active); color: var(--accent-text); }
 
 .draft-composer { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--border-subtle); padding-top: 6px; flex-shrink: 0; }
 .draft-composer__input { width: 100%; resize: vertical; min-height: 40px; height: 42px; padding: 6px var(--space-2); }

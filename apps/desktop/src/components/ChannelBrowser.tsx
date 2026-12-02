@@ -13,6 +13,8 @@ export interface ChannelBrowserProps {
   renderTopicMenu?: (topic: ThreadSummary) => ReactNode;
   onReload?: () => void;
   onNotice?: (message: string) => void;
+  /** AD-005 «Открыть ЛС»: nonce-запрос перехода на локальный dm_channel_id (0 вызовов к MM). */
+  openDmRequest?: { channelId: string; nonce: number } | null;
 }
 
 const COLLAPSE_STORAGE_KEY = 'mostiq_collapsed_categories_v1';
@@ -69,11 +71,19 @@ function ActiveChannelHeader({ channel, onBack }: { channel: ChannelSummary; onB
 }
 
 /** Channel & category tree with collapsible categories and topic drill-down. */
-export default function ChannelBrowser({ selectedThreadId, onSelectThread, mmUrl, renderChannelMenu, renderTopicMenu, onReload, onNotice }: ChannelBrowserProps) {
+export default function ChannelBrowser({ selectedThreadId, onSelectThread, mmUrl, renderChannelMenu, renderTopicMenu, onReload, onNotice, openDmRequest }: ChannelBrowserProps) {
   const [activeChannel, setActiveChannel] = useState<ChannelSummary | null>(null);
   const [collapsedMap, setCollapsedMap] = useState<Record<string, boolean>>(() => readCollapsedCategories());
   const draftIds = useDraftIndex();
   const { channels, categories, topics, loading, error } = useChannelBrowserData(activeChannel);
+
+  // AD-005: локальный ЛС из локального справочника channels; при отсутствии — notice без падения.
+  useEffect(() => {
+    if (!openDmRequest) return;
+    const dm = channels.find((c) => c.id === openDmRequest.channelId);
+    if (dm) setActiveChannel(dm);
+    else if (channels.length > 0) onNotice?.('Локальный ЛС-канал не синхронизирован');
+  }, [openDmRequest, channels, onNotice]);
 
   const toggleCategory = useCallback((catId: string) => {
     setCollapsedMap((prev) => {

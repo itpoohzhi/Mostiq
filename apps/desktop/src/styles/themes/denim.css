@@ -1,7 +1,8 @@
 /* Mattermost Denim (1:1 light theme with dark navy rail & topbar) */
 :root,
 :root[data-theme="mattermost-denim"],
-:root[data-theme="mattermost"] {
+:root[data-theme="mattermost"],
+[data-theme-preview="mattermost-denim"] {
   color-scheme: light;
 
   /* Page & surfaces */
@@ -65,6 +66,8 @@
   --rail-border: #172748;
   --rail-text: #ffffff;
   --rail-text-muted: #b8c7e0;
+  --rail-muted: var(--rail-text-muted);
+  --rail-active-fg: var(--rail-text);
   --rail-hover: rgba(255, 255, 255, 0.08);
   --rail-active: rgba(255, 255, 255, 0.12);
   --rail-active-bar: #5d89ea;

@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import type { ThreadMessage } from '../api';
+import type { MentionInteraction, ThreadMessage } from '../api';
 import { buildGroupedFeed, type GroupedFeedItem, type SelfState } from '../lib/feedGrouping';
 import { MessageBubble } from './feed/MessageBubble';
 import SelfUnknownBanner from './feed/SelfUnknownBanner';
@@ -23,6 +23,8 @@ export interface MessageFeedProps {
   threadStatus?: string;
   density?: string;
   feedStyle?: string;
+  /** AD-005: единый DTO интерактива @упоминаний (чисто локальный, 0 вызовов к MM). */
+  mentionContext?: MentionInteraction;
   onQuoteToDraft?: (message: ThreadMessage) => void;
   onJumpToMessage?: (targetId: string) => void;
   onTriageThread?: (action: ThreadTriageAction) => void;
@@ -89,7 +91,7 @@ function useLocalUndo(onUndoNotice?: UndoNoticeFn) {
 
 export default function MessageFeed({
   messages, threadId = null, meUserId = null, highlightMessageId = null, scrollNonce = 0, totalPosts,
-  hasMoreBefore = false, loadingMore = false, mmUrl = '', pinned = false, threadStatus, density, feedStyle,
+  hasMoreBefore = false, loadingMore = false, mmUrl = '', pinned = false, threadStatus, density, feedStyle, mentionContext,
   onQuoteToDraft, onJumpToMessage, onTriageThread, onMarkAnswered, onMarkNoReply, onLoadMore, onReload, onNotice, onUndoNotice, onConnectMm,
 }: MessageFeedProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -127,7 +129,7 @@ export default function MessageFeed({
             const rowMenu = <PostRowMenu message={item.message} threadKey={threadKey} mmUrl={mmUrl} pinned={pinned} threadStatus={threadStatus} self={item.self} scrollRef={scrollRef} onQuoteToDraft={onQuoteToDraft} onTriageThread={onTriageThread} onMarkAnswered={onMarkAnswered} onMarkNoReply={onMarkNoReply} onReload={onReload} onNotice={onNotice} onUndoNotice={emitUndo} />;
             return (
               <div key={vRow.key} data-index={vRow.index} data-row-key={item.id} data-self={selfAttr(item.self)} data-group-position={item.groupPosition} ref={measureElement} className="feed-row" style={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${vRow.start}px)` }}>
-                <MessageBubble message={item.message} self={item.self} highlighted={item.id === activeHighlightId} groupPosition={item.groupPosition} replyQuote={item.quote} hasMoreBefore={hasMoreBefore} loadingMore={loadingMore} onJumpToMessage={handleJump} onLoadMore={onLoadMore} actionsSlot={rowMenu} />
+                <MessageBubble message={item.message} self={item.self} highlighted={item.id === activeHighlightId} groupPosition={item.groupPosition} replyQuote={item.quote} hasMoreBefore={hasMoreBefore} loadingMore={loadingMore} onJumpToMessage={handleJump} onLoadMore={onLoadMore} actionsSlot={rowMenu} mentionContext={mentionContext} onNotice={onNotice} />
               </div>
             );
           })}

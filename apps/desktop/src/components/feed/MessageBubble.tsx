@@ -1,5 +1,5 @@
 import { memo, type ReactNode } from 'react';
-import type { ThreadMessage } from '../../api';
+import type { MentionInteraction, ThreadMessage } from '../../api/types';
 import { displayAuthorLabel } from '../../lib/displayLabel';
 import type { FeedGroupPosition } from '../../lib/feedGrouping';
 import type { SelfState } from '../../lib/isSelf';
@@ -20,6 +20,9 @@ export interface MessageBubbleProps {
   onLoadMore?: () => void;
   quoteSlot?: ReactNode;
   actionsSlot?: ReactNode;
+  /** AD-005: единый DTO интерактива @упоминаний (рендер строго внутри <p>, вне <button>). */
+  mentionContext?: MentionInteraction;
+  onNotice?: (message: string) => void;
 }
 
 export function formatTime(ts: number): string {
@@ -86,6 +89,7 @@ function resolveQuoteNode(props: Pick<MessageBubbleProps, 'quoteSlot' | 'replyQu
 export const MessageBubble = memo(function MessageBubble(props: MessageBubbleProps) {
   const {
     message, self = null, highlighted = false, groupPosition = 'single', actionsSlot,
+    mentionContext, onNotice,
   } = props;
   const time = formatTimeMeta(message.ts);
   const className = buildBubbleClassName(self, highlighted, groupPosition);
@@ -119,7 +123,7 @@ export const MessageBubble = memo(function MessageBubble(props: MessageBubblePro
         </time>
         {actionsSlot}
       </header>
-      <MessageBody text={message.text} />
+      <MessageBody text={message.text} mentionContext={mentionContext} onNotice={onNotice} />
     </article>
   );
 });

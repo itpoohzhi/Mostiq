@@ -24,6 +24,8 @@ const TEXT_PAIRS = [
   ['--text-muted', '--surface-secondary'], ['--topbar-fg', '--topbar-bg'],
   ['--rail-text', '--rail-bg-top'], ['--text-primary', '--bubble-bg-self'],
   ['--text-primary', '--bubble-bg-other'],
+  // AD-001/AD-006: muted-текст rail и текст поверх полупрозрачных hover/active слоёв.
+  ['--rail-text-muted', '--rail-bg-top'], ['--rail-text', '--rail-hover'], ['--rail-text', '--rail-active'],
 ];
 const UI_VARS = ['--accent-btn-bg', '--accent-primary', '--border-strong', '--border-focus'];
 const WHITE_L = 1;
@@ -57,15 +59,15 @@ function resolveVar(vars, name, depth = 0) {
   return ref ? resolveVar(vars, ref[1], depth + 1) : val;
 }
 
-function lumOf(vars, name) {
+function lumOf(vars, name, baseVar = '--bg-page') {
   const raw = resolveVar(vars, name);
   if (!raw) return { error: `отсутствует переменная ${name}` };
   const color = parseCssColor(raw);
   if (!color) return { error: `${name}: неразбираемый цвет "${raw}"` };
-  if (color.a < 1 && name !== '--bg-page') {
-    const page = parseCssColor(resolveVar(vars, '--bg-page'));
-    if (!page) return { error: `${name}: нет базового --bg-page для композиции` };
-    return { lum: compositeOver(color, relativeLuminance(page)), raw };
+  if (color.a < 1 && name !== baseVar) {
+    const base = lumOf(vars, baseVar, baseVar);
+    if (base.lum === undefined) return { error: `${name}: нет базового ${baseVar} для композиции` };
+    return { lum: compositeOver(color, base.lum), raw };
   }
   return { lum: relativeLuminance(color), raw };
 }
@@ -107,9 +109,11 @@ function checkWindowsBg(windowsSrc, denimVars) {
   return { ok: errors.length === 0, line: found?.line ?? null, windowsColor: found?.color ?? null, denimBgPage: denimBg, errors };
 }
 
-function checkPair(vars, a, b, minRatio, label, themeId, errors) {
-  const la = typeof a === 'number' ? { lum: a } : lumOf(vars, a);
-  const lb = typeof b === 'number' ? { lum: b } : lumOf(vars, b);
+// <= 5 параметров: контекст { vars, minRatio, themeId, errors } + пара fg/bg с фоном композиции.
+function checkPair(ctx, a, b, label, bgBase = '--bg-page') {
+  const { vars, minRatio, themeId, errors } = ctx;
+  const la = typeof a === 'number' ? { lum: a } : lumOf(vars, a, bgBase);
+  const lb = typeof b === 'number' ? { lum: b } : lumOf(vars, b, bgBase);
   if (la.error || lb.error) {
     errors.push(`${themeId} ${label}: ${la.error || lb.error}`);
     return { pair: label, ratio: null, minRatio, ok: false };
@@ -139,8 +143,12 @@ function checkAuthors(preset, vars, errors) {
   }
   const fg = preset.colorScheme === 'light' ? WHITE_L : (fgVar ?? WHITE_L);
   const fgLabel = preset.colorScheme === 'light' ? 'white' : (fgVar ?? 'white');
-  return Array.from({ length: 8 }, (_, idx) => checkPair(vars, `--author-${idx + 1}`, fg, 4.5, `--author-${idx + 1} / ${fgLabel}`, preset.id, errors));
+  const ctx = { vars, minRatio: 4.5, themeId: preset.id, errors };
+  return Array.from({ length: 8 }, (_, idx) => checkPair(ctx, `--author-${idx + 1}`, fg, `--author-${idx + 1} / ${fgLabel}`));
 }
+
+// Полупрозрачные rail-слои (--rail-hover/--rail-active) компонуются поверх rail, а не --bg-page.
+const RAIL_BG_VARS = new Set(['--rail-hover', '--rail-active']);
 
 function auditTheme(preset, cssRel, cssSrc, errors) {
   const vars = parseCssVars(cssSrc);
@@ -150,17 +158,97 @@ function auditTheme(preset, cssRel, cssSrc, errors) {
   else if (colorScheme !== preset.colorScheme) errors.push(`${preset.id}: color-scheme=${colorScheme}, ожидался ${preset.colorScheme}`);
 
   const anchors = checkAnchors(preset, vars, errors);
-  const textContrast = TEXT_PAIRS.map(([fg, bg]) => checkPair(vars, fg, bg, 4.5, `${fg} / ${bg}`, preset.id, errors));
+  const aa = { vars, minRatio: 4.5, themeId: preset.id, errors };
+  const textContrast = TEXT_PAIRS.map(([fg, bg]) => checkPair(aa, fg, bg, `${fg} / ${bg}`, RAIL_BG_VARS.has(bg) ? '--rail-bg-top' : '--bg-page'));
   const btnBg = vars.has('--accent-btn-bg') ? '--accent-btn-bg' : '--accent-primary';
-  const btnFg = vars.has('--accent-btn-fg') ? '--accent-btn-fg' : WHITE_L;
-  textContrast.push(checkPair(vars, btnFg, btnBg, 4.5, `${typeof btnFg === 'string' ? btnFg : 'white'} / ${btnBg}`, preset.id, errors));
+  const btnHover = vars.has('--accent-btn-hover') ? '--accent-btn-hover' : '--accent-hover';
+  const btnFg = vars.has('--accent-btn-fg') ? '--accent-btn-fg' : (vars.has('--text-inverse') ? '--text-inverse' : WHITE_L);
+  const fgLabel = typeof btnFg === 'string' ? btnFg : 'white';
+  textContrast.push(checkPair(aa, btnFg, btnBg, `${fgLabel} / ${btnBg}`));
+  // AD-006: текст выбранной кнопки обязан оставаться читаемым и на hover-фоне акцента.
+  textContrast.push(checkPair(aa, btnFg, btnHover, `${fgLabel} / ${btnHover}`));
+  textContrast.push(checkPair(aa, '--accent-text', '--surface-active', '--accent-text / --surface-active'));
 
   const uiContrast = UI_VARS.filter((v) => vars.has(v))
-    .map((v) => checkPair(vars, v, '--surface-primary', 3.0, `${v} / --surface-primary`, preset.id, errors));
-  uiContrast.push(checkPair(vars, '--rail-active-bar', '--rail-bg-top', 3.0, '--rail-active-bar / --rail-bg-top', preset.id, errors));
+    .map((v) => checkPair({ ...aa, minRatio: 3.0 }, v, '--surface-primary', `${v} / --surface-primary`));
+  uiContrast.push(checkPair({ ...aa, minRatio: 3.0 }, '--rail-active-bar', '--rail-bg-top', '--rail-active-bar / --rail-bg-top'));
   const authorContrast = checkAuthors(preset, vars, errors);
   const ok = colorScheme === preset.colorScheme && [...anchors, ...textContrast, ...uiContrast, ...authorContrast].every((r) => r.ok);
   return { id: preset.id, file: cssRel, colorScheme, ok, anchors, textContrast, uiContrast, authorContrast, vars };
+}
+
+// AD-006: статический детектор :hover-перебития выбранных кнопок (только background-перебития;
+// color от generic button:hover не меняется, поэтому ложных падений нет).
+const HOVER_GUARDS = [
+  { file: 'controls.css', base: '.style-knob__option', states: ['.is-selected', '[aria-pressed="true"]'] },
+  { file: 'controls.css', base: '.style-knob__toggle', states: ['.is-selected'] },
+  { file: 'controls.css', base: '.theme-quick-toggle__btn', states: ['.is-active', '[aria-pressed="true"]'] },
+  { file: 'side-panel.css', base: '.thread-list .channel-category-toggle', states: [''] },
+];
+
+function parseCssRules(css) {
+  const clean = stripCssComments(css);
+  const rules = [];
+  const re = /([^{}]+)\{([^{}]*)\}/g;
+  let m;
+  while ((m = re.exec(clean)) !== null) {
+    const selectors = m[1].split(',').map((s) => s.trim()).filter(Boolean);
+    const bg = m[2].match(/(?:^|;)\s*(?:background|background-color)\s*:\s*([^;]+)/);
+    rules.push({ selectors, background: bg ? bg[1].trim() : null });
+  }
+  return rules;
+}
+
+function specOf(sel) {
+  let s = sel.replace(/::[a-z-]+/g, '');
+  const ids = (s.match(/#[\w-]+/g) || []).length;
+  s = s.replace(/#[\w-]+/g, '');
+  const attrs = (s.match(/\[[^\]]*\]/g) || []).length;
+  s = s.replace(/\[[^\]]*\]/g, '');
+  const classes = (s.match(/\.[\w-]+/g) || []).length;
+  s = s.replace(/\.[\w-]+/g, '');
+  const pseudo = (s.match(/:[a-z-]+(?:\([^)]*\))?/g) || []).length;
+  s = s.replace(/:[a-z-]+(?:\([^)]*\))?/g, '');
+  const types = (s.match(/(?:^|[\s>+~(])[a-zA-Z][\w-]*/g) || []).length;
+  return ids * 10000 + (classes + attrs + pseudo) * 100 + types;
+}
+
+// Убираем :hover И :not(...) ДО разбиения: `.is-selected:hover:not(:disabled)` содержит
+// ':not(', который иначе ломает compound-разбиение и даёт ложное несовпадение.
+const stripHoverParts = (sel) => sel.replace(/:not\([^)]*\)/g, '').replace(/:hover(?![\w-])/g, '').replace(/\s+/g, ' ').trim();
+
+// true, если hover-селектор применяется к тому же выбранному элементу, что и sel (без :hover-цепочек).
+function coversSelected(sel, hov) {
+  if (!hov.includes(':hover')) return false;
+  const h = stripHoverParts(hov);
+  if (!h) return false;
+  return h.split(/[\s>+~]+/).every((compound) => compound.split(/(?=[.:#[])/).filter(Boolean).every((t) => sel.includes(t)));
+}
+
+// AD-006: явный выбранный :hover-guard с семантическим active/hover-токеном — не перебитие,
+// даже если фон отличается от базового выбранного состояния (accent-btn-hover, surface-active и т.п.).
+const SAFE_HOVER_BG = /var\(--(?:accent-btn-hover|surface-active|topbar-toggle-active-bg|rail-hover)\b/;
+
+function checkHoverOverrides(cssByFile) {
+  const errors = [];
+  const rulesByFile = new Map(Object.entries(cssByFile).map(([f, src]) => [f, parseCssRules(src)]));
+  for (const guard of HOVER_GUARDS) {
+    const own = rulesByFile.get(guard.file) || [];
+    const all = [...rulesByFile.values()].flat();
+    for (const state of guard.states) {
+      const sel = guard.base + state;
+      const baseBg = own.find((r) => r.background && r.selectors.some((s) => s === sel))?.background ?? null;
+      if (!baseBg) { errors.push(`${guard.file}: нет background у ${sel}`); continue; }
+      const guarded = own.some((r) => r.background && r.selectors.some((s) => coversSelected(sel, s) && specOf(s) >= specOf(`${guard.base}:hover:not(:disabled)`)));
+      // Победитель каскада среди hover-правил, покрывающих выбранный элемент: max (spec, порядок в CSS).
+      const winner = all.flatMap((r, idx) => (r.background ? r.selectors.map((s) => ({ s, bg: r.background, idx })) : []))
+        .filter((h) => coversSelected(sel, h.s) && specOf(h.s) >= specOf(sel))
+        .reduce((best, h) => (!best || specOf(h.s) > specOf(best.s) || (specOf(h.s) === specOf(best.s) && h.idx >= best.idx) ? h : best), null);
+      const beaten = winner !== null && winner.bg !== baseBg && !SAFE_HOVER_BG.test(winner.bg);
+      if (!guarded || beaten) errors.push(`${guard.file}: hover перебивает выбранный ${sel}${beaten ? ` (${winner.s})` : ' (нет hover-guard >= (0,3,0))'}`);
+    }
+  }
+  return { ok: errors.length === 0, errors, guards: HOVER_GUARDS.map((g) => `${g.file}:${g.base}`) };
 }
 
 function run() {
@@ -185,7 +273,9 @@ function run() {
 
   const windowsBackground = checkWindowsBg(readFileSync(join(ROOT, 'apps/desktop/electron/windows.mjs'), 'utf8'), denimVars);
   errors.push(...windowsBackground.errors);
-  const report = { status: errors.length === 0 ? 'PASS' : 'FAIL', generatedAt: new Date().toISOString(), cascade, windowsBackground, themes, errors };
+  const hoverOverrides = checkHoverOverrides(Object.fromEntries(['controls.css', 'side-panel.css'].map((f) => [f, readFileSync(join(ROOT, 'apps/desktop/src', f), 'utf8')])));
+  errors.push(...hoverOverrides.errors);
+  const report = { status: errors.length === 0 ? 'PASS' : 'FAIL', generatedAt: new Date().toISOString(), cascade, windowsBackground, hoverOverrides, themes, errors };
   const serialized = JSON.stringify(report, null, 2);
   if (outPath) {
     const absOut = resolve(process.cwd(), outPath);
