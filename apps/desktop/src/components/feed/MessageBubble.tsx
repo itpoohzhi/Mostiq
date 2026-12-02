@@ -1,10 +1,10 @@
 import { memo, type ReactNode } from 'react';
 import type { MentionInteraction, ThreadMessage } from '../../api/types';
-import { displayAuthorLabel } from '../../lib/displayLabel';
 import type { FeedGroupPosition } from '../../lib/feedGrouping';
 import type { SelfState } from '../../lib/isSelf';
 import { MessageBody } from './MessageBody';
 import { ReplyQuote, type ReplyQuoteData } from './ReplyQuote';
+import { resolveMessageIdent } from './messageHeaderModel';
 
 export type MessageGroupPosition = FeedGroupPosition;
 
@@ -93,9 +93,10 @@ export const MessageBubble = memo(function MessageBubble(props: MessageBubblePro
   } = props;
   const time = formatTimeMeta(message.ts);
   const className = buildBubbleClassName(self, highlighted, groupPosition);
-  const showAuthor = groupPosition === 'single' || groupPosition === 'first';
   const slot = authorSlot(message.user_id, message.author);
+  const ident = resolveMessageIdent(message.author, self, groupPosition);
   const quoteNode = resolveQuoteNode(props);
+  const bodyClass = quoteNode ? 'message-body-wrap message-body-wrap--quoted' : 'message-body-wrap';
 
   return (
     <article
@@ -106,24 +107,28 @@ export const MessageBubble = memo(function MessageBubble(props: MessageBubblePro
       data-group-position={groupPosition}
       data-author-slot={slot}
     >
-      {quoteNode}
       <header className="message-header">
-        {self === true ? (
-          <span className="me-pill" data-testid="msg-self-badge" aria-label="Отправлено из вашей сессии">
-            ✓✓ Вы
-          </span>
-        ) : null}
-        {showAuthor ? (
-          <strong className="message-author" style={{ color: `var(--author-${slot})` }}>
-            {displayAuthorLabel(message.author)}
-          </strong>
-        ) : null}
-        <time className="muted-text msg-time tabular-nums" dateTime={time.iso} title={time.full}>
-          {time.short}
-        </time>
-        {actionsSlot}
+        <span className="message-ident">
+          {ident.showSelfPill ? (
+            <>
+              <span className="me-pill" data-testid="msg-self-badge" aria-label="Отправлено из вашей сессии">✓✓ Вы</span>
+              <strong className="message-author">{ident.label}</strong>
+            </>
+          ) : ident.isContinuation ? (
+            <span className="message-author message-author--continuation" data-testid="msg-continuation-author">{ident.label}</span>
+          ) : (
+            <strong className="message-author" style={{ color: `var(--author-${slot})` }}>{ident.label}</strong>
+          )}
+        </span>
+        <span className="message-meta-right">
+          <time className="muted-text msg-time tabular-nums" dateTime={time.iso} title={time.full}>{time.short}</time>
+          {actionsSlot}
+        </span>
       </header>
-      <MessageBody text={message.text} mentionContext={mentionContext} onNotice={onNotice} />
+      {quoteNode}
+      <div className={bodyClass}>
+        <MessageBody text={message.text} mentionContext={mentionContext} onNotice={onNotice} />
+      </div>
     </article>
   );
 });

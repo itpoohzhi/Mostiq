@@ -4,7 +4,7 @@ import { remeasureVirtualContainer } from '../../lib/virtualRemeasure';
 
 export const FEED_INITIAL_RECT = { width: 820, height: 640 } as const;
 const DENSITY_ESTIMATE: Record<string, number> = { compact: 76, cozy: 92, roomy: 112 };
-const LAYOUT_ATTRS = ['data-density', 'data-feed', 'data-bubble-radius', 'style'];
+const LAYOUT_ATTRS = ['data-density', 'data-feed', 'data-bubble-radius', 'data-theme', 'data-sidebar', 'style'];
 
 interface AnchorEntry { id: string; index: number; start: number }
 interface AnchorSnapshot { threadId: string | null; anchors: AnchorEntry[] }
@@ -48,7 +48,7 @@ function measureRowElement(element: HTMLElement, entry: ResizeObserverEntry | un
 function readLayoutSignature(): string {
   if (typeof document === 'undefined' || !document.documentElement) return '';
   const { dataset, style } = document.documentElement;
-  return [dataset.density ?? '', dataset.feed ?? '', dataset.bubbleRadius ?? '', style.getPropertyValue('--bubble-pad-y'), style.getPropertyValue('--bubble-pad-x'), style.getPropertyValue('--feed-gap'), style.getPropertyValue('--bubble-max-w')].join('|');
+  return [dataset.density ?? '', dataset.feed ?? '', dataset.bubbleRadius ?? '', dataset.theme ?? '', dataset.sidebar ?? '', style.getPropertyValue('--bubble-pad-y'), style.getPropertyValue('--bubble-pad-x'), style.getPropertyValue('--feed-gap'), style.getPropertyValue('--bubble-max-w')].join('|');
 }
 
 function findShiftedAnchor<T extends { message: { id: string } }>(items: readonly T[], anchors: readonly AnchorEntry[], findItemIndex?: (list: readonly T[], id: string) => number) {

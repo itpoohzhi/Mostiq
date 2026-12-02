@@ -275,7 +275,14 @@ export function createHandlers(deps) {
       const rules = Array.isArray(body.rules) ? body.rules.map(normalizeReplayRule) : listMuteRules(db);
       return ok({ decision: replay(rules, replayContext(body), { now: now() }), rules_count: rules.length, side_effects: false, me_user_id: getMeta(db, 'me_user_id') });
     },
-    notifications: ({ query }) => ok({ notifications: listNotifications(db, { includeSuppressed: flag(query, 'include_suppressed'), limit: intParam(query, 'limit', 50, 1, 200) }), sound_enabled: false }),
+    notifications: ({ query }) => ok({
+      notifications: listNotifications(db, {
+        includeSuppressed: flag(query, 'include_suppressed'),
+        includeActed: flag(query, 'include_acted'),
+        limit: intParam(query, 'limit', 50, 1, 200),
+      }),
+      sound_enabled: false,
+    }),
     notificationAction: ({ params, body }) => {
       const result = actOnNotification(db, params[0], body.action, { now: now(), snoozeMinutes: body.snooze_minutes ?? 60 });
       emit('notification.action', { id: params[0], action: result.notification.action });

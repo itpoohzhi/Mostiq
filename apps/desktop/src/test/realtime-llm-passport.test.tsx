@@ -126,18 +126,23 @@ describe('REQ-06, REQ-08: SSOT llm_available и Паспорт overview/20..50',
       <PassportPanel passport={BASE_PASSPORT} busy={false} llmAvailable={false} llmStatusReason="LLM_DISABLED" onSave={vi.fn()} onEnrich={vi.fn()} />
       <SearchWorkspace query="релиз" llmAssist={false} hits={[]} llmAnswer={null} visitedIds={{}} loading={false} error={null} focusSignal={0} onQueryChange={vi.fn()} onLlmAssistChange={vi.fn()} onSelectHit={vi.fn()} />
     </>);
-    await waitFor(() => expect((screen.getByTestId('header-summarize-btn') as HTMLButtonElement).disabled).toBe(true));
-    expect(screen.getByTestId('header-summarize-blocked-reason').textContent).toBe('LLM отключён в настройках');
+    expect(screen.queryByTestId('header-summarize-btn')).toBeNull();
+    expect(screen.queryByTestId('header-summarize-blocked-reason')).toBeNull();
+    act(() => (screen.getByTestId('chat-header-dot-menu') as HTMLElement).click());
+    await waitFor(() => expect(screen.getByTestId('menu-item-ai-summary').getAttribute('aria-disabled')).toBe('true'));
+    expect(screen.getByTestId('menu-item-ai-summary').querySelector('.dot-menu__hint')?.textContent).toBe('LLM отключён в настройках');
     expect((screen.getByRole('button', { name: 'Обновить паспорт' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByTestId('passport-llm-hint').textContent).toBe('LLM отключён в настройках');
     expect((screen.getByTestId('center-search-llm') as HTMLInputElement).disabled).toBe(true);
     const aiItem = buildThreadMenuItems({ threadId: 'th-1', llmAvailable: false, llmStatusReason: 'LLM_DISABLED' }).find((i) => i.id === 'ai-summary') as ThreadMenuItem;
     expect(aiItem).toMatchObject({ disabled: true, ariaDisabled: true, reason: 'LLM отключён в настройках' });
     act(() => emit({ type: 'llm.status', llm_available: true, llm_status_reason: null }));
-    await waitFor(() => expect((screen.getByTestId('header-summarize-btn') as HTMLButtonElement).disabled).toBe(false));
+    if (!screen.queryByTestId('menu-item-ai-summary')) {
+      act(() => (screen.getByTestId('chat-header-dot-menu') as HTMLElement).click());
+    }
+    await waitFor(() => expect(screen.getByTestId('menu-item-ai-summary').getAttribute('aria-disabled')).not.toBe('true'));
     expect((screen.getByTestId('center-search-llm') as HTMLInputElement).disabled).toBe(false);
   });
-
   it('Паспорт показывает overview и окно 20..50 (clampSummaryWindow) и сохраняет правку overview', () => {
     expect([clampSummaryWindow(5), clampSummaryWindow(35), clampSummaryWindow(99)]).toEqual([20, 35, 50]);
     const onSave = vi.fn();

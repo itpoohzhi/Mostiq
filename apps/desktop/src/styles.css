@@ -198,13 +198,20 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  flex-wrap: wrap;
-  padding: var(--space-1) 0;
+  min-height: var(--thread-head-h, 40px);
+  max-height: 44px;
+  padding: 4px 0;
+  flex-wrap: nowrap;
+  overflow: hidden;
   flex-shrink: 0;
 }
-.slim-header-main, .slim-header-actions { display: flex; align-items: center; gap: var(--space-2); min-width: 0; flex-wrap: wrap; }
-.thread-header-title { font-weight: 700; color: var(--text-primary); overflow-wrap: anywhere; }
-.thread-header-place { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-secondary); }
+.slim-header-main { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 auto; flex-wrap: nowrap; overflow: hidden; }
+.slim-header-actions { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+.thread-header-title { font-weight: 700; color: var(--text-primary); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
+.thread-header-place { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-secondary); min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.status-dot { width: 7px; height: 7px; border-radius: var(--radius-pill); flex: 0 0 auto; display: inline-block; background: var(--status-neutral); }
+.status-dot--done { background: var(--status-success-dot, currentColor); } .status-dot--wait { background: var(--status-warning-dot, currentColor); } .status-dot--danger { background: var(--status-danger-dot, currentColor); }
+.thread-count-chip { font-size: 11px; color: var(--text-muted); padding: 1px 6px; border-radius: var(--radius-pill); background: var(--surface-secondary); flex-shrink: 0; }
 .slim-btn { min-height: 24px; padding: 2px var(--space-2); font-size: 12px; display: inline-flex; align-items: center; gap: 4px; }
 .slim-lock-btn { min-height: 24px; padding: 2px 6px; }
 .search-return-bar { display: flex; align-items: center; padding: 2px 0; border-bottom: 1px solid var(--border-subtle); }
@@ -218,11 +225,6 @@ body {
 .lock-hint { color: var(--status-warning); font-size: 12px; margin: var(--space-1) 0 0; }
 .pains { margin: 0; padding-left: 18px; color: var(--text-secondary); }
 
-.triage-actions-wrap { display: flex; flex-direction: column; gap: 2px; flex-shrink: 0; }
-.triage-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
-.triage-actions button { min-height: 24px; padding: 1px var(--space-2); font-size: 12px; }
-.triage-reason { display: inline-flex; align-items: center; gap: var(--space-1); font-size: 11px; color: var(--text-secondary); }
-
 .feed-scroll, .message-feed { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; border-top: 1px solid var(--border-subtle); padding-top: var(--space-2); padding-right: var(--space-1); overflow-anchor: auto; }
 .feed-load-more { display: flex; justify-content: center; padding: var(--space-2) 0 var(--space-3); }
 .feed-row { display: flex; flex-direction: column; padding-bottom: var(--space-2); }
@@ -234,13 +236,13 @@ body {
   box-shadow: var(--shadow-card);
   padding: var(--bubble-pad-y) var(--bubble-pad-x);
   max-width: var(--bubble-max-w);
-  min-width: 220px;
+  min-width: 0;
   align-self: flex-start;
   overflow-wrap: anywhere;
 }
 
 .message.message-mine { align-self: flex-end; background: var(--surface-mine); border-color: var(--border-subtle); }
-.message header { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
+.message header { display: flex; gap: var(--space-2); align-items: center; justify-content: space-between; flex-wrap: nowrap; }
 .me-pill { display: inline-flex; align-items: center; gap: 3px; border-radius: var(--radius-pill); padding: 1px 7px; font-size: 11px; font-weight: 700; }
 .msg-time { font-size: 11px; font-variant-numeric: tabular-nums; }
 .message-text, .message p { margin: var(--space-1) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; color: var(--text-primary); }

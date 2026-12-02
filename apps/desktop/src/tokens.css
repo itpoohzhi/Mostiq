@@ -45,6 +45,13 @@
   --rail-divider: color-mix(in srgb, var(--rail-text, currentColor) 10%, transparent);
   --splitter-hover: color-mix(in srgb, var(--accent-primary, #1c58d9) 55%, transparent);
   --splitter-active: var(--accent-primary, #1c58d9);
+  --thread-head-h: 40px;
+  --quote-accent: var(--accent-bar, #1c58d9);
+  --quote-bg: color-mix(in srgb, var(--accent-primary, #1c58d9) 7%, transparent);
+  --quote-bg-hover: color-mix(in srgb, var(--accent-primary, #1c58d9) 13%, transparent);
+  --message-divider: color-mix(in srgb, var(--border-default, currentColor) 55%, transparent);
+  --bubble-divider-border: color-mix(in srgb, var(--border-default, currentColor) 78%, transparent);
+  --bubble-shadow: 0 1px 2px color-mix(in srgb, var(--text-primary, currentColor) 6%, transparent);
 }
 
 :root[data-sidebar="compact"] { --sidebar-w: 220px; --sidebar-row-h: 44px; --sidebar-pad-x: 10px; --sidebar-pad-y: 6px; --sidebar-preview-lines: 0; }
