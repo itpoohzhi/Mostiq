@@ -99,6 +99,7 @@ export class MmRealtimeClient {
   async start() {
     this.#state.stopped = false;
     this.#clearReconnectTimer();
+    this.#closeActiveSocket();
     const { mmUrl, mmToken } = this.#resolveCredentials();
     if (!mmUrl || !mmToken || typeof this.#WebSocketImpl !== 'function') {
       this.#state.status = 'disconnected';
@@ -115,14 +116,18 @@ export class MmRealtimeClient {
     return this.getStatusSnapshot();
   }
 
+  #closeActiveSocket() {
+    const prev = this.#state.ws;
+    this.#state.ws = null;
+    if (prev) {
+      try { prev.close(); } catch { /* сокет уже закрыт */ }
+    }
+  }
+
   stop() {
     this.#state.stopped = true;
     this.#clearReconnectTimer();
-    const ws = this.#state.ws;
-    this.#state.ws = null;
-    if (ws) {
-      try { ws.close(); } catch { /* сокет уже закрыт */ }
-    }
+    this.#closeActiveSocket();
     this.#state.status = 'stopped';
     this.#emitStatus();
     return this.getStatusSnapshot();
@@ -139,16 +144,24 @@ export class MmRealtimeClient {
       this.#state.seq += 1;
       ws.send(JSON.stringify({ seq, action: 'authentication_challenge', data: { token: mmToken } }));
     };
-    ws.addEventListener('open', sendAuth);
-    ws.addEventListener('message', (ev) => this.#onRawMessage(ev, sendAuth));
+    ws.addEventListener('open', () => {
+      if (this.#state.ws !== ws || this.#state.stopped) return;
+      sendAuth();
+    });
+    ws.addEventListener('message', (ev) => {
+      if (this.#state.ws !== ws || this.#state.stopped) return;
+      this.#onRawMessage(ev, sendAuth);
+    });
     ws.addEventListener('error', (err) => {
+      if (this.#state.ws !== ws) return;
       this.#state.lastError = str(err?.message || 'WS_ERROR');
     });
     ws.addEventListener('close', () => this.#onClose(ws));
   }
 
   #onClose(ws) {
-    if (this.#state.ws === ws) this.#state.ws = null;
+    if (this.#state.ws !== ws) return;
+    this.#state.ws = null;
     if (this.#state.stopped) {
       this.#state.status = 'stopped';
       this.#emitStatus();

@@ -151,6 +151,10 @@ export function createEventStream({ baseUrl, getToken, onEvent, onOpen, fetchImp
 
 // Только доверенные поля из prepare (SQLite ядра) — метки рендерера не показываются (AD-001).
 function sendPreviewDialogOptions(preview) {
+  const shaShort = preview.text_sha256 ? preview.text_sha256.slice(0, 12) : '—';
+  const lenLine = preview.text_truncated
+    ? `Показаны первые ${preview.text_preview.length} из ${preview.text_length} символов`
+    : `Длина: ${preview.text_length || preview.text_preview.length} символов`;
   return {
     type: 'question',
     buttons: ['Отмена', 'Отправить'],
@@ -159,7 +163,7 @@ function sendPreviewDialogOptions(preview) {
     noLink: true,
     title: 'Отправка в Mattermost',
     message: `Отправить сообщение в «${preview.channel_name}»?`,
-    detail: `Получатель: ${preview.recipient_label}\n\n${preview.text_preview}`,
+    detail: `Получатель: ${preview.recipient_label}\n${lenLine} · sha256: ${shaShort}\n\n${preview.text_preview}`,
   };
 }
 
@@ -168,6 +172,8 @@ function previewOf(raw) {
   for (const key of ['confirm_token', 'channel_id', 'root_id', 'channel_name', 'recipient_label', 'text_preview', 'text_sha256']) {
     fields[key] = typeof raw?.[key] === 'string' ? raw[key] : '';
   }
+  fields.text_length = Number.isFinite(Number(raw?.text_length)) ? Number(raw.text_length) : fields.text_preview.length;
+  fields.text_truncated = Boolean(raw?.text_truncated);
   return fields;
 }
 

@@ -99,13 +99,17 @@ export function prepareMmSend(db, payload = {}, { store = getMmSendConsentStore(
   const channelName = str(channel.display_name) || str(channel.resolved_display_name) || str(channel.name) || channelId;
   const sha = textSha256(text);
   const issued = store.issue({ channel_id: channelId, root_id: rootId, text_sha256: sha });
+  const previewLimit = 1000;
+  const textTruncated = text.length > previewLimit;
   return {
     ...issued,
     channel_id: channelId,
     root_id: rootId,
     channel_name: channelName,
     recipient_label: resolveRecipient(db, channel, channelName),
-    text_preview: preview(text, 160),
+    text_preview: textTruncated ? preview(text, previewLimit) : text,
+    text_length: text.length,
+    text_truncated: textTruncated,
     text_sha256: sha,
   };
 }

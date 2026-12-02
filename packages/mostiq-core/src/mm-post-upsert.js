@@ -4,7 +4,12 @@ import { str, num, lower, jsonText, preview } from './util.js';
 function parseRawPost(rawPost) {
   if (!rawPost) return null;
   if (typeof rawPost === 'string') {
-    try { return JSON.parse(rawPost); } catch { return null; }
+    try {
+      const parsed = JSON.parse(rawPost);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch {
+      return null;
+    }
   }
   return typeof rawPost === 'object' ? rawPost : null;
 }
@@ -177,8 +182,8 @@ export function upsertMmPostsBatch(db, rawPosts, opts = {}) {
 }
 
 export function deleteMmPost(db, postOrId, { now = Date.now() } = {}) {
-  const parsed = typeof postOrId === 'string' ? { id: postOrId } : parseRawPost(postOrId);
-  const postId = str(parsed?.id || parsed?.post_id).trim();
+  const raw = parseRawPost(postOrId);
+  const postId = str(raw?.id || raw?.post_id || (!raw && typeof postOrId === 'string' ? postOrId : '')).trim();
   if (!postId) return { deleted: false, post_id: '', thread_id: '', channel_id: '' };
   return runInSavepoint(db, 'mm_post_delete', () => {
     const existing = db.prepare('SELECT id, thread_id, channel_id FROM posts WHERE id = ?').get(postId);

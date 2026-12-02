@@ -169,3 +169,67 @@ test('inbox возвращает first_preview и флаги notify/sound кан
   assert.equal(typeof item.channel_notify_enabled, 'number');
   assert.equal(typeof item.channel_sound_enabled, 'number');
 });
+
+test('F-021: post_deleted с JSON-строкой data.post и строковый numeric ID корректно удаляются', async (t) => {
+  const { MmRealtimeClient } = await import('../src/mm-realtime.js');
+  const ctx = seededDb();
+  t.after(() => ctx.close());
+  const events = [];
+  const sockets = [];
+  class WsMock extends EventTarget {
+    constructor() { super(); sockets.push(this); }
+    send() {}
+    close() { this.dispatchEvent(new Event('close')); }
+  }
+  const rt = new MmRealtimeClient({
+    db: ctx.db, dataDir: ctx.dir, WebSocketImpl: WsMock,
+    mmUrl: 'https://mm.sberdevices.ru', mmToken: 'tok',
+    emit: (type, data) => events.push({ type, ...data }),
+  });
+  await rt.start();
+  const ws = sockets[0];
+  ws.dispatchEvent(new Event('open'));
+  ws.dispatchEvent(Object.assign(new Event('message'), {
+    data: JSON.stringify({ event: 'posted', data: { post: JSON.stringify({ id: 'p_del', channel_id: 'c_dev', root_id: 'p1', user_id: 'u_other', create_at: T0 + 5000, message: 'Временный' }) } }),
+  }));
+  assert.ok(ctx.db.prepare('SELECT id FROM posts WHERE id = ?').get('p_del'));
+  ws.dispatchEvent(Object.assign(new Event('message'), {
+    data: JSON.stringify({ event: 'post_deleted', data: { post: JSON.stringify({ id: 'p_del', channel_id: 'c_dev', root_id: 'p1' }) } }),
+  }));
+  assert.equal(ctx.db.prepare('SELECT id FROM posts WHERE id = ?').get('p_del'), undefined);
+  assert.ok(events.some((e) => e.type === 'thread_updated' && e.deleted === true && e.post_id === 'p_del'));
+  rt.stop();
+});
+
+test('F-016 & F-001: устаревший сокет при restart не запускает reconnect; prepareMmSend раскрывает усечение >1000', async (t) => {
+  const { MmRealtimeClient } = await import('../src/mm-realtime.js');
+  const ctx = seededDb();
+  t.after(() => ctx.close());
+  const sockets = [];
+  class AsyncCloseWs extends EventTarget {
+    closed = false;
+    constructor() { super(); sockets.push(this); }
+    send() {}
+    close() { this.closed = true; }
+  }
+  const rt = new MmRealtimeClient({
+    db: ctx.db, dataDir: ctx.dir, WebSocketImpl: AsyncCloseWs,
+    mmUrl: 'https://mm.sberdevices.ru', mmToken: 'tok', backoffBaseMs: 5, backoffMaxMs: 10,
+  });
+  await rt.start();
+  const ws1 = sockets[0];
+  await rt.start(); // повторный start поверх активного сокета
+  assert.equal(ws1.closed, true);
+  const ws2 = sockets[1];
+  ws2.dispatchEvent(Object.assign(new Event('message'), { data: JSON.stringify({ event: 'hello', data: { server_version: '9.0' } }) }));
+  ws1.dispatchEvent(new Event('close')); // запоздавший close от ws1 игнорируется
+  assert.equal(rt.getStatusSnapshot().status, 'connected');
+  assert.equal(sockets.length, 2);
+  rt.stop();
+
+  const { prepareMmSend } = await import('../src/mm-send.js');
+  const prepLong = prepareMmSend(ctx.db, { thread_id: 'p1', text: 'x'.repeat(1200) });
+  assert.equal(prepLong.text_length, 1200);
+  assert.equal(prepLong.text_truncated, true);
+  assert.equal(prepLong.text_preview.length, 1000);
+});

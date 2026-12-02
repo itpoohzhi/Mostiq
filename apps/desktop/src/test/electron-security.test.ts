@@ -31,14 +31,11 @@ function makeIpc(opts: { client: unknown; confirmSendDialog?: (o: DialogOptions)
   ipc.registerIpc({
     ipcMain: { handle: (ch: string, fn: IpcHandler) => handlers.set(ch, fn) },
     shell: { openExternal: vi.fn().mockResolvedValue(undefined) },
-    client: opts.client,
-    port: 8787, track: 'mostiq', dataDir: '/tmp/mm-test',
-    getStatus: () => ({}), getAppInfo: () => ({}),
-    showNotificationToast: vi.fn(), isTrustedSender: (ev: { trusted?: boolean }) => Boolean(ev?.trusted),
-    openMmAuth: vi.fn(), clearMmAuth: vi.fn(),
-    confirmSendDialog: opts.confirmSendDialog
-      ? async (o: DialogOptions) => ({ checkboxChecked: false, ...(await opts.confirmSendDialog!(o)) })
-      : undefined, sendIpcSecret: opts.sendIpcSecret ?? '', env: {},
+    client: opts.client, port: 8787, track: 'mostiq', dataDir: '/tmp/mm-test',
+    getStatus: () => ({}), getAppInfo: () => ({}), showNotificationToast: vi.fn(),
+    isTrustedSender: (ev: { trusted?: boolean }) => Boolean(ev?.trusted), openMmAuth: vi.fn(), clearMmAuth: vi.fn(),
+    confirmSendDialog: opts.confirmSendDialog ? async (o: DialogOptions) => ({ checkboxChecked: false, ...(await opts.confirmSendDialog!(o)) }) : undefined,
+    sendIpcSecret: opts.sendIpcSecret ?? '', env: {},
   });
   return handlers;
 }
@@ -241,6 +238,20 @@ describe('AD-001: mm:confirm-send — prepare -> доверенный диало
     } finally { ctx.close(); }
   });
 
+  it('F-001 & F-015: длинный текст помечается в диалоге (sha256+длина), а секрет buildCoreEnv -> registerIpc работает end-to-end', async () => {
+    const ctx = seededDb();
+    try {
+      const mm = fakeMmFetch();
+      const coreEnv = security.buildCoreEnv({ dataDir: ctx.dir, port: 8787, baseEnv: {}, token: 't' });
+      const bridge = makeCoreBridge(ctx, coreEnv, mm.impl);
+      const dialog = vi.fn(async (_o: DialogOptions) => ({ response: 1 }));
+      const handlers = makeIpc({ client: bridge, confirmSendDialog: dialog, sendIpcSecret: coreEnv.MM_SEND_IPC_SECRET });
+      const res = await handlers.get(ipc.CHANNELS.mmConfirmSend)!(EV, { thread_id: 'p1', text: 'А'.repeat(1200) }) as { ok: boolean };
+      expect(res.ok).toBe(true);
+      expect(dialog.mock.calls[0][0].detail).toMatch(/Показаны первые 1000 из 1200 символов · sha256: [0-9a-f]{12}/);
+    } finally { ctx.close(); }
+  });
+
   it('createCoreClient ходит только на loopback с Bearer-токеном Core', async () => {
     const fetchImpl = vi.fn<typeof fetch>(async () => new Response('{"ok":true}', { status: 200 }));
     const client = ipc.createCoreClient({
@@ -277,10 +288,7 @@ describe('core-process.mjs: супервизор передаёт секрет �
       restartDelayMs: 1,
     });
     expect(supervisor.start().state).toBe('starting');
-    expect(spawned[0].options.env).toMatchObject({
-      MM_CLIENT_DATA_DIR: '/tmp/mm-sup', MM_CORE_HOST: '127.0.0.1',
-      ELECTRON_RUN_AS_NODE: '1', MM_SEND_IPC_SECRET: env.MM_SEND_IPC_SECRET,
-    });
+    expect(spawned[0].options.env).toMatchObject({ MM_CLIENT_DATA_DIR: '/tmp/mm-sup', MM_CORE_HOST: '127.0.0.1', ELECTRON_RUN_AS_NODE: '1', MM_SEND_IPC_SECRET: env.MM_SEND_IPC_SECRET });
     expect(supervisor.markReady().state).toBe('ready');
     spawned[0].emit('exit', 1, null);
     expect(supervisor.status()).toMatchObject({ state: 'error', restarts: 1 });
