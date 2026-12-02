@@ -1,5 +1,6 @@
 // Миграция v1 -> v2: идемпотентна, выполняется в одной транзакции (на RO-БД пропускается).
 // Весь SQL — статические литералы (ALTER не параметризуется, поэтому полные строки перечислены явно).
+import { applyBatch2Migrations, isDatabaseReadOnly } from './migrations-batch2.js';
 
 const COLUMN_MIGRATIONS = [
   ['channels', 'notify_enabled', 'ALTER TABLE channels ADD COLUMN notify_enabled INTEGER NOT NULL DEFAULT 1'],
@@ -131,15 +132,6 @@ export function backfillChannelStats(db) {
   `);
 }
 
-function isDatabaseReadOnly(db) {
-  try {
-    const q = db.prepare('PRAGMA query_only').get();
-    return Boolean(q && q.query_only);
-  } catch {
-    return false;
-  }
-}
-
 function writeVersion(db, version) {
   db.prepare('INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value')
     .run('schema_version', String(version));
@@ -159,11 +151,13 @@ export function migrateV1ToV2(db, version = '2') {
     backfillDecisions(db);
     backfillThreadLastPostAt(db);
     backfillChannelStats(db);
+    applyBatch2Migrations(db);
     writeVersion(db, version);
     db.exec('COMMIT');
     return true;
   } catch (err) {
     try { db.exec('ROLLBACK'); } catch { /* ignore */ }
+    if (/readonly/i.test(String(err?.message))) return false;
     throw err;
   }
 }
