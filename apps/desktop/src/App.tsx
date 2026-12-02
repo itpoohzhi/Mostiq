@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, type DirectoryUser, type MentionInteraction } from './api';
+import { api, getBridge, type DirectoryUser, type MentionInteraction } from './api';
 import CenterWorkspace from './components/CenterWorkspace';
 import { ChannelBrowser, Tabs, ThreadList } from './components/Navigation';
 import NotificationStack from './components/NotificationStack';
@@ -10,6 +10,7 @@ import { DotMenu } from './components/menu/DotMenu';
 import { UNDO_WINDOW_MS, type UndoNotice, type UndoNoticeFn } from './components/menu/menuActions';
 import { buildThreadMenuItems } from './components/menu/threadMenuItems';
 import type { ChannelSettings } from './components/SettingsPanel';
+import { useLlmAvailability } from './hooks/useLlmAvailability';
 import { useThreadSession } from './hooks/useThreadSession';
 import { useUiSettings } from './hooks/useUiSettings';
 import { useUsersDirectory } from './hooks/useUsersDirectory';
@@ -36,9 +37,11 @@ export default function App() {
   const [channelOverrides, setChannelOverrides] = useState<Record<string, ChannelSettings>>({});
   const [undoToast, setUndoToast] = useState<UndoNotice | null>(null);
   const [dmRequest, setDmRequest] = useState<{ channelId: string; nonce: number } | null>(null);
+  const [mmConnected, setMmConnected] = useState(true);
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const session = useThreadSession();
   const coreReady = session.status?.state === 'ready';
+  const llm = useLlmAvailability({ coreReady });
   const uiSettings = useUiSettings(coreReady);
   const ws = useWorkspaceLayout(workspaceRef, coreReady);
   const directory = useUsersDirectory({ enabled: coreReady, reloadKey: session.reloadKey });
@@ -51,6 +54,12 @@ export default function App() {
     undoTimerRef.current = setTimeout(() => setUndoToast(null), Math.max(item.durationMs, UNDO_WINDOW_MS));
   }, []);
   useEffect(() => () => { if (undoTimerRef.current) clearTimeout(undoTimerRef.current); }, []);
+  useEffect(() => {
+    if (!coreReady) return;
+    let alive = true;
+    void getBridge().request<{ has_session?: boolean }>('/mm/session').then((r) => { if (alive && typeof r?.has_session === 'boolean') setMmConnected(r.has_session); }).catch(() => {});
+    return () => { alive = false; };
+  }, [coreReady, session.reloadKey]);
   const clearUndo = () => { if (undoTimerRef.current) clearTimeout(undoTimerRef.current); setUndoToast(null); };
   const handleUndo = () => { const fn = undoToast?.onUndo; clearUndo(); fn?.(); };
   const { passport, selectedThread, detail, selectedId } = session;
@@ -63,6 +72,7 @@ export default function App() {
     session.setNotice(msg);
     if (msg === 'Цитата добавлена в локальный черновик' && selectedId) syncDraftInput(selectedId);
   }, [selectedId, session.setNotice]);
+  const handleSent = useCallback(() => { handleNotice('Сообщение отправлено в Mattermost'); session.reload(); }, [handleNotice, session.reload]);
   // REQ-07: догрузка «Треды» (offset >= 0, total/has_more) — >500 тредов доступны подгрузкой.
   const [extraThreads, setExtraThreads] = useState<{ tabKey: number; items: typeof session.threads; hasMore: boolean; total: number | null; loading: boolean }>({ tabKey: -1, items: [], hasMore: false, total: null, loading: false });
   const loadMoreThreads = useCallback(async () => {
@@ -70,11 +80,7 @@ export default function App() {
     setExtraThreads((p) => ({ ...p, loading: true }));
     try {
       const page = await api.inbox('threads', { offset, limit: 500 });
-      setExtraThreads((p) => {
-        const base = p.tabKey === session.reloadKey ? p.items : [];
-        const seen = new Set(session.threads.map((t) => t.id));
-        return { tabKey: session.reloadKey, items: [...base, ...page.threads.filter((t) => t.id && !seen.has(t.id))], hasMore: Boolean(page.has_more), total: page.total ?? null, loading: false };
-      });
+      setExtraThreads((p) => { const base = p.tabKey === session.reloadKey ? p.items : []; const seen = new Set(session.threads.map((t) => t.id)); return { tabKey: session.reloadKey, items: [...base, ...page.threads.filter((t) => t.id && !seen.has(t.id))], hasMore: Boolean(page.has_more), total: page.total ?? null, loading: false }; });
     } catch (err) { session.setError(String(err)); setExtraThreads((p) => ({ ...p, loading: false })); }
   }, [session.threads, session.reloadKey, extraThreads.tabKey, extraThreads.items.length, session.setError]);
   const threadsPage = extraThreads.tabKey === session.reloadKey ? extraThreads : { items: [], hasMore: Boolean(session.tab === 'threads' && session.threads.length > 0), total: null, loading: false };
@@ -89,7 +95,7 @@ export default function App() {
   const leftRail = session.navMode === 'channels' ? (
     <ChannelBrowser selectedThreadId={selectedId} onSelectThread={(id) => { session.selectThread(id); setDrawerLeftOpen(false); }} mmUrl={session.mmUrl} onReload={session.reload} onNotice={handleNotice} openDmRequest={dmRequest}
       renderTopicMenu={(topic) => (
-        <DotMenu items={buildThreadMenuItems({ threadId: topic.id, mmUrl: session.mmUrl, postId: topic.id, pinned: topic.pinned, status: topic.triage_status ?? topic.status, onReload: session.reload, onNotice: handleNotice, onUndoNotice: showUndoToast })} label="Действия с топиком" rowKey={`topic-${topic.id}`} testId={`topic-dot-menu-${topic.id}`} menuTestId={`topic-dot-menu-surface-${topic.id}`} />
+        <DotMenu items={buildThreadMenuItems({ threadId: topic.id, mmUrl: session.mmUrl, postId: topic.id, pinned: topic.pinned, status: topic.triage_status ?? topic.status, llmAvailable: llm.llmAvailable, llmStatusReason: llm.llmStatusReason, onReload: session.reload, onNotice: handleNotice, onUndoNotice: showUndoToast })} label="Действия с топиком" rowKey={`topic-${topic.id}`} testId={`topic-dot-menu-${topic.id}`} menuTestId={`topic-dot-menu-surface-${topic.id}`} />
       )} />
   ) : (
     <div className="rail-stack" style={{ display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0, height: '100%' }}>
@@ -108,10 +114,12 @@ export default function App() {
       selectedId={selectedId} selectedThread={selectedThread} detail={detail} passport={passport} isAlert={isAlert} isMuted={isMuted} enriching={session.enriching} rightPanelOpen={ws.rightPanelOpen} mmUrl={session.mmUrl} channelKey={channelKey}
       channelNotifyEnabled={channelCfg ? channelCfg.notify_enabled : !isMuted} meUserId={meUserId} mentionContext={mentionContext} targetMessageId={session.targetMessageId} scrollNonce={session.scrollNonce} loadingMore={session.loadingMore}
       canMarkReply={session.canMarkReply} threadStatus={session.threadStatus} lastIsMe={session.lastIsMe} onSummarize={session.enrich} onOpenPassport={openPassport} onSavePassport={session.savePassport} onExplain={openSettings}
-      onTriage={session.triage} onLoadMore={session.loadMoreMessages} onLoadAfter={session.loadAfterMessages} onReload={session.reload} onNotice={handleNotice} onUndoNotice={showUndoToast} onConnectMm={openSettings} />
+      onTriage={session.triage} onLoadMore={session.loadMoreMessages} onLoadAfter={session.loadAfterMessages} onReload={session.reload} onNotice={handleNotice} onUndoNotice={showUndoToast} onConnectMm={openSettings}
+      llmAvailable={llm.llmAvailable} llmStatusReason={llm.llmStatusReason} mmConnected={mmConnected} onSent={handleSent} />
   );
   const rightPane = (
     <SidePanel activeTab={ws.activeRightTab} onTabChange={ws.setActiveRightTab} passport={passport} enriching={session.enriching}
+      coreReady={coreReady} llmAvailable={llm.llmAvailable} llmStatusReason={llm.llmStatusReason}
       onSavePassport={session.savePassport} onEnrichPassport={session.enrich} onNotice={handleNotice} threadId={selectedId}
       theme={activeTheme} themeStatusText={uiSettings.statusText} onThemeChange={(t) => void uiSettings.setPreset(t)} uiSettings={uiSettings}
       onChannelUpdated={(cfg) => setChannelOverrides((p) => ({ ...p, ...(cfg.channel_id ? { [cfg.channel_id]: cfg } : {}), ...(cfg.channel_name ? { [cfg.channel_name]: cfg } : {}) }))} />
@@ -130,12 +138,11 @@ export default function App() {
         rightPanelOpen={ws.rightPanelOpen} drawerLeftOpen={drawerLeftOpen} draggingSide={ws.draggingSide}
         onStartDrag={ws.startDrag} onStep={ws.stepResize} onReset={ws.resetWidth} onCloseDrawers={() => setDrawerLeftOpen(false)}
         leftRail={leftRail} center={centerPane} rightPane={rightPane} />
-      {undoToast && (
-        <div className="toast" role="status" data-testid="undo-toast" style={UNDO_TOAST_STYLE}>
-          <span className="toast__body">{undoToast.message}</span>
-          <button type="button" className="btn-secondary" data-testid="undo-toast-btn" onClick={handleUndo}>Отменить</button>
-          <button type="button" className="toast__dismiss" aria-label="Скрыть уведомление" onClick={clearUndo}>✕</button>
-        </div>)}
+      {undoToast && <div className="toast" role="status" data-testid="undo-toast" style={UNDO_TOAST_STYLE}>
+        <span className="toast__body">{undoToast.message}</span>
+        <button type="button" className="btn-secondary" data-testid="undo-toast-btn" onClick={handleUndo}>Отменить</button>
+        <button type="button" className="toast__dismiss" aria-label="Скрыть уведомление" onClick={clearUndo}>✕</button>
+      </div>}
     </div>
   );
 }

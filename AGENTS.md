@@ -38,9 +38,9 @@
 
 ## 4. Жёсткие инварианты проекта
 
-1. **Строго Read-Only к корпоративному Mattermost (`https://mm.sberdevices.ru`):**
-   - Никаких write-эндпоинтов к MM API в ядре и UI.
-   - Секреты и токены (`MMAUTHTOKEN`, `session-token`) запрещены в git, логах и снапшотах.
+1. **Политика доступа к корпоративному Mattermost (`https://mm.sberdevices.ru`):**
+   - Чтение разрешено без ограничений; отправка сообщений в MM (`POST /api/v4/posts`) — только по явному согласованию (явное подтверждение пользователя через Electron Main IPC HMAC + одноразовый confirm_token, без автоотправки и скрытых write-запросов).
+   - Секреты и токены (`MMAUTHTOKEN`, `session-token`, `MM_SEND_IPC_SECRET`) запрещены в git, логах и снапшотах.
 2. **Никакой записи в Google Drive (`~/Мой диск/...`):**
    - Архив `~/Мой диск/Работа/Sber/knowledge-base/mattermost/index.sqlite3` открывается строго `read-only`.
    - Рабочие SQLite/WAL, индексы, кэши, логи, токены и `node_modules` хранятся только на локальном APFS (`~/work/mm-client-data/mostiq/` или `MM_CLIENT_DATA_DIR`).

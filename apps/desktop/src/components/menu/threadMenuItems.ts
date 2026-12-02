@@ -18,6 +18,7 @@ export interface ThreadMenuContext {
   channelId?: string; userId?: string;
   pinned?: boolean; status?: string;
   channelNotifyEnabled?: boolean;
+  llmAvailable?: boolean; llmStatusReason?: string | null;
   quoteAuthor?: string; quoteText?: string;
   onReload?: () => void;
   onNotice?: (message: string) => void;
@@ -122,6 +123,8 @@ export function buildThreadMenuItems(ctx: ThreadMenuContext): ThreadMenuEntry[] 
     buildChannelNotifySubmenu(ctx),
     {
       id: 'ai-summary', label: 'AI-саммаризация треда',
+      disabled: ctx.llmAvailable === false, ariaDisabled: ctx.llmAvailable === false,
+      reason: ctx.llmAvailable === false ? (ctx.llmStatusReason || 'LLM недоступен — саммаризация отключена') : undefined,
       onSelect: () => {
         void enrichThreadPassport(threadId)
           .then(() => { onReload?.(); onNotice?.('Саммаризация треда обновлена'); })

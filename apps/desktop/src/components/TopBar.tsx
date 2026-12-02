@@ -1,15 +1,14 @@
 import type { CoreStatus } from '../api';
 import { formatCoreStatusLabel } from '../lib/statusLabels';
 import type { UiTheme, UiThemeInput } from '../theme';
-import { ThemeQuickToggle } from './ThemeQuickToggle';
 
 export interface TopBarProps {
   status: CoreStatus | null;
   meName: string;
   sidePanelOpen: boolean;
   mmUrl?: string;
-  theme: UiThemeInput;
-  onThemeChange: (t: UiTheme) => void;
+  theme?: UiThemeInput;
+  onThemeChange?: (t: UiTheme) => void;
   themeStatusText?: string | null;
   onConnectMm: () => void;
   onToggleSidePanel: () => void;
@@ -21,8 +20,6 @@ export function TopBar({
   meName,
   sidePanelOpen,
   mmUrl,
-  theme,
-  onThemeChange,
   themeStatusText,
   onConnectMm,
   onToggleSidePanel,
@@ -60,7 +57,6 @@ export function TopBar({
         <span className="topbar-me" data-testid="me-indicator">{meLabel}</span>
       </div>
       <div className="topbar-actions">
-        <ThemeQuickToggle theme={theme} onChange={onThemeChange} compact />
         <button
           type="button"
           data-testid="mm-connect-topbar-btn"

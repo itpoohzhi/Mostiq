@@ -1,4 +1,5 @@
 // Чистые (без Electron) политики безопасности: их удобно проверять юнит-тестами.
+import { createHmac, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -83,7 +84,9 @@ export function parseSafeExternalUrl(raw) {
   }
 }
 
-// Корпоративный Mattermost — 100% read-only: любой не-GET запрос к нему запрещён.
+// Политика AD-001 для Electron/рендерера: рендерер loopback-only и не пишет в MM напрямую;
+// любой прямой не-GET запрос к корпоративному Mattermost блокируется (отправка идёт только
+// через mostiq-core/src/mm-send.js после confirm_token + HMAC X-Mostiq-Send-Consent).
 export function isCorporateWrite(raw, method = 'GET') {
   try {
     const url = new URL(String(raw));
@@ -93,6 +96,23 @@ export function isCorporateWrite(raw, method = 'GET') {
   } catch {
     return false;
   }
+}
+
+export const SEND_CONSENT_HEADER = 'X-Mostiq-Send-Consent';
+
+// Чистый хелпер подписи HMAC-SHA256 для ipc.mjs (AD-001): секрет никогда не покидает Main/Core.
+export function signSendConsent(secret, fields = {}) {
+  const key = typeof secret === 'string' ? secret.trim() : '';
+  if (!key) throw new Error('MM_SEND_IPC_SECRET обязателен для подписи отправки в MM');
+  const confirmToken = String(fields.confirm_token ?? '');
+  const channelId = String(fields.channel_id ?? '');
+  const rootId = String(fields.root_id ?? '');
+  const textSha256 = String(fields.text_sha256 ?? '');
+  if (!confirmToken || !channelId || !rootId || !textSha256) {
+    throw new Error('Для подписи X-Mostiq-Send-Consent обязательны confirm_token, channel_id, root_id и text_sha256');
+  }
+  const message = `${confirmToken}:${channelId}:${rootId}:${textSha256}`;
+  return createHmac('sha256', key).update(message).digest('hex');
 }
 
 export function isCloudPath(target) {
@@ -127,8 +147,12 @@ export function buildCoreEnv(options = {}) {
     track = 'mostiq',
     baseEnv = process.env,
     token = '',
+    sendIpcSecret = '',
   } = options;
   const safeDir = assertLocalDataDir(dataDir);
+  const ipcSecret = typeof sendIpcSecret === 'string' && sendIpcSecret.trim()
+    ? sendIpcSecret.trim()
+    : randomBytes(32).toString('hex');
   const env = {
     ...baseEnv,
     MM_CLIENT_DATA_DIR: safeDir,
@@ -139,6 +163,7 @@ export function buildCoreEnv(options = {}) {
     MM_CORE_PORT: String(port),
     MM_MM_READONLY: '1',
     MM_DISABLE_DRIVE_WRITE: '1',
+    MM_SEND_IPC_SECRET: ipcSecret,
   };
   delete env.MM_CORE_API_TOKEN;
   if (token) env.MM_CORE_API_TOKEN = token;

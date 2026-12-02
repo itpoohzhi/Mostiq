@@ -3,7 +3,10 @@ import http from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { createHandlers, matchRoute } from './api.js';
 import { createLlmClient } from './llm.js';
-import { restoreMmSession } from './mm-session.js';
+import { getLlmMonitor, getLlmStatusSnapshot } from './llm-status.js';
+import { MmRealtimeClient } from './mm-realtime.js';
+import { getMmSendConsentStore } from './mm-send.js';
+import { restoreMmSession, syncMmReadOnly } from './mm-session.js';
 import { ensureDataDir, ensureServerToken } from './paths.js';
 import { newId, str, num, fail } from './util.js';
 
@@ -22,6 +25,11 @@ export const SSE_EVENT_TYPES = [
   'settings.updated',
   'notification.created',
   'notification.action',
+  'posts.created',
+  'thread_updated',
+  'channel_viewed',
+  'mm.realtime.status',
+  'llm.status',
 ];
 
 export function isAuthorized(req, token) {
@@ -111,7 +119,30 @@ async function handleRequest(req, res, { handlers, token, clients, deps }) {
   return sendJson(res, (out && out.status) || 200, out ? out.body : null);
 }
 
-export function createCoreServer({ db, dataDir, token, llmClient = null, hasCustomLlmClient = false, env = process.env, now = Date.now }) {
+function wrapHealthHandler(baseHealth, deps) {
+  return (ctx) => {
+    const res = baseHealth(ctx);
+    const llm = getLlmStatusSnapshot(deps);
+    const ws = deps.mmRealtime?.getStatusSnapshot?.() || null;
+    const hasIpcSecret = Boolean(str(deps.env?.MM_SEND_IPC_SECRET).trim());
+    return {
+      ...res,
+      body: {
+        ...res.body,
+        mm_write_policy: hasIpcSecret ? 'confirmed_ipc_only' : 'ipc_required',
+        mm_ws_status: ws ? ws.status : 'stopped',
+        llm_available: Boolean(llm.llm_available),
+        llm_status_reason: llm.llm_status_reason ?? null,
+        llm_checked_at: llm.llm_checked_at ?? null,
+      },
+    };
+  };
+}
+
+export function createCoreServer({
+  db, dataDir, token, llmClient = null, hasCustomLlmClient = false, env = process.env, now = Date.now,
+  consentVerifier = null, mmSendFetch = null, llmModelsFetch = null, fetchImpl = null, llmMonitor = null, mmRealtime = null,
+}) {
   if (!db) throw fail(400, 'DB_REQUIRED', 'Нужна рабочая БД');
   if (!str(token)) throw fail(400, 'TOKEN_REQUIRED', 'Нужен Bearer-токен');
   const clients = new Set();
@@ -125,8 +156,14 @@ export function createCoreServer({ db, dataDir, token, llmClient = null, hasCust
       emit('notification.created', { event: result.event, reason: result.reason, play_sound: Boolean(result.playSound) });
     }
   };
-  const deps = { db, dataDir, token, llmClient, hasCustomLlmClient, env, now, emit, emitNotificationCreated };
+  const deps = {
+    db, dataDir, token, llmClient, hasCustomLlmClient, env, now, emit, emitNotificationCreated,
+    consentVerifier: typeof consentVerifier === 'function' ? consentVerifier : null,
+    mmSendFetch, llmModelsFetch, fetchImpl, mmRealtime,
+  };
+  deps.llmMonitor = llmMonitor || getLlmMonitor(deps);
   const handlers = createHandlers(deps);
+  handlers.health = wrapHealthHandler(handlers.health, deps);
   const server = http.createServer((req, res) => {
     handleRequest(req, res, { handlers, token, clients, deps }).catch((err) => {
       if (!res.headersSent) sendJson(res, err.status || 500, { error: err.code || 'INTERNAL', message: err.message });
@@ -140,25 +177,40 @@ export function createCoreServer({ db, dataDir, token, llmClient = null, hasCust
   return { server, emit, emitNotificationCreated, clients, deps };
 }
 
-export async function startServer({ db, dataDir, port = 0, host = '127.0.0.1', token, env = process.env, llmClient = null, now = Date.now } = {}) {
+export async function startServer({
+  db, dataDir, port = 0, host = '127.0.0.1', token, env = process.env, llmClient = null, now = Date.now,
+  consentVerifier = null, mmSendFetch = null, llmModelsFetch = null, fetchImpl = null, WebSocketImpl = null, syncFn,
+} = {}) {
   if (!LOOPBACK_HOSTS.includes(str(host))) throw fail(400, 'SERVER_NON_LOOPBACK', 'Сервер слушает только loopback');
   const dir = dataDir || ensureDataDir(env);
   const resolvedToken = str(token || ensureServerToken(dir, env).token);
   const hasCustomLlmClient = Boolean(llmClient);
   const client = llmClient || createLlmClient({ env });
-  const { server, emit, emitNotificationCreated, clients } = createCoreServer({
+  const core = createCoreServer({
     db, dataDir: dir, token: resolvedToken, llmClient: client, hasCustomLlmClient, env, now,
+    consentVerifier, mmSendFetch, llmModelsFetch, fetchImpl,
   });
+  const { server, emit, emitNotificationCreated, clients, deps } = core;
+  const mmRealtime = new MmRealtimeClient({ db, dataDir: dir, WebSocketImpl, syncFn, emit, emitNotificationCreated, now });
+  deps.mmRealtime = mmRealtime;
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(num(port, 0), '127.0.0.1', resolve);
   });
   const actualPort = server.address().port;
-  restoreMmSession(db, dir).catch(() => {});
+  void deps.llmMonitor?.probe?.().catch(() => {});
+  void restoreMmSession(db, dir, { fetchImpl }).then(async (sess) => {
+    if (sess?.has_session) await (syncFn ? syncFn(db, dir, { fetchImpl }) : syncMmReadOnly(db, dir, { fetchImpl })).catch(() => {});
+    await mmRealtime.start().catch(() => {});
+  }).catch(() => {});
   return {
-    server, emit, emitNotificationCreated, clients, token: resolvedToken, dataDir: dir, port: actualPort,
+    server, emit, emitNotificationCreated, clients, mmRealtime, llmMonitor: deps.llmMonitor,
+    token: resolvedToken, dataDir: dir, port: actualPort,
     url: `http://127.0.0.1:${actualPort}`,
     async close() {
+      mmRealtime.stop();
+      deps.llmMonitor?.stop?.();
+      getMmSendConsentStore(db, { now }).pruneExpired();
       for (const c of clients) { try { c.res.end(); } catch { /* уже закрыт */ } }
       clients.clear();
       if (typeof server.closeAllConnections === 'function') server.closeAllConnections();

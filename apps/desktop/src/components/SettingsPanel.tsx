@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { api, type UiAppearance } from '../api';
+import { api, fetchLlmModels, subscribeEvents, type UiAppearance } from '../api';
 import AppearanceSection from './settings/AppearanceSection';
 import OverrideEditor from './settings/OverrideEditor';
+import SettingsAccordion from './settings/SettingsAccordion';
 import type { UseUiSettingsResult } from '../hooks/useUiSettings';
 import { displayChannelLabel } from '../lib/displayLabel';
 import { DEFAULT_UI_THEME, normalizeTheme, type UiTheme, type UiThemeInput } from '../theme';
@@ -23,20 +24,22 @@ interface Props {
   onSetOverride?: (name: string, val: string | null) => void; onResetToPreset?: () => void;
 }
 
-function applyCoreSessionEvent(ev: unknown, setMmSession: React.Dispatch<React.SetStateAction<MmSessionState>>, setMmSyncMsg: (msg: string) => void) {
+function applyCoreSessionEvent(ev: unknown, setMmSession: React.Dispatch<React.SetStateAction<MmSessionState>>, setMmSyncMsg: (msg: string) => void, reloadMm: () => void) {
   const p = ev as { type?: string; body?: string } & Partial<MmSessionState>;
-  if (p?.type === 'mm.session.updated') { setMmSession((prev) => ({ ...prev, ...p })); if (p.has_session) setMmSyncMsg('Сессия подключена, выполняется синхронизация…'); }
-  else if (p?.type === 'mm.synced') setMmSyncMsg(p.body || 'Синхронизация Mattermost завершена');
+  if (p?.type === 'mm.session.updated') { setMmSession((prev) => ({ ...prev, ...p })); if (p.has_session) setMmSyncMsg('Сессия подключена, выполняется синхронизация…'); reloadMm(); }
+  else if (p?.type === 'mm.synced') { setMmSyncMsg(p.body || 'Синхронизация Mattermost завершена'); reloadMm(); }
   else if (p?.type === 'mm.auth.cancelled') setMmSyncMsg('Окно входа закрыто без авторизации');
+  else if (p?.type === 'core.ready') reloadMm();
 }
 
 export default function SettingsPanel(props: Props) {
   const { threadId, channelId, channelName, onChannelUpdated, theme, themeStatusText, onThemeChange, uiSettings, overridesEnabled = true } = props;
   const [channel, setChannel] = useState<ChannelSettings>({ channel_id: channelId ?? '', channel_name: channelName, notify_enabled: true, sound_enabled: false, is_alert: /^(alert|inc)/i.test(channelName) });
   const [policy, setPolicy] = useState<PolicySettings>({ silent_toasts: true, mention_override: true, mention_sound: true, alert_auto_detect: true });
-  const [llm, setLlm] = useState<LlmConfig>({ base_url: 'https://gigagateway.eye.salute.ru/litellm/v1', model: 'web-access/deepseek/deepseek-v4.1-flash', has_token: false, auto_enrich_enabled: false, auto_enrich_interval_min: 15, search_assist_enabled: true, reasoning_effort: 'minimal', search_reasoning_effort: null });
+  const [llm, setLlm] = useState<LlmConfig>({ base_url: 'https://gigagateway.eye.salute.ru/litellm/v1', model: 'web-access/moonshotai/Kimi-K2.6', has_token: false, auto_enrich_enabled: false, auto_enrich_interval_min: 15, search_assist_enabled: true, reasoning_effort: 'minimal', search_reasoning_effort: null });
   const [tokenDraft, setTokenDraft] = useState('');
   const [availableModels, setAvailableModels] = useState<string[]>([]);
+  const [llmAvailable, setLlmAvailable] = useState(true);
   const [testResult, setTestResult] = useState<string | null>(null);
   const [mmSession, setMmSession] = useState<MmSessionState>({ mm_url: 'https://mm.sberdevices.ru', has_session: false, status: 'disconnected' });
   const [mmSyncMsg, setMmSyncMsg] = useState<string | null>(null);
@@ -48,37 +51,43 @@ export default function SettingsPanel(props: Props) {
     api.channels().then((res) => {
       const first = res.channels?.[0];
       if (!alive || !first) return;
-      setChannel({
-        channel_id: first.id,
-        channel_name: displayChannelLabel({ resolved_display_name: first.display_name, channel_name: first.name, is_dm: first.type === 'D', kind: first.type }),
-        notify_enabled: first.notify_enabled !== 0, sound_enabled: first.sound_enabled === 1, is_alert: first.is_alert === 1,
-      });
+      setChannel({ channel_id: first.id, channel_name: displayChannelLabel({ resolved_display_name: first.display_name, channel_name: first.name, is_dm: first.type === 'D', kind: first.type }), notify_enabled: first.notify_enabled !== 0, sound_enabled: first.sound_enabled === 1, is_alert: first.is_alert === 1 });
     }).catch(() => {});
     return () => { alive = false; };
   }, [channelId, channelName]);
 
   useEffect(() => {
     let alive = true;
+    // W2-09: GET /settings/llm может вернуть { settings, has_token } — распаковываем res.settings || res.
     const loadLlm = callApi(['getLlmSettings', 'llmSettings'], 'GET', '/settings/llm').then((res) => {
-      if (alive && res && typeof res === 'object') { const d = res as Partial<LlmConfig>; setLlm((p) => ({ ...p, ...d, has_token: Boolean(d.has_token) })); }
+      if (alive && res && typeof res === 'object') { const d = ((res as { settings?: Partial<LlmConfig> }).settings ?? res) as Partial<LlmConfig>; setLlm((p) => ({ ...p, ...d, has_token: Boolean(d.has_token ?? (res as { has_token?: boolean }).has_token) })); }
     }).catch(() => {});
     const loadPolicy = callApi(['getNotificationPolicy', 'notificationPolicy'], 'GET', '/settings/notifications').then((res) => {
       if (alive && res && typeof res === 'object') setPolicy((p) => ({ ...p, ...(res as Partial<PolicySettings>) }));
     }).catch(() => {});
-    const loadMm = callApi([], 'GET', '/mm/session').then((res) => {
+    const loadMm = () => callApi([], 'GET', '/mm/session').then((res) => {
       if (alive && res && typeof res === 'object') setMmSession((p) => ({ ...p, ...(res as Partial<MmSessionState>) }));
     }).catch(() => {});
-    void Promise.all([loadLlm, loadPolicy, loadMm]);
+    void Promise.all([loadLlm, loadPolicy, loadMm()]);
+    // W2-09: SSE + Electron IPC — статус MM обновляется по mm.session.updated/mm.synced и core.ready.
+    const onEvent = (ev: unknown) => applyCoreSessionEvent(ev, setMmSession, setMmSyncMsg, () => void loadMm());
     const w = window as unknown as { mostiq?: { onCoreEvent?: (cb: (p: unknown) => void) => () => void } };
-    const unsub = w.mostiq?.onCoreEvent?.((ev: unknown) => applyCoreSessionEvent(ev, setMmSession, setMmSyncMsg));
-    return () => { alive = false; unsub?.(); };
+    const unsubIpc = w.mostiq?.onCoreEvent?.(onEvent);
+    const unsubSse = subscribeEvents(onEvent);
+    return () => { alive = false; unsubIpc?.(); unsubSse(); };
   }, []);
+
+  // W2-09 (AD-003): живой каталог /settings/llm/models при монтировании и смене пресета (base_url).
+  useEffect(() => {
+    let alive = true;
+    fetchLlmModels().then((r) => { if (alive) { setAvailableModels(r.models.map((m) => m.id)); setLlmAvailable(Boolean(r.llm_available)); } }).catch(() => {});
+    return () => { alive = false; };
+  }, [llm.base_url, llm.has_token]);
 
   const run = async (fn: () => Promise<void>) => { try { await fn(); setError(null); } catch (err) { setError(String(err)); } };
   const updateChannel = (patch: Partial<ChannelSettings>) => {
     const next = { ...channel, ...patch };
-    setChannel(next);
-    onChannelUpdated?.(next);
+    setChannel(next); onChannelUpdated?.(next);
     const id = next.channel_id || next.channel_name;
     if (!id) { setError('Сначала выберите тред или синхронизируйте каналы'); return; }
     void run(async () => { await callApi(['saveChannelSettings', 'updateChannelSettings'], 'PATCH', `/channels/${id}/notifications`, next, [id, next]); });
@@ -97,18 +106,13 @@ export default function SettingsPanel(props: Props) {
     const payload = tokenDraft.trim() ? { ...basePayload, token: tokenDraft.trim() } : basePayload;
     const saved = await callApi(['saveLlmSettings', 'updateLlmSettings'], 'PATCH', '/settings/llm', payload, [payload]) as Partial<LlmConfig>;
     setLlm((p) => ({ ...p, base_url: saved?.base_url ?? p.base_url, model: saved?.model ?? p.model, reasoning_effort: saved?.reasoning_effort ?? p.reasoning_effort, search_reasoning_effort: saved?.search_reasoning_effort !== undefined ? saved.search_reasoning_effort : p.search_reasoning_effort, token_source: saved?.token_source ?? p.token_source, has_token: Boolean(saved?.has_token || tokenDraft.trim() || p.has_token) }));
-    setTokenDraft('');
-    setTestResult('Настройки LLM сохранены');
+    setTokenDraft(''); setTestResult('Настройки LLM сохранены');
   });
   const testLlm = () => run(async () => {
     const payload = tokenDraft.trim() ? { ...llm, token: tokenDraft.trim() } : llm;
     const res = await callApi(['testLlmSettings'], 'POST', '/settings/llm/test', payload, [payload]) as { ok?: boolean; status?: number; error?: string; latency_ms?: number; available_models?: string[] };
     if (Array.isArray(res?.available_models) && res.available_models.length) setAvailableModels(res.available_models);
-    if (res?.ok !== false) {
-      setTestResult(`Подключение успешно${res?.available_models?.length ? ` · ${res.available_models.length} мод.` : ''}${res?.latency_ms != null ? ` · ${res.latency_ms} мс` : ''}`);
-    } else {
-      setTestResult(`Ошибка подключения: ${res?.error || (res?.status ? `HTTP ${res.status}` : 'проверьте URL, токен или EYE VPN')}`);
-    }
+    setTestResult(res?.ok !== false ? `Подключение успешно${res?.available_models?.length ? ` · ${res.available_models.length} мод.` : ''}${res?.latency_ms != null ? ` · ${res.latency_ms} мс` : ''}` : `Ошибка подключения: ${res?.error || (res?.status ? `HTTP ${res.status}` : 'проверьте URL, токен или EYE VPN')}`);
   });
   const onLogin = () => run(async () => {
     const mw = (window as unknown as { mostiq?: { mmAuthLogin?: (u: string) => Promise<{ ok?: boolean }> } }).mostiq;
@@ -116,14 +120,12 @@ export default function SettingsPanel(props: Props) {
     else { const res = await callApi([], 'GET', '/mm/session') as MmSessionState; setMmSession((p) => ({ ...p, ...res })); }
   });
   const onSync = () => run(async () => {
-    const res = await callApi([], 'POST', '/mm/sync', { maxChannels: 10 }) as { channels_synced?: number; posts_synced?: number };
-    setMmSyncMsg(`Синхронизировано: каналов ${res.channels_synced ?? 0}, постов ${res.posts_synced ?? 0}`);
+    const res = await callApi([], 'POST', '/mm/sync', { maxChannels: 10 }) as { channels_synced?: number; posts_synced?: number }; setMmSyncMsg(`Синхронизировано: каналов ${res.channels_synced ?? 0}, постов ${res.posts_synced ?? 0}`);
   });
   const onLogout = () => run(async () => {
     await (window as unknown as { mostiq?: { mmAuthLogout?: (u: string) => Promise<unknown> } }).mostiq?.mmAuthLogout?.(mmSession.mm_url);
     const res = await callApi([], 'DELETE', '/mm/session') as MmSessionState;
-    setMmSession((p) => ({ ...p, ...res, has_session: false, user: null }));
-    setMmSyncMsg('Сессия MM отключена');
+    setMmSession((p) => ({ ...p, ...res, has_session: false, user: null })); setMmSyncMsg('Сессия MM отключена');
   });
 
   const safeChannel = { ...channel, channel_name: channel.channel_name.trim() ? displayChannelLabel(channel.channel_name) : '' };
@@ -134,14 +136,14 @@ export default function SettingsPanel(props: Props) {
   const activeErr = uiSettings?.errorText ?? props.errorText ?? null;
   const onPreset = (id: string) => (uiSettings?.setPreset ? void uiSettings.setPreset(id) : props.onSelectPreset ? props.onSelectPreset(id) : (onThemeChange ?? noopThemeChange)(normalizeTheme(id)));
   return (
-    <section className="settings-panel" data-testid="settings-panel">
-      <AppearanceSection theme={normalizeTheme(uiSettings?.theme ?? theme ?? DEFAULT_UI_THEME)} appearance={activeAppearance} onAppearanceChange={uiSettings?.updateAppearance ?? props.onUpdateAppearance} statusText={uiSettings?.statusText ?? themeStatusText ?? null} degradedLegacyCore={activeDegraded} onResetToPreset={uiSettings?.resetToPreset ?? props.onResetToPreset} onChange={onPreset} overridesSlot={activeAppearance && activeSetOverride ? <OverrideEditor overrides={activeAppearance.overrides} onSetOverride={activeSetOverride} overridesEnabled={overridesEnabled} disabled={activeDegraded} saving={activeSaving} errorText={activeErr} /> : null} />
+    <section className="settings-panel" data-testid="settings-panel" data-llm-available={llmAvailable}>
+      <SettingsAccordion title="Внешний вид" defaultOpen testId="appearance-accordion"><AppearanceSection theme={normalizeTheme(uiSettings?.theme ?? theme ?? DEFAULT_UI_THEME)} appearance={activeAppearance} onAppearanceChange={uiSettings?.updateAppearance ?? props.onUpdateAppearance} statusText={uiSettings?.statusText ?? themeStatusText ?? null} degradedLegacyCore={activeDegraded} onResetToPreset={uiSettings?.resetToPreset ?? props.onResetToPreset} onChange={onPreset} overridesSlot={activeAppearance && activeSetOverride ? <OverrideEditor overrides={activeAppearance.overrides} onSetOverride={activeSetOverride} overridesEnabled={overridesEnabled} disabled={activeDegraded} saving={activeSaving} errorText={activeErr} /> : null} /></SettingsAccordion>
       {error && <p role="alert" className="error">{error}</p>}
-      <MmConnectionSection session={mmSession} syncMsg={mmSyncMsg} onUrlChange={(mm_url) => setMmSession((p) => ({ ...p, mm_url }))} onLogin={onLogin} onSync={onSync} onLogout={onLogout} />
-      <ChannelSection channel={safeChannel} onToggle={updateChannel} onDetectAlerts={detectAlerts} />
-      <PolicySection policy={policy} onChange={updatePolicy} />
-      <AntiNoiseSection threadId={threadId} channelName={channelName} run={run} />
-      <LlmSection llm={llm} tokenDraft={tokenDraft} availableModels={availableModels} testResult={testResult} onChange={(patch) => setLlm((p) => ({ ...p, ...patch }))} onTokenChange={setTokenDraft} onSave={saveLlm} onTest={testLlm} />
+      <SettingsAccordion title="Mattermost (Read-Only + OTP)" testId="mm-connection-accordion"><MmConnectionSection session={mmSession} syncMsg={mmSyncMsg} onUrlChange={(mm_url) => setMmSession((p) => ({ ...p, mm_url }))} onLogin={onLogin} onSync={onSync} onLogout={onLogout} /></SettingsAccordion>
+      <SettingsAccordion title="Канал" defaultOpen testId="channel-accordion"><ChannelSection channel={safeChannel} onToggle={updateChannel} onDetectAlerts={detectAlerts} /></SettingsAccordion>
+      <SettingsAccordion title="Политика уведомлений" testId="policy-accordion"><PolicySection policy={policy} onChange={updatePolicy} /></SettingsAccordion>
+      <SettingsAccordion title="Anti-Noise & Replay" defaultOpen testId="anti-noise-accordion"><AntiNoiseSection threadId={threadId} channelName={channelName} run={run} /></SettingsAccordion>
+      <SettingsAccordion title="LLM (GigaGateway)" defaultOpen testId="llm-accordion"><LlmSection llm={llm} tokenDraft={tokenDraft} availableModels={availableModels} testResult={testResult} onChange={(patch) => setLlm((p) => ({ ...p, ...patch }))} onTokenChange={setTokenDraft} onSave={saveLlm} onTest={testLlm} /></SettingsAccordion>
     </section>
   );
 }

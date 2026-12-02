@@ -68,13 +68,41 @@ export async function detectAlertChannels(
   return list<ChannelNotificationSetting>(raw, ['channels', 'items', 'results']);
 }
 
+function unwrapLlmSettings(payload: unknown): LlmSettings {
+  const root = (payload ?? {}) as Record<string, unknown>;
+  const nested = root.settings && typeof root.settings === 'object' && !Array.isArray(root.settings)
+    ? root.settings as Record<string, unknown>
+    : root;
+  const hasToken = typeof root.has_token === 'boolean' ? root.has_token : Boolean(nested.has_token);
+  const tokenSource = (root.token_source ?? nested.token_source) as LlmSettings['token_source'];
+  const llmAvailable = typeof root.llm_available === 'boolean'
+    ? root.llm_available
+    : (typeof nested.llm_available === 'boolean' ? nested.llm_available : undefined);
+  const llmStatusReason = root.llm_status_reason !== undefined
+    ? (root.llm_status_reason as string | null)
+    : (nested.llm_status_reason as string | null | undefined);
+  const llmCheckedAt = root.llm_checked_at !== undefined
+    ? (root.llm_checked_at as number | null)
+    : (nested.llm_checked_at as number | null | undefined);
+  return {
+    ...(nested as unknown as LlmSettings),
+    has_token: hasToken,
+    ...(tokenSource !== undefined ? { token_source: tokenSource } : {}),
+    ...(llmAvailable !== undefined ? { llm_available: llmAvailable } : {}),
+    ...(llmStatusReason !== undefined ? { llm_status_reason: llmStatusReason } : {}),
+    ...(llmCheckedAt !== undefined ? { llm_checked_at: llmCheckedAt } : {}),
+  };
+}
+
 export async function fetchLlmSettings(): Promise<LlmSettings> {
-  return fetchSettingsRecord<LlmSettings>('/settings/llm');
+  return unwrapLlmSettings(await apiFetch<unknown>('/settings/llm'));
 }
 
 export async function updateLlmSettings(patch: LlmSettingsUpdate): Promise<LlmSettings> {
-  return patchSettingsRecord<LlmSettings, LlmSettingsUpdate>('/settings/llm', patch);
+  return unwrapLlmSettings(await apiFetch<unknown>('/settings/llm', { method: 'PATCH', body: patch }));
 }
+
+export { fetchLlmModels } from './mmRealtime';
 
 export async function fetchUiSettings(): Promise<UiSettings> {
   return fetchSettingsRecord<UiSettings>('/settings/ui');

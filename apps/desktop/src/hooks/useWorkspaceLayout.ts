@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
-import { getBridge, type RightPanelTab, type WorkspaceSettings } from '../api';
+import { getBridge, type RightPanelTab, type WorkspaceSettings, type WorkspaceSettingsResult } from '../api';
 import { fetchWorkspaceSettings, patchWorkspaceSettings } from '../api/settings';
 import {
   LEFT_WIDTH_DEFAULT, LEFT_WIDTH_MAX, LEFT_WIDTH_MIN,
@@ -39,6 +39,18 @@ function readViewportWidth(el: HTMLElement | null): number {
   return typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 1280;
 }
 
+function normalizeTab(tab: unknown, fallback: RightPanelTab): RightPanelTab {
+  return tab === 'settings' || tab === 'passport' ? tab : fallback;
+}
+
+// A server result is only authoritative when its rev is not behind the local one
+// (stale in-flight fetches must never overwrite newer optimistic state).
+function acceptResult(res: WorkspaceSettingsResult, revRef: { current: number }): boolean {
+  if (res.rev < revRef.current) return false;
+  revRef.current = res.rev;
+  return true;
+}
+
 export function useWorkspaceLayout(containerRef: RefObject<HTMLElement | null>, coreReady = true) {
   const [settings, setSettings] = useState<WorkspaceSettings>(() => readLocalLayout());
   const [viewportWidth, setViewportWidth] = useState<number>(() => (typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 1280));
@@ -64,11 +76,12 @@ export function useWorkspaceLayout(containerRef: RefObject<HTMLElement | null>, 
     if (!coreReady) return;
     let alive = true;
     void fetchWorkspaceSettings().then((res) => {
-      if (!alive) return;
-      revRef.current = res.rev;
+      if (!alive || !acceptResult(res, revRef)) return;
       degradedRef.current = res.degraded_legacy_core;
       setDegraded(res.degraded_legacy_core);
-      const next = res.degraded_legacy_core ? readLocalLayout() : res.settings;
+      const local = settingsRef.current;
+      const src = res.degraded_legacy_core ? readLocalLayout() : res.settings;
+      const next: WorkspaceSettings = { ...src, active_right_tab: normalizeTab(src.active_right_tab, local.active_right_tab) };
       setSettings(next);
       applyVars(next.left_width, next.right_width, readViewportWidth(containerRef.current), next.right_panel_open);
     }).catch(() => {});
@@ -120,28 +133,37 @@ export function useWorkspaceLayout(containerRef: RefObject<HTMLElement | null>, 
     if (!draggingRef.current) applyVars(layout.left, layout.right, viewportWidth, settings.right_panel_open);
   }, [layout.left, layout.right, viewportWidth, settings.right_panel_open, applyVars]);
 
-  const commitPatch = useCallback(async (patch: Partial<WorkspaceSettings>, rollbackTo?: WorkspaceSettings) => {
+  const sendPatch = useCallback((patch: Partial<WorkspaceSettings>) => patchWorkspaceSettings({
+    ...patch, expected_rev: revRef.current, viewport_width: readViewportWidth(containerRef.current),
+  }), [containerRef]);
+
+  const applyServerSettings = useCallback((res: WorkspaceSettingsResult) => {
+    if (!acceptResult(res, revRef)) return;
+    setSettings((prev) => ({ ...prev, ...res.settings, active_right_tab: normalizeTab(res.settings.active_right_tab, prev.active_right_tab) }));
+  }, []);
+
+  const retryAfterConflict = useCallback(async (patch: Partial<WorkspaceSettings>): Promise<boolean> => {
+    try {
+      const fresh = await fetchWorkspaceSettings();
+      acceptResult(fresh, revRef);
+      applyServerSettings(await sendPatch(patch));
+      return true;
+    } catch { return false; }
+  }, [applyServerSettings, sendPatch]);
+
+  // Optimistic UI: never revert user choices on 409/error; keep local state and
+  // persist it locally so the next successful patch carries the intent forward.
+  const commitPatch = useCallback(async (patch: Partial<WorkspaceSettings>) => {
     const merged = { ...settingsRef.current, ...patch };
     setSettings(merged);
     if (degradedRef.current) { writeLocalLayout(merged); return; }
     try {
-      const res = await patchWorkspaceSettings({ ...patch, expected_rev: revRef.current, viewport_width: readViewportWidth(containerRef.current) });
-      revRef.current = res.rev;
-      setSettings(res.settings);
+      applyServerSettings(await sendPatch(patch));
     } catch (err) {
-      if (String(err).includes('409')) {
-        try {
-          const fresh = await fetchWorkspaceSettings();
-          revRef.current = fresh.rev;
-          const retry = await patchWorkspaceSettings({ ...patch, expected_rev: fresh.rev, viewport_width: readViewportWidth(containerRef.current) });
-          revRef.current = retry.rev;
-          setSettings(retry.settings);
-          return;
-        } catch { /* fallback below */ }
-      }
-      if (rollbackTo) setSettings(rollbackTo);
+      if (String(err).includes('409') && await retryAfterConflict(patch)) return;
+      writeLocalLayout(settingsRef.current);
     }
-  }, [containerRef]);
+  }, [applyServerSettings, retryAfterConflict, sendPatch]);
 
   const startDrag = useCallback((side: 'left' | 'right', e: ReactPointerEvent<HTMLElement>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
@@ -184,7 +206,7 @@ export function useWorkspaceLayout(containerRef: RefObject<HTMLElement | null>, 
       target.removeEventListener('lostpointercapture', finish);
       try { if (target.hasPointerCapture?.(e.pointerId)) target.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
       if (pendingWidth !== startWidth) {
-        void commitPatch(side === 'left' ? { left_width: pendingWidth } : { right_width: pendingWidth }, prevSnapshot);
+        void commitPatch(side === 'left' ? { left_width: pendingWidth } : { right_width: pendingWidth });
       }
     };
 
@@ -200,21 +222,20 @@ export function useWorkspaceLayout(containerRef: RefObject<HTMLElement | null>, 
     const max = side === 'left' ? LEFT_WIDTH_MAX : RIGHT_WIDTH_MAX;
     const cur = side === 'left' ? prev.left_width : prev.right_width;
     const next = clampNumber(cur + delta, min, max, cur);
-    if (next !== cur) void commitPatch(side === 'left' ? { left_width: next } : { right_width: next }, prev);
+    if (next !== cur) void commitPatch(side === 'left' ? { left_width: next } : { right_width: next });
   }, [commitPatch]);
 
   const resetWidth = useCallback((side: 'left' | 'right') => {
-    const prev = settingsRef.current;
     const def = side === 'left' ? LEFT_WIDTH_DEFAULT : RIGHT_WIDTH_DEFAULT;
-    void commitPatch(side === 'left' ? { left_width: def } : { right_width: def }, prev);
+    void commitPatch(side === 'left' ? { left_width: def } : { right_width: def });
   }, [commitPatch]);
 
   const setRightPanelOpen = useCallback((open: boolean) => {
-    void commitPatch({ right_panel_open: open }, settingsRef.current);
+    void commitPatch({ right_panel_open: open });
   }, [commitPatch]);
 
   const setActiveRightTab = useCallback((tab: RightPanelTab) => {
-    void commitPatch({ active_right_tab: tab, right_panel_open: true }, settingsRef.current);
+    void commitPatch({ active_right_tab: tab, right_panel_open: true });
   }, [commitPatch]);
 
   return {

@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { prepareMmSend, sendMmMessage } from '../src/mm-send.js';
 import {
   openDatabase,
   saveMmSession,
@@ -241,5 +243,35 @@ test('needs_reply: only DM, mention or reply to me (ignores channel is_following
   assert.ok(tv.passport.gist.includes('привет! глянь MR'));
   assert.ok(tv.passport.next_step.includes('Вы уже ответили'));
   assert.ok(tv.passport.tags.includes('MR'));
+  db.close();
+});
+
+test('AD-001: prepareMmSend по SQLite и fail-closed sendMmMessage (без секрета -> 403 MM_SEND_IPC_REQUIRED)', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mostiq-mm-send-'));
+  const { db } = openDatabase({ dataDir: dir });
+  db.prepare("INSERT INTO meta(key,value) VALUES('me_user_id','me1') ON CONFLICT(key) DO UPDATE SET value='me1'").run();
+  db.prepare("INSERT INTO users(id,username,first_name,last_name) VALUES('me1','alice','Alice','A'),('u2','bob','Bob','B')").run();
+  db.prepare("INSERT INTO channels(id,type,name,resolved_display_name) VALUES('cdm','D','me1__u2','Bob B')").run();
+  db.prepare("INSERT INTO threads(id,channel_id,root_post_id,author_id,title,reply_count,participants_json,first_post_at,last_post_at,unread_count,mentions_count,is_following) VALUES('t1','cdm','p1','u2','DM',1,'[]',10,10,0,0,0)").run();
+  const prep = prepareMmSend(db, { thread_id: 't1', text: 'Привет Бобу' });
+  assert.equal(prep.channel_id, 'cdm');
+  assert.equal(prep.root_id, 'p1');
+  assert.equal(prep.recipient_label, 'Bob B');
+  let networkCalls = 0;
+  const countingFetch = async () => { networkCalls += 1; return new Response(JSON.stringify({ id: 'p_new', channel_id: 'cdm', root_id: 'p1', user_id: 'me1', create_at: 20, message: 'Привет Бобу' }), { status: 201 }); };
+  await assert.rejects(
+    () => sendMmMessage(db, dir, { confirm_token: prep.confirm_token, confirmed: true, text: 'Привет Бобу' }, { env: {}, fetchImpl: countingFetch }),
+    (err) => err.status === 403 && err.code === 'MM_SEND_IPC_REQUIRED',
+  );
+  await assert.rejects(
+    () => sendMmMessage(db, dir, { confirm_token: prep.confirm_token, confirmed: true, text: 'Привет Бобу' }, { env: { MM_SEND_IPC_SECRET: 'sec' }, consentHeader: 'bad', fetchImpl: countingFetch }),
+    (err) => err.status === 403 && err.code === 'MM_SEND_CONSENT_REQUIRED',
+  );
+  assert.equal(networkCalls, 0);
+  const prep2 = prepareMmSend(db, { thread_id: 't1', text: 'Привет Бобу' });
+  const sig = createHmac('sha256', 'sec').update(`${prep2.confirm_token}:${prep2.channel_id}:${prep2.root_id}:${prep2.text_sha256}`).digest('hex');
+  const sent = await sendMmMessage(db, dir, { confirm_token: prep2.confirm_token, confirmed: true, text: 'Привет Бобу' }, { env: { MM_SEND_IPC_SECRET: 'sec' }, consentHeader: sig, fetchImpl: countingFetch });
+  assert.equal(sent.ok, true);
+  assert.equal(networkCalls, 1);
   db.close();
 });

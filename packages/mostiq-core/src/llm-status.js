@@ -1,0 +1,200 @@
+// LlmHealthMonitor: SSOT доступности LLM (AD-003), живой каталог /models и SSE-событие llm.status.
+import { safeLlmFetch } from './egress-policy.js';
+import { redactSecrets } from './llm-reasoning.js';
+import {
+  readLlmConfig,
+  readLlmToken,
+  GIGAGATEWAY_BASE_URL,
+  GIGAGATEWAY_DEFAULT_MODEL,
+} from './llm-settings.js';
+import { str, clampInt } from './util.js';
+
+export const LLM_PROBE_TIMEOUT_MS = 10000;
+export const LLM_MODELS_LIMIT = 200;
+
+const toModelId = (item) => str(typeof item === 'string' ? item : item?.id).trim();
+
+// Выбор модели по умолчанию БЕЗ зашитого 404 ID: saved -> Kimi-K2.6 -> первый доступный ID из /models.
+export function pickDefaultModel(models, savedModel = '') {
+  const list = Array.isArray(models) ? models.map(toModelId).filter(Boolean) : [];
+  const saved = str(savedModel).trim();
+  if (saved && list.includes(saved)) return saved;
+  if (list.includes(GIGAGATEWAY_DEFAULT_MODEL)) return GIGAGATEWAY_DEFAULT_MODEL;
+  return list[0] || '';
+}
+
+function initialSnapshot(cfg = null) {
+  return {
+    llm_available: false,
+    reason: 'LLM_NOT_CHECKED',
+    llm_status_reason: 'LLM_NOT_CHECKED',
+    models: [],
+    default_model: str(cfg?.model),
+    base_url: str(cfg?.base_url),
+    model: str(cfg?.model),
+    checked_at: 0,
+    llm_checked_at: null,
+    latency_ms: 0,
+  };
+}
+
+export class LlmHealthMonitor {
+  #state;
+  #deps;
+  #inflight = null;
+  #abortCtrl = null;
+
+  constructor(deps = {}) {
+    this.#deps = deps;
+    this.#state = initialSnapshot(this.#readConfig());
+  }
+
+  #readConfig(opts = {}) {
+    const deps = this.#deps;
+    const base = deps.db
+      ? readLlmConfig(deps.db, deps.env)
+      : {
+        base_url: str(deps.baseUrl || deps.env?.MM_LLM_BASE_URL || GIGAGATEWAY_BASE_URL),
+        model: str(deps.model || deps.env?.MM_LLM_MODEL || GIGAGATEWAY_DEFAULT_MODEL),
+        timeout_ms: LLM_PROBE_TIMEOUT_MS,
+      };
+    return {
+      ...base,
+      base_url: str(opts.baseUrl ?? opts.base_url ?? base.base_url).trim(),
+      model: str(opts.model ?? base.model).trim(),
+    };
+  }
+
+  getSnapshot() {
+    const s = this.#state;
+    return {
+      llm_available: s.llm_available,
+      reason: s.reason,
+      llm_status_reason: s.llm_status_reason,
+      models: [...s.models],
+      available_models: [...s.models],
+      default_model: s.default_model,
+      recommended_model: s.default_model || null,
+      base_url: s.base_url,
+      model: s.model,
+      checked_at: s.checked_at,
+      llm_checked_at: s.llm_checked_at,
+      latency_ms: s.latency_ms,
+    };
+  }
+
+  // Одиночная проба /models: параллельные вызовы без override разделяют один inflight-запрос.
+  async probe(opts = {}) {
+    const hasOverride = Boolean(opts && (opts.baseUrl || opts.base_url || opts.token !== undefined || opts.fetchImpl));
+    if (hasOverride) return this.#runProbe(opts);
+    if (!this.#inflight) {
+      this.#inflight = this.#runProbe().finally(() => { this.#inflight = null; });
+    }
+    return this.#inflight;
+  }
+
+  check(opts = {}) {
+    return this.probe(opts);
+  }
+
+  invalidate() {
+    this.#state = initialSnapshot(this.#readConfig());
+  }
+
+  stop() {
+    if (this.#abortCtrl) {
+      this.#abortCtrl.abort(new Error('LLM_MONITOR_STOPPED'));
+      this.#abortCtrl = null;
+    }
+  }
+
+  async listModels(opts = {}) {
+    const snap = await this.probe(opts);
+    return {
+      ok: snap.llm_available,
+      models: [...snap.models],
+      available_models: [...snap.models],
+      default_model: snap.default_model,
+      recommended_model: snap.default_model || null,
+      base_url: snap.base_url,
+      llm_available: snap.llm_available,
+      llm_status_reason: snap.llm_status_reason,
+      llm_checked_at: snap.llm_checked_at,
+      ...(snap.reason ? { reason: snap.reason, error: snap.reason } : {}),
+    };
+  }
+
+  async #runProbe(opts = {}) {
+    const deps = this.#deps;
+    const cfg = this.#readConfig(opts);
+    const now = typeof deps.now === 'function' ? deps.now : Date.now;
+    const t0 = now();
+    try {
+      const models = await this.#fetchModels(cfg, opts);
+      const at = now();
+      this.#state = {
+        llm_available: true, reason: '', llm_status_reason: null, models,
+        default_model: pickDefaultModel(models, cfg.model),
+        base_url: cfg.base_url, model: cfg.model,
+        checked_at: at, llm_checked_at: at, latency_ms: Math.max(0, at - t0),
+      };
+    } catch (err) {
+      const at = now();
+      const reason = redactSecrets(str(err?.message) || String(err)).slice(0, 200) || 'LLM_UNAVAILABLE';
+      this.#state = {
+        llm_available: false, reason, llm_status_reason: reason,
+        models: [], default_model: '',
+        base_url: cfg.base_url, model: cfg.model,
+        checked_at: at, llm_checked_at: at, latency_ms: Math.max(0, at - t0),
+      };
+    }
+    const snap = this.getSnapshot();
+    if (typeof deps.emit === 'function') deps.emit('llm.status', snap);
+    return snap;
+  }
+
+  async #fetchModels(cfg, opts = {}) {
+    if (!cfg.base_url) throw new Error('LLM_BASE_URL_EMPTY');
+    const token = opts.token !== undefined
+      ? str(opts.token).trim()
+      : await readLlmToken({ ...this.#deps, baseUrl: cfg.base_url });
+    const headers = token ? { authorization: `Bearer ${token}` } : {};
+    const url = `${cfg.base_url.replace(/[/]+$/, '')}/models`;
+    const timeoutMs = Math.min(clampInt(cfg.timeout_ms, 500, 60000, LLM_PROBE_TIMEOUT_MS), LLM_PROBE_TIMEOUT_MS);
+    const fetchFn = opts.fetchImpl || this.#deps.llmModelsFetch || this.#deps.fetchImpl;
+    const ctrl = new AbortController();
+    this.#abortCtrl = ctrl;
+    const timer = setTimeout(() => ctrl.abort(new Error('LLM_PROBE_TIMEOUT')), timeoutMs);
+    if (typeof timer.unref === 'function') timer.unref();
+    try {
+      const res = fetchFn
+        ? await fetchFn(url, { method: 'GET', headers, signal: ctrl.signal })
+        : await safeLlmFetch(url, { method: 'GET', headers, signal: ctrl.signal }, { timeoutMs });
+      if (!res || res.ok === false) {
+        const suffix = res?.status === 401 ? ' — проверьте API-токен' : '';
+        throw new Error(`LLM /models: HTTP ${res ? res.status : 'нет ответа'}${suffix}`);
+      }
+      const body = typeof res.json === 'function' ? await res.json() : null;
+      const rawList = Array.isArray(body?.data) ? body.data : (Array.isArray(body?.models) ? body.models : []);
+      return [...new Set(rawList.map(toModelId).filter(Boolean))].slice(0, LLM_MODELS_LIMIT);
+    } finally {
+      clearTimeout(timer);
+      if (this.#abortCtrl === ctrl) this.#abortCtrl = null;
+    }
+  }
+}
+
+// Реестр мониторов на БД (WeakMap, без module-level mutable state вне привязки к владельцу БД).
+const sharedMonitors = new WeakMap();
+
+export function getLlmMonitor(deps = {}) {
+  if (deps.llmMonitor) return deps.llmMonitor;
+  if (!deps.db) return null;
+  if (!sharedMonitors.has(deps.db)) sharedMonitors.set(deps.db, new LlmHealthMonitor(deps));
+  return sharedMonitors.get(deps.db);
+}
+
+export function getLlmStatusSnapshot(deps = {}) {
+  const monitor = deps.llmMonitor || (deps.db ? sharedMonitors.get(deps.db) : null);
+  return monitor ? monitor.getSnapshot() : initialSnapshot(deps.db ? readLlmConfig(deps.db, deps.env) : null);
+}

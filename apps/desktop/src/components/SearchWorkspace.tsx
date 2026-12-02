@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import type { SearchHit } from '../api';
+import { useLlmAvailability } from '../hooks/useLlmAvailability';
 import { displayThreadTitle } from '../lib/displayLabel';
 
 export type SearchHitItem = SearchHit & {
@@ -11,6 +12,8 @@ export type SearchHitItem = SearchHit & {
 interface Props {
   query: string;
   llmAssist: boolean;
+  llmAvailable?: boolean;
+  llmStatusReason?: string | null;
   fastMode?: boolean;
   latencyMs?: number | null;
   hits: SearchHitItem[];
@@ -36,11 +39,18 @@ function groupHits(hits: SearchHitItem[]) {
 }
 
 export default function SearchWorkspace({
-  query, llmAssist, fastMode = false, latencyMs = null, hits, llmAnswer, visitedIds,
+  query, llmAssist, llmAvailable, llmStatusReason, fastMode = false, latencyMs = null, hits, llmAnswer, visitedIds,
   loading, error, focusSignal, inputRef, onQueryChange, onLlmAssistChange, onSelectHit,
 }: Props) {
   const localRef = useRef<HTMLInputElement | null>(null);
   const resolvedRef = inputRef ?? localRef;
+  const availability = useLlmAvailability();
+  const resolvedLlmAvailable = llmAvailable ?? availability.llmAvailable;
+  const resolvedLlmReason = llmStatusReason !== undefined ? llmStatusReason : availability.llmStatusReason;
+  const llmDisabled = !resolvedLlmAvailable;
+  const llmTitle = llmDisabled
+    ? (resolvedLlmReason || 'LLM недоступен — ассистент поиска отключён')
+    : undefined;
 
   useEffect(() => {
     if (focusSignal > 0) resolvedRef.current?.focus();
@@ -61,17 +71,19 @@ export default function SearchWorkspace({
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
         />
-        <label className="field-inline">
+        <label className="field-inline" title={llmTitle}>
           <input
             type="checkbox"
             data-testid="center-search-llm"
             aria-label="LLM-ассистент поиска"
             checked={llmAssist}
+            disabled={llmDisabled}
+            title={llmTitle}
             onChange={(event) => onLlmAssistChange(event.target.checked)}
           />
           LLM-ассистент
         </label>
-        {llmAssist && fastMode && (
+        {llmAssist && !llmDisabled && fastMode && (
           <span className="badge search-fast-badge" data-testid="search-fast-badge">Быстрый режим</span>
         )}
         {latencyMs != null && (

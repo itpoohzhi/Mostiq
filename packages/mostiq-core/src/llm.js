@@ -1,6 +1,7 @@
 import { readLlmToken, hasLlmToken, writeLlmToken, deleteLlmToken } from './secret-store.js';
 import { safeLlmFetch, assertSafeLlmUrl } from './egress-policy.js';
 import { getAppSetting } from './notification-settings.js';
+import { GIGAGATEWAY_BASE_URL, GIGAGATEWAY_DEFAULT_MODEL } from './llm-settings.js';
 import {
   DEFAULT_GLOBAL_REASONING_EFFORT,
   DEFAULT_ENRICH_TIMEOUT_MS,
@@ -13,23 +14,30 @@ import {
   createDeadlineBudget,
 } from './llm-reasoning.js';
 import {
-  applyLlmSuggestion, ensurePassport, getPassport, setLastEnrichedPostSeq, PASSPORT_STATUSES,
+  applyLlmSuggestion,
+  ensurePassport,
+  getPassport,
+  setLastEnrichedPostSeq,
+  clampSummaryPostsLimit,
+  PASSPORT_SUMMARY_DEFAULT,
 } from './passport.js';
+import { buildPassportPrompt, PASSPORT_HEAD_POSTS } from './passport-prompt.js';
 import { hasUsersTable } from './passport-auto.js';
 import { resolveDataDir } from './paths.js';
 import { str, num, preview, toStringArray, fail } from './util.js';
 
 const sharedStripCache = createEffortStripCache();
 
-export const DEFAULT_LLM_URL = 'http://127.0.0.1:1234/v1';
+export const DEFAULT_LLM_URL = GIGAGATEWAY_BASE_URL;
 export const DEFAULT_LLM_BASE_URL = DEFAULT_LLM_URL;
+export const DEFAULT_LLM_MODEL = GIGAGATEWAY_DEFAULT_MODEL;
 export { assertSafeLlmUrl as assertLoopback };
 
 function ensureConfigTable(db) {
   db.exec(`CREATE TABLE IF NOT EXISTS llm_config (
     id INTEGER PRIMARY KEY CHECK(id = 1),
     base_url TEXT NOT NULL DEFAULT '${DEFAULT_LLM_URL}',
-    model TEXT NOT NULL DEFAULT 'local-model',
+    model TEXT NOT NULL DEFAULT '${DEFAULT_LLM_MODEL}',
     auto_enrich_enabled INTEGER NOT NULL DEFAULT 0,
     auto_enrich_interval_min INTEGER NOT NULL DEFAULT 30,
     search_assist_enabled INTEGER NOT NULL DEFAULT 0
@@ -39,7 +47,7 @@ function ensureConfigTable(db) {
 function configRow(db) {
   ensureConfigTable(db);
   return db.prepare('SELECT * FROM llm_config WHERE id=1').get()
-    || { base_url: DEFAULT_LLM_URL, model: 'local-model', auto_enrich_enabled: 0,
+    || { base_url: DEFAULT_LLM_URL, model: DEFAULT_LLM_MODEL, auto_enrich_enabled: 0,
       auto_enrich_interval_min: 30, search_assist_enabled: 0 };
 }
 
@@ -48,7 +56,7 @@ export function getLlmConfig(db, dataDir) {
   const dir = dataDir || resolveDataDir();
   return {
     base_url: str(row.base_url, DEFAULT_LLM_URL),
-    model: str(row.model, 'local-model'),
+    model: str(row.model, DEFAULT_LLM_MODEL),
     auto_enrich_enabled: !!num(row.auto_enrich_enabled),
     auto_enrich_interval_min: num(row.auto_enrich_interval_min, 30),
     search_assist_enabled: !!num(row.search_assist_enabled),
@@ -101,7 +109,7 @@ export function createLlmClient({
   const base = url.toString().replace(/\/+$/, '');
   const key = apiKey === undefined
     ? (dataDir ? readLlmToken(dataDir) : '') : str(apiKey);
-  const resolvedModel = str(model || appCfg.model || legacyCfg?.model || env.MM_LLM_MODEL || 'local-model');
+  const resolvedModel = str(model || appCfg.model || legacyCfg?.model || env.MM_LLM_MODEL || DEFAULT_LLM_MODEL);
   const globalEffort = normalizeReasoningEffort(appCfg.reasoning_effort, { fallback: DEFAULT_GLOBAL_REASONING_EFFORT });
   const defaultTimeout = num(timeoutMs, num(appCfg.timeout_ms, DEFAULT_ENRICH_TIMEOUT_MS));
 
@@ -172,16 +180,8 @@ export async function testLlmConnection({ db, dataDir, fetchImpl, lookupImpl } =
   return { ok: true, status: response.status, has_token: config.has_token };
 }
 
-export function buildEnrichMessages(thread, posts, passport) {
-  const transcript = posts.map((post) => (
-    `${post.author_name || post.user_id || 'unknown'}: ${str(post.message).slice(0, 600)}`
-  )).join('\n').slice(0, 12000);
-  const system = 'Ты аналитик корпоративных обсуждений. Отвечай кратко на русском языке СТРОГО одним JSON-объектом без длинных рассуждений. '
-    + 'Ключи: title, gist, pain_points, tags, points, status, owner, next_step, decisions, next_steps. '
-    + `status должен быть одним из: ${PASSPORT_STATUSES.join(', ')}.`;
-  const user = `Канал: ${thread.channel_id}\nТекущий заголовок: ${passport.title || '(нет)'}\n`
-    + `Переписка:\n${transcript}`;
-  return [{ role: 'system', content: system }, { role: 'user', content: user }];
+export function buildEnrichMessages(thread, posts, passport, options = {}) {
+  return buildPassportPrompt(thread, posts, passport, options);
 }
 
 export function parseSuggestion(text) {
@@ -193,7 +193,8 @@ export function parseSuggestion(text) {
       const obj = JSON.parse(raw.slice(from, to + 1));
       return {
         title: str(obj.title).slice(0, 120),
-        gist: str(obj.gist),
+        overview: str(obj.overview ?? obj.general_description).trim(),
+        gist: str(obj.gist).trim(),
         pain_points: toStringArray(obj.pain_points),
         tags: toStringArray(obj.tags),
         points: obj.points,
@@ -209,47 +210,76 @@ export function parseSuggestion(text) {
   }
   const firstLine = raw.split(/\r?\n/).find((line) => line.trim()) || '';
   return {
-    title: preview(firstLine, 80), gist: preview(raw, 500), pain_points: [], tags: [],
+    title: preview(firstLine, 80), overview: '', gist: preview(raw, 500), pain_points: [], tags: [],
     points: [], status: 'triaged', owner: '', next_step: '', decisions: [], next_steps: [],
   };
 }
 
-export async function enrichThread(db, threadId, { client, now = Date.now(), maxPosts = 60, force = false } = {}) {
+function resolveSummaryWindow(db, options = {}) {
+  const explicit = options.summaryWindowPosts ?? options.summary_window_posts
+    ?? options.summaryPostsLimit ?? options.summary_posts_limit ?? options.maxPosts;
+  if (explicit !== undefined && explicit !== null) return clampSummaryPostsLimit(explicit);
+  try {
+    const appCfg = getAppSetting(db, 'llm_settings', {}) || {};
+    return clampSummaryPostsLimit(appCfg.passport_summary_posts, PASSPORT_SUMMARY_DEFAULT);
+  } catch {
+    return PASSPORT_SUMMARY_DEFAULT;
+  }
+}
+
+function loadEnrichPosts(db, threadId, windowLimit) {
+  const stats = db.prepare('SELECT COUNT(*) AS cnt, COALESCE(MAX(seq), 0) AS max_seq FROM posts WHERE thread_id = ?').get(threadId);
+  const totalPosts = num(stats?.cnt);
+  const maxSeq = num(stats?.max_seq);
+  if (!totalPosts) return { totalPosts: 0, maxSeq: 0, headPosts: [], recentPosts: [] };
+  const authorExpr = "COALESCE(NULLIF(TRIM(COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')), ''), NULLIF(TRIM(u.display_name), ''), u.username, p.user_id)";
+  const withUsers = hasUsersTable(db);
+  const headSql = withUsers
+    ? `SELECT p.*, ${authorExpr} AS author_name FROM posts p LEFT JOIN users u ON u.id = p.user_id WHERE p.thread_id = ? ORDER BY p.seq ASC, p.create_at ASC LIMIT ?`
+    : 'SELECT * FROM posts WHERE thread_id = ? ORDER BY seq ASC, create_at ASC LIMIT ?';
+  const recentSql = withUsers
+    ? `SELECT p.*, ${authorExpr} AS author_name FROM posts p LEFT JOIN users u ON u.id = p.user_id WHERE p.thread_id = ? ORDER BY p.seq DESC, p.create_at DESC LIMIT ?`
+    : 'SELECT * FROM posts WHERE thread_id = ? ORDER BY seq DESC, create_at DESC LIMIT ?';
+  return {
+    totalPosts,
+    maxSeq,
+    headPosts: db.prepare(headSql).all(threadId, PASSPORT_HEAD_POSTS),
+    recentPosts: db.prepare(recentSql).all(threadId, windowLimit).reverse(),
+  };
+}
+
+export async function enrichThread(db, threadId, options = {}) {
+  const { client, now = Date.now(), force = false } = options;
   const id = str(threadId);
   const thread = db.prepare('SELECT * FROM threads WHERE id = ?').get(id);
   if (!thread) throw fail(404, 'THREAD_NOT_FOUND', `Тред ${id} не найден`);
-  if (!client || typeof client.chat !== 'function') {
-    throw fail(400, 'LLM_CLIENT_REQUIRED', 'Нужен LLM-клиент');
-  }
+  if (!client || typeof client.chat !== 'function') throw fail(400, 'LLM_CLIENT_REQUIRED', 'Нужен LLM-клиент');
   const passport = ensurePassport(db, id, { now });
   const since = num(passport.last_enriched_post_seq);
-  const limit = num(maxPosts, 60);
-  const authorExpr = `COALESCE(NULLIF(TRIM(COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')), ''), NULLIF(TRIM(u.display_name), ''), u.username, p.user_id)`;
-  const postsSql = hasUsersTable(db)
-    ? `SELECT p.*, ${authorExpr} AS author_name FROM posts p LEFT JOIN users u ON u.id = p.user_id WHERE p.thread_id = ? AND p.seq > ? ORDER BY p.seq, p.create_at LIMIT ?`
-    : 'SELECT * FROM posts WHERE thread_id = ? AND seq > ? ORDER BY seq, create_at LIMIT ?';
-  let posts = db.prepare(postsSql).all(id, since, limit);
-  if (!posts.length && force) {
-    const latestSql = hasUsersTable(db)
-      ? `SELECT p.*, ${authorExpr} AS author_name FROM posts p LEFT JOIN users u ON u.id = p.user_id WHERE p.thread_id = ? ORDER BY p.seq DESC, p.create_at DESC LIMIT ?`
-      : 'SELECT * FROM posts WHERE thread_id = ? ORDER BY seq DESC, create_at DESC LIMIT ?';
-    posts = db.prepare(latestSql).all(id, limit).reverse();
+  const windowLimit = resolveSummaryWindow(db, options);
+  const { totalPosts, maxSeq, headPosts, recentPosts } = loadEnrichPosts(db, id, windowLimit);
+  if (!totalPosts || (!force && maxSeq <= since)) {
+    return { thread_id: id, passport: getPassport(db, id), skipped: true };
   }
-  if (!posts.length) return { thread_id: id, passport: getPassport(db, id), skipped: true };
 
-  const reply = await client.chat({ messages: buildEnrichMessages(thread, posts, passport) });
-  const applied = applyLlmSuggestion(db, id, parseSuggestion(reply.content), {
-    now, model: reply.model,
+  const messages = buildEnrichMessages(thread, recentPosts, passport, {
+    headPosts, summaryWindowPosts: windowLimit, totalPosts,
   });
-  const lastSeq = Math.max(...posts.map((post) => num(post.seq)));
-  const updated = setLastEnrichedPostSeq(db, id, lastSeq, { now });
+  const reply = await client.chat({ messages });
+  const parsed = parseSuggestion(reply.content);
+  const suggestion = {
+    ...parsed,
+    ...(parsed.overview ? {} : { overview: undefined }),
+    ...(parsed.gist ? {} : { gist: undefined }),
+  };
+  const applied = applyLlmSuggestion(db, id, suggestion, {
+    now, model: reply.model, summaryPostsLimit: windowLimit,
+  });
+  const updated = setLastEnrichedPostSeq(db, id, maxSeq, { now });
   return {
-    thread_id: id,
-    passport: updated || applied.passport,
-    suggested_title: applied.suggested_title,
-    title_applied: applied.title_applied,
-    title_protected: applied.title_protected,
-    llm_model: reply.model,
-    last_enriched_post_seq: lastSeq,
+    thread_id: id, passport: updated || applied.passport,
+    suggested_title: applied.suggested_title, title_applied: applied.title_applied,
+    title_protected: applied.title_protected, llm_model: reply.model,
+    last_enriched_post_seq: maxSeq, summary_posts_limit: windowLimit,
   };
 }

@@ -10,6 +10,8 @@ const COLUMN_MIGRATIONS = [
   ['thread_passports', 'points_json', "ALTER TABLE thread_passports ADD COLUMN points_json TEXT NOT NULL DEFAULT '[]'"],
   ['thread_passports', 'manual_fields_json', "ALTER TABLE thread_passports ADD COLUMN manual_fields_json TEXT NOT NULL DEFAULT '[]'"],
   ['thread_passports', 'last_enriched_post_seq', 'ALTER TABLE thread_passports ADD COLUMN last_enriched_post_seq INTEGER NOT NULL DEFAULT 0'],
+  ['thread_passports', 'overview', "ALTER TABLE thread_passports ADD COLUMN overview TEXT NOT NULL DEFAULT ''"],
+  ['thread_passports', 'summary_posts_limit', 'ALTER TABLE thread_passports ADD COLUMN summary_posts_limit INTEGER NOT NULL DEFAULT 20'],
   ['notification_events', 'decision_json', "ALTER TABLE notification_events ADD COLUMN decision_json TEXT NOT NULL DEFAULT '{}'"],
 ];
 

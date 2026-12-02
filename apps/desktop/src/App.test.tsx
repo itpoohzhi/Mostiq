@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import App from './App';
 import { installMockBridge } from './test/mm-bridge-mock';
@@ -10,8 +10,13 @@ function renderApp() {
   return mock;
 }
 
+afterEach(() => {
+  delete window.mostiq;
+  delete window.desktopApi;
+});
+
 describe('Триаж, Workspace и Side Panel вкладки', () => {
-  it('показывает Каналы №1, 6 вкладок inbox (с Треды) и Поиск в NavTabs; Паспорт справа', async () => {
+  it('показывает Каналы №1, 6 вкладок inbox (с Треды) и Поиск в NavTabs; TopBar без ThemeQuickToggle; Паспорт справа', async () => {
     const mock = renderApp();
     const navTabs = within(document.querySelector('.tabs') as HTMLElement).getAllByRole('tab');
     expect(navTabs.map((t) => t.textContent)).toEqual([
@@ -20,6 +25,7 @@ describe('Триаж, Workspace и Side Panel вкладки', () => {
     expect(navTabs[0].getAttribute('data-testid')).toBe('toggle-channels-btn');
     expect(navTabs[0].getAttribute('aria-selected')).toBe('false');
     expect(screen.getByTestId('nav-tab-needs_reply').getAttribute('aria-selected')).toBe('true');
+    expect(screen.queryByTestId('theme-quick-toggle')).toBeNull();
 
     const sidePanel = screen.getByTestId('side-panel');
     const sideTabs = within(sidePanel).getAllByRole('tab');
@@ -58,7 +64,7 @@ describe('Триаж, Workspace и Side Panel вкладки', () => {
 });
 
 describe('Slim Header & Панель Паспорта с кликабельными ссылками', () => {
-  it('редактирует паспорт, защищает title_locked и открывает https-ссылку через IPC', async () => {
+  it('редактирует паспорт (incl. overview/окно), защищает title_locked и открывает https-ссылку через IPC', async () => {
     const openSpy = vi.fn().mockResolvedValue({ ok: true });
     window.desktopApi = { openExternal: openSpy };
     const mock = renderApp();
@@ -72,11 +78,13 @@ describe('Slim Header & Панель Паспорта с кликабельны�
 
     const panel = await screen.findByTestId('passport-panel');
     expect(within(panel).getByTestId('passport-summary-view')).toBeTruthy();
+    expect(within(panel).getByTestId('passport-overview').textContent).toContain('Общий контекст выпуска SDK 2.0');
+    expect(within(panel).getByTestId('passport-gist').textContent).toContain('Суть (последние 20 сообщений)');
     expect(within(panel).getByTestId('passport-place').textContent).toBe('sdk-dev');
 
     fireEvent.click(within(panel).getByTestId('passport-edit-btn'));
-    const title = within(panel).getByLabelText('Заголовок треда') as HTMLInputElement;
-    fireEvent.change(title, { target: { value: 'Мой релиз SDK' } });
+    fireEvent.change(within(panel).getByLabelText('Заголовок треда'), { target: { value: 'Мой релиз SDK' } });
+    fireEvent.change(within(panel).getByLabelText('Общее описание'), { target: { value: 'Обновлённый контекст SDK' } });
     fireEvent.change(within(panel).getByLabelText('Ответственный'), { target: { value: '@ivan' } });
     fireEvent.change(within(panel).getByLabelText('Следующий шаг'), { target: { value: 'Проверить https://docs.example.test/sdk' } });
     fireEvent.change(within(panel).getByLabelText('Теги'), { target: { value: 'sdk, release' } });
@@ -84,21 +92,18 @@ describe('Slim Header & Панель Паспорта с кликабельны�
 
     await waitFor(() => {
       const patch = mock.calls.find((c) => c.method === 'PATCH' && c.path === '/threads/t1/passport');
-      expect(patch?.body).toMatchObject({ title: 'Мой релиз SDK', title_locked: 1, title_source: 'manual' });
+      expect(patch?.body).toMatchObject({ title: 'Мой релиз SDK', overview: 'Обновлённый контекст SDK', title_locked: 1, title_source: 'manual' });
     });
     expect(within(panel).getByRole('button', { name: 'Замок заголовка' }).getAttribute('aria-pressed')).toBe('true');
     expect(within(panel).getByTestId('title-lock-hint')).toBeTruthy();
-
     const extLink = await within(panel).findByTestId('passport-external-link');
     expect(extLink.getAttribute('href')).toBe('https://docs.example.test/sdk');
     fireEvent.click(extLink);
     await waitFor(() => expect(openSpy).toHaveBeenCalledWith('https://docs.example.test/sdk'));
-
     fireEvent.click(within(panel).getByRole('button', { name: 'Обновить паспорт' }));
     await within(panel).findByText('LLM: релиз сдвинут на пятницу');
     const panelLoc = readFileSync(`${process.cwd()}/src/components/PassportPanel.tsx`, 'utf8').split('\n').length;
     expect(panelLoc).toBeLessThanOrEqual(130);
-    delete window.desktopApi;
   });
 
   it('показывает дерево каналов без вложенных <button>, draft-иконку и топики канала', async () => {
@@ -119,8 +124,7 @@ describe('Slim Header & Панель Паспорта с кликабельны�
     try {
       renderApp();
       await screen.findByTestId('slim-thread-header');
-      const toggleBtn = screen.getByTestId('toggle-channels-btn');
-      fireEvent.click(toggleBtn);
+      fireEvent.click(screen.getByTestId('toggle-channels-btn'));
       const browser = await screen.findByTestId('channel-browser');
       const tree = await within(browser).findByTestId('channel-tree');
       expect(tree.querySelectorAll('button button')).toHaveLength(0);
@@ -150,15 +154,20 @@ describe('Slim Header & Панель Паспорта с кликабельны�
   });
 });
 
-describe('Группировка ленты и Поиск по центру', () => {
-  it('показывает 5 сгруппированных сообщений и 0 бурстов', async () => {
-    renderApp();
+describe('Группировка ленты, отправка в MM и Поиск по центру', () => {
+  it('показывает 5 сгруппированных сообщений и отправляет ответ через window.mostiq.mmConfirmSend', async () => {
+    const mock = renderApp();
     await screen.findByText('Сборка упала');
     expect(screen.queryByTestId('burst-toggle')).toBeNull();
     const rows = document.querySelectorAll('.feed-row');
     expect(Array.from(rows).map((el) => el.getAttribute('data-group-position'))).toEqual(['first', 'middle', 'middle', 'last', 'single']);
     expect(rows[0]?.getAttribute('data-self')).toBe('false');
     expect(rows[4]?.getAttribute('data-self')).toBe('true');
+
+    fireEvent.change(screen.getByTestId('draft-composer-input'), { target: { value: 'Отправляю ответ' } });
+    fireEvent.click(screen.getByTestId('mm-send-btn'));
+    await waitFor(() => expect(mock.confirmSendCalls).toEqual([{ thread_id: 't1', text: 'Отправляю ответ' }]));
+    expect(screen.getByTestId('mm-send-status').textContent).toBe('Сообщение отправлено в Mattermost');
   });
 
   it('Cmd+K открывает поиск по центру и кнопка «← К результатам поиска» возвращает назад', async () => {
@@ -182,12 +191,18 @@ describe('Группировка ленты и Поиск по центру', ()
   });
 });
 
-describe('Настройки: Anti-Noise, LLM effort & Security', () => {
-  it('управляет Anti-Noise, LLM reasoning_effort и TriageBar', async () => {
+describe('Настройки: аккордеоны, Anti-Noise, LLM SSOT & Security', () => {
+  it('управляет аккордеонами Настроек, Anti-Noise, LLM reasoning_effort, SSOT и TriageBar', async () => {
     const mock = renderApp();
     await screen.findByTestId('slim-thread-header');
-    fireEvent.click(within(screen.getByTestId('side-panel')).getByRole('tab', { name: 'Настройки' }));
+    const sidePanel = screen.getByTestId('side-panel');
+    fireEvent.click(within(sidePanel).getByRole('tab', { name: 'Настройки' }));
     const settings = await screen.findByTestId('settings-panel');
+
+    const mmToggle = within(settings).getByTestId('mm-connection-accordion-toggle');
+    expect(mmToggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(mmToggle);
+    expect(mmToggle.getAttribute('aria-expanded')).toBe('true');
 
     fireEvent.click(within(settings).getByLabelText('Alert-канал'));
     await screen.findByTestId('thread-header-alert-badge');
@@ -207,11 +222,20 @@ describe('Настройки: Anti-Noise, LLM effort & Security', () => {
     await waitFor(() => expect(mock.calls.some((c) => c.path === '/mute-rules/undo/audit-1')).toBe(true));
 
     const llm = within(settings).getByTestId('llm-settings');
+    await waitFor(() => expect(within(llm).getByTestId('llm-availability-status').textContent).toContain('LLM доступен · моделей: 2'));
     const effortSel = within(llm).getByTestId('llm-reasoning-select') as HTMLSelectElement;
     expect(effortSel.value).toBe('minimal');
     fireEvent.change(effortSel, { target: { value: 'off' } });
     fireEvent.click(within(llm).getByRole('button', { name: 'Сохранить LLM' }));
     await waitFor(() => expect(mock.calls.some((c) => c.method === 'PATCH' && c.path === '/settings/llm' && JSON.stringify(c.body).includes('"off"'))).toBe(true));
+
+    act(() => mock.emit({ type: 'llm.status', llm_available: false, llm_status_reason: 'VPN offline' }));
+    await waitFor(() => expect((screen.getByTestId('header-summarize-btn') as HTMLButtonElement).disabled).toBe(true));
+    act(() => mock.emit({ type: 'llm.status', llm_available: true, llm_status_reason: null }));
+    await waitFor(() => expect((screen.getByTestId('header-summarize-btn') as HTMLButtonElement).disabled).toBe(false));
+
+    fireEvent.click(within(sidePanel).getByRole('tab', { name: 'Паспорт' }));
+    expect(await screen.findByTestId('passport-panel')).toBeTruthy();
 
     fireEvent.click(screen.getByTestId('triage-answered-btn'));
     await waitFor(() => expect(mock.calls.some((c) => c.method === 'POST' && c.path.endsWith('/triage') && JSON.stringify(c.body).includes('answered'))).toBe(true));

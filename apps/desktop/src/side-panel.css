@@ -1,5 +1,8 @@
 .side-panel-tabs,
 .side-tabs {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky, 5);
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -148,3 +151,73 @@
 .workspace-drawer--left { left: 0; transform: translateX(-105%); transition: transform var(--duration-fast) ease; }
 .workspace-drawer--left.is-open { transform: translateX(0); }
 .workspace-drawer--right { right: 0; border-left: 1px solid var(--border-subtle); }
+
+.settings-accordion {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--surface-primary);
+  overflow: hidden;
+}
+.settings-accordion__toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-secondary);
+  border: none;
+  border-radius: 0;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.settings-accordion__toggle:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+.settings-accordion__body {
+  padding: var(--space-2);
+}
+.settings-accordion__body[hidden] {
+  display: none;
+}
+.settings-accordion .settings-section {
+  border: none;
+  box-shadow: none;
+  padding: var(--space-2);
+}
+
+.topic-row-card {
+  height: var(--sidebar-row-h, 64px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  overflow: hidden;
+}
+.topic-row__preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--sidebar-preview-lines, 2);
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+.topic-row__status-icons {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+[data-llm-available="false"] button:disabled,
+.llm-disabled-control:disabled {
+  background: var(--surface-secondary);
+  color: var(--text-muted);
+  border-color: var(--border-subtle);
+  opacity: 0.65;
+  cursor: not-allowed;
+}

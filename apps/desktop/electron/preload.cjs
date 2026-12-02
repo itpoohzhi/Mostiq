@@ -12,6 +12,7 @@ const CH = Object.freeze({
   notifyTest: 'mm:notify-test',
   mmAuthLogin: 'mm:auth-login',
   mmAuthLogout: 'mm:auth-logout',
+  mmConfirmSend: 'mm:confirm-send',
 });
 
 function normalizeInit(init) {
@@ -28,6 +29,16 @@ function subscribe(callback) {
   const listener = (_event, payload) => callback(payload);
   ipcRenderer.on(CH.event, listener);
   return () => ipcRenderer.removeListener(CH.event, listener);
+}
+
+// AD-001: в Main уходит ТОЛЬКО { thread_id, text }; доверенные метки канала/получателя
+// вычисляет ядро по SQLite (POST /mm/send/prepare), секреты рендереру недоступны.
+function sendPayload(payload) {
+  const source = payload && typeof payload === 'object' ? payload : {};
+  return {
+    thread_id: String(source.thread_id || '').slice(0, 128),
+    text: String(source.text || '').slice(0, 16000),
+  };
 }
 
 function safeToast(payload) {
@@ -57,6 +68,9 @@ contextBridge.exposeInMainWorld('mostiq', {
   },
   mmAuthLogout(mmUrl) {
     return ipcRenderer.invoke(CH.mmAuthLogout, { mmUrl: String(mmUrl || '').slice(0, 1024) });
+  },
+  mmConfirmSend(payload) {
+    return ipcRenderer.invoke(CH.mmConfirmSend, sendPayload(payload));
   },
   onCoreEvent: subscribe,
 });

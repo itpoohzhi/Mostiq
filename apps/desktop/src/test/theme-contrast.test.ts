@@ -8,7 +8,7 @@ const SRC_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const THEMES = ['denim.css', 'quartz.css', 'onyx.css', 'sber.css', 'telegram.css'];
 // AD-001/AD-006: полупрозрачные rail-слои компонуются поверх rail, а не --bg-page.
 const RAIL_BG = new Set(['--rail-hover', '--rail-active']);
-const SAFE_HOVER_BG = /var\(--(?:accent-btn-hover|surface-active|topbar-toggle-active-bg|rail-hover)\b/;
+const SAFE_HOVER_BG = /var\(--(?:accent-btn-hover|surface-active|rail-hover)\b/;
 
 type CssRule = { selectors: string[]; background: string | null };
 
@@ -91,8 +91,7 @@ const HOVER_CASES: { file: string; selected: string; guardBg: string }[] = [
   { file: 'controls.css', selected: '.style-knob__option.is-selected', guardBg: 'var(--accent-btn-hover, var(--accent-hover))' },
   { file: 'controls.css', selected: '.style-knob__option[aria-pressed="true"]', guardBg: 'var(--accent-btn-hover, var(--accent-hover))' },
   { file: 'controls.css', selected: '.style-knob__toggle.is-selected', guardBg: 'var(--surface-active)' },
-  { file: 'controls.css', selected: '.theme-quick-toggle__btn.is-active', guardBg: 'var(--topbar-toggle-active-bg)' },
-  { file: 'controls.css', selected: '.theme-quick-toggle__btn[aria-pressed="true"]', guardBg: 'var(--topbar-toggle-active-bg)' },
+  { file: 'controls.css', selected: '.theme-select__option[aria-selected="true"]', guardBg: 'var(--surface-active)' },
   { file: 'side-panel.css', selected: '.thread-list .channel-category-toggle', guardBg: 'var(--rail-hover)' },
 ];
 
@@ -104,14 +103,18 @@ describe('theme tokens and WCAG contrast invariants', () => {
     expect(tokensCss).toContain('--splitter-active:');
     const stylesCss = readFileSync(resolve(SRC_DIR, 'styles.css'), 'utf8');
     const sideCss = readFileSync(resolve(SRC_DIR, 'side-panel.css'), 'utf8');
+    const controlsCss = readFileSync(resolve(SRC_DIR, 'controls.css'), 'utf8');
     expect(stylesCss).not.toMatch(/#[0-9a-fA-F]{3,8}|rgba?\(/);
     expect(sideCss).not.toMatch(/#[0-9a-fA-F]{3,8}|rgba?\(/);
+    expect(controlsCss).not.toMatch(/#[0-9a-fA-F]{3,8}|rgba?\(/);
   });
 
-  it('keeps >= 4.5:1 text contrast (incl. rail hover/active and accent-btn hover) across all 5 themes', () => {
+  it('keeps >= 4.5:1 text contrast (incl. settings surfaces, rail hover/active and accent-btn hover) across all 5 themes', () => {
     const pairs: [string, string][] = [
       ['--text-primary', '--surface-primary'],
       ['--text-secondary', '--surface-primary'],
+      ['--text-primary', '--surface-secondary'],
+      ['--text-primary', '--surface-active'],
       ['--topbar-fg', '--topbar-bg'],
       ['--rail-text', '--rail-bg-top'],
       ['--rail-text-muted', '--rail-bg-top'],

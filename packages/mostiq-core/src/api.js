@@ -19,6 +19,7 @@ import { getUiSettings, getUiSettingsV2, updateUiSettings, updateUiSettingsV2 } 
 import { getWorkspaceSettings, updateWorkspaceSettings } from './workspace-settings.js';
 import { getMeta } from './db.js';
 import { str, num, clampInt, fail } from './util.js';
+import { registerRealtimeLlmRoutes, REALTIME_LLM_ROUTES } from './api-realtime-llm.js';
 
 export const ROUTES = [
   { method: 'GET', pattern: /^\/api\/v1\/health$/, name: 'health' },
@@ -60,6 +61,7 @@ export const ROUTES = [
   { method: 'POST', pattern: /^\/api\/v1\/mute-rules\/replay$/, name: 'replayRules' },
   { method: 'GET', pattern: /^\/api\/v1\/notifications$/, name: 'notifications' },
   { method: 'POST', pattern: /^\/api\/v1\/notifications\/([^/]+)\/action$/, name: 'notificationAction' },
+  ...REALTIME_LLM_ROUTES,
 ];
 
 export function matchRoute(pathname, method) {
@@ -286,5 +288,6 @@ export function createHandlers(deps) {
       emit('notification.action', { id: params[0], action: result.notification.action });
       return ok(result);
     },
+    ...registerRealtimeLlmRoutes(deps),
   };
 }

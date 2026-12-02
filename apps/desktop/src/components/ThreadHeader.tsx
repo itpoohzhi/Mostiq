@@ -6,6 +6,7 @@ import { AlertTriangleIcon, BellOffIcon, CopyIcon, HashIcon, LockIcon, MessageSq
 import { DotMenu } from './menu/DotMenu';
 import { buildThreadMenuItems } from './menu/threadMenuItems';
 import { copyToClipboardSafe, type UndoNoticeFn } from './menu/menuActions';
+import { useLlmAvailability } from '../hooks/useLlmAvailability';
 
 export interface ThreadHeaderProps {
   passport: ExtendedPassport | null;
@@ -33,6 +34,7 @@ export interface ThreadHeaderProps {
 export default function ThreadHeader(props: ThreadHeaderProps) {
   const { passport, isAlert, isMuted, enriching = false, rightPanelOpen = true, onSummarize, onOpenPassport, onSavePassport, onExplain } = props;
   const [copied, setCopied] = useState(false);
+  const { llmAvailable, llmStatusReason } = useLlmAvailability();
 
   if (!passport) {
     return (
@@ -48,8 +50,10 @@ export default function ThreadHeader(props: ThreadHeaderProps) {
   const statusMeta = formatThreadStatusLabel(passport.status);
   const alertActive = Boolean(isAlert ?? passport.is_alert);
   const mutedActive = Boolean(isMuted ?? passport.is_muted);
+  const summarizeBlocked = !llmAvailable;
+  const summarizeHint = summarizeBlocked ? (llmStatusReason || 'LLM недоступен — саммаризация отключена') : undefined;
   const menuItems = buildThreadMenuItems({
-    threadId: passport.thread_id, mmUrl: props.mmUrl, postId: props.postId,
+    threadId: passport.thread_id, mmUrl: props.mmUrl, postId: props.postId, llmAvailable, llmStatusReason,
     channelId: props.channelId ?? passport.channel_id ?? '', userId: props.userId,
     pinned: props.pinned, status: passport.status, channelNotifyEnabled: props.channelNotifyEnabled,
     quoteAuthor: props.quoteAuthor, quoteText: props.quoteText,
@@ -94,9 +98,12 @@ export default function ThreadHeader(props: ThreadHeaderProps) {
       </div>
       <div className="slim-header-actions">
         {onSummarize && (
-          <button type="button" className="btn-secondary slim-btn" data-testid="header-summarize-btn" onClick={onSummarize} disabled={enriching}>
+          <button type="button" className="btn-secondary slim-btn" data-testid="header-summarize-btn" onClick={onSummarize} disabled={enriching || summarizeBlocked} aria-disabled={enriching || summarizeBlocked} title={summarizeHint}>
             <span>{enriching ? 'Саммари…' : 'Саммаризировать'}</span>
           </button>
+        )}
+        {onSummarize && summarizeHint && (
+          <span className="muted-text slim-llm-reason" data-testid="header-summarize-blocked-reason" role="status">{summarizeHint}</span>
         )}
         {onExplain && (
           <button type="button" className="btn-secondary slim-btn" data-testid="header-explain-btn" onClick={onExplain}>

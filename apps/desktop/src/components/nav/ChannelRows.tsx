@@ -1,8 +1,7 @@
 import { memo, useCallback, useMemo, useState, type ReactNode } from 'react';
 import { apiFetch } from '../../api/client';
 import { type ChannelSummary, type ThreadSummary } from '../../api';
-import { displayChannelLabel, displayThreadTitle, isRawTechnicalId } from '../../lib/displayLabel';
-import { formatTopicTimestamp } from '../../lib/formatTopicTime';
+import { displayChannelLabel } from '../../lib/displayLabel';
 import { AlertTriangleIcon, BellOffIcon, HashIcon, MessageSquareIcon } from '../icons';
 import { DotMenu, type MenuItem } from '../menu/DotMenu';
 import { copyToClipboardSafe, openSafeExternal, safeMmOrigin } from '../menu/menuActions';
@@ -117,22 +116,4 @@ export const ChannelRowItem = memo(function ChannelRowItem({
   );
 });
 
-export interface TopicRowProps { topic: ThreadSummary; selected: boolean; onSelect: (id: string) => void; rightActionSlot?: ReactNode; }
-
-export const TopicRowItem = memo(function TopicRowItem({ topic, selected, onSelect, rightActionSlot }: TopicRowProps) {
-  const title = displayThreadTitle({ title: isRawTechnicalId(topic.title) ? topic.resolved_display_name : topic.title, preview: topic.preview, is_dm: topic.is_dm });
-  const unread = topic.unread_count ?? topic.unread ?? 0;
-  const timeLabel = formatTopicTimestamp(topic.last_post_at);
-  return (
-    <div className={selected ? 'rail-row thread-item thread-item-active' : 'rail-row thread-item'} data-row-key={`topic-${topic.id}`}>
-      <button type="button" data-testid={`channel-topic-${topic.id}`} className="rail-row__open" aria-current={selected} title={title} onClick={() => onSelect(topic.id)}>
-        <span className="thread-title">{title}</span>
-        <span className="thread-meta">{unread > 0 ? <>непрочитано: <span className="tabular-nums">{unread}</span></> : 'топик'}</span>
-        {timeLabel ? (
-          <time className="topic-time tabular-nums" dateTime={new Date(topic.last_post_at && topic.last_post_at < 1e12 ? topic.last_post_at * 1000 : (topic.last_post_at ?? 0)).toISOString()} title="Последнее сообщение">{timeLabel}</time>
-        ) : null}
-      </button>
-      <div className="rail-row__actions">{rightActionSlot ?? null}</div>
-    </div>
-  );
-});
+export { TopicRowItem, type TopicRowProps } from './TopicRow';

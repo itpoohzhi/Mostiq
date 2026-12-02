@@ -1,4 +1,5 @@
 import type { ExtendedPassport } from '../api';
+import { useLlmAvailability } from '../hooks/useLlmAvailability';
 import type { UseUiSettingsResult } from '../hooks/useUiSettings';
 import type { UiTheme, UiThemeInput } from '../theme';
 import PassportPanel from './PassportPanel';
@@ -6,7 +7,7 @@ import SettingsPanel, { type ChannelSettings } from './SettingsPanel';
 
 export type SidePanelTab = 'passport' | 'settings';
 
-interface Props {
+export interface SidePanelProps {
   activeTab: SidePanelTab;
   onTabChange: (tab: SidePanelTab) => void;
   passport: ExtendedPassport | null;
@@ -20,6 +21,9 @@ interface Props {
   themeStatusText?: string | null;
   onThemeChange: (next: UiTheme) => void;
   uiSettings?: UseUiSettingsResult;
+  coreReady?: boolean;
+  llmAvailable?: boolean;
+  llmStatusReason?: string | null;
 }
 
 const SIDE_TABS: { key: SidePanelTab; label: string }[] = [
@@ -27,11 +31,18 @@ const SIDE_TABS: { key: SidePanelTab; label: string }[] = [
   { key: 'settings', label: 'Настройки' },
 ];
 
-export default function SidePanel(props: Props) {
-  const { activeTab, onTabChange, passport, threadId } = props;
+export default function SidePanel(props: SidePanelProps) {
+  const { activeTab, onTabChange, passport, threadId, coreReady, llmAvailable, llmStatusReason } = props;
+  const fallbackLlm = useLlmAvailability({
+    coreReady: llmAvailable === undefined ? (coreReady ?? true) : false,
+  });
+  const resolvedLlmAvailable = llmAvailable ?? fallbackLlm.llmAvailable;
+  const resolvedLlmReason = llmAvailable !== undefined
+    ? (llmStatusReason ?? null)
+    : (llmStatusReason !== undefined ? llmStatusReason : fallbackLlm.llmStatusReason);
 
   return (
-    <aside className="side-panel" data-testid="side-panel" aria-label="Боковая панель">
+    <aside className="side-panel" data-testid="side-panel" data-llm-available={resolvedLlmAvailable} aria-label="Боковая панель">
       <div className="side-panel-tabs" role="tablist" aria-label="Вкладки боковой панели">
         {SIDE_TABS.map((item) => (
           <button
@@ -51,6 +62,8 @@ export default function SidePanel(props: Props) {
           <PassportPanel
             passport={passport}
             busy={props.enriching}
+            llmAvailable={resolvedLlmAvailable}
+            llmStatusReason={resolvedLlmReason}
             onSave={props.onSavePassport}
             onEnrich={props.onEnrichPassport}
             onNotice={props.onNotice}
