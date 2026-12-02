@@ -114,6 +114,25 @@ test('assertWritablePathStrict запрещает symlink escape и выход �
   }
 });
 
+test('assertWritablePathStrict запрещает hardlink (nlink > 1)', () => {
+  const root = tmpDataDir();
+  try {
+    const baseDir = path.join(root, 'data');
+    const outsideFile = path.join(root, 'outside.txt');
+    const hardLink = path.join(baseDir, 'hard.txt');
+    mkdirSync(baseDir, { recursive: true });
+    writeFileSync(outsideFile, 'secret');
+    linkSync(outsideFile, hardLink);
+
+    assert.throws(
+      () => assertWritablePathStrict(hardLink, baseDir),
+      (err) => err.status === 403 && err.code === 'SYMLINK_FORBIDDEN',
+    );
+  } finally {
+    cleanup(root);
+  }
+});
+
 test('validateAgentHomeDir отклоняет пустой путь, не-каталог, symlink и Drive', () => {
   const root = tmpDataDir();
   try {

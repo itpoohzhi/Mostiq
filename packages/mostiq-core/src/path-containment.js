@@ -97,9 +97,6 @@ export function resolveCanonicalNearestParent(rawPath) {
   while (true) {
     const st = existsLstat(cur);
     if (st) {
-      if (tail.includes('..')) {
-        throw fail(403, 'SYMLINK_FORBIDDEN', `Недопустимый переход '..' в пути: ${rawPath}`);
-      }
       const realBase = realpathSync(cur);
       return tail.length ? path.join(realBase, ...tail) : realBase;
     }
@@ -125,18 +122,20 @@ export function assertNotDrivePath(rawPath, code = 'DRIVE_WRITE_FORBIDDEN') {
   }
 }
 
+function assertRegularNoLinks(st, code, filePath) {
+  if (st.isSymbolicLink() || st.nlink > 1) {
+    throw fail(403, code, `Симлинк или hardlink запрещён: ${filePath}`);
+  }
+}
+
 export function assertWritablePathStrict(targetPath, baseDir) {
   assertNotDrivePath(targetPath);
   assertNotDrivePath(baseDir);
   const canonicalBase = resolveCanonicalNearestParent(baseDir);
   const absTarget = path.resolve(expandHome(requireNonEmptyPath(targetPath)));
   const targetLstat = existsLstat(absTarget);
-  if (targetLstat?.isSymbolicLink()) {
-    throw fail(403, 'SYMLINK_FORBIDDEN', `Целевой путь является симлинком: ${absTarget}`);
-  }
-  const canonicalTarget = targetLstat
-    ? resolveCanonicalNearestParent(absTarget)
-    : resolveCanonicalNearestParent(absTarget);
+  if (targetLstat) assertRegularNoLinks(targetLstat, 'SYMLINK_FORBIDDEN', absTarget);
+  const canonicalTarget = resolveCanonicalNearestParent(absTarget);
   if (canonicalTarget !== canonicalBase && !canonicalTarget.startsWith(canonicalBase + path.sep)) {
     throw fail(403, 'DATA_DIR_ESCAPE', `Путь выходит за пределы каталога: ${canonicalTarget}`);
   }
@@ -174,9 +173,7 @@ export function resolveAgentsFileInHome(homeDir) {
   const filePath = path.join(canonicalHome, 'AGENTS.md');
   const st = existsLstat(filePath);
   if (st) {
-    if (st.isSymbolicLink() || st.nlink > 1) {
-      throw fail(403, 'AGENTS_LINK_FORBIDDEN', `AGENTS.md не может быть симлинком или hardlink: ${filePath}`);
-    }
+    assertRegularNoLinks(st, 'AGENTS_LINK_FORBIDDEN', filePath);
     if (!st.isFile()) {
       throw fail(403, 'AGENTS_NOT_FILE', `AGENTS.md не является обычным файлом: ${filePath}`);
     }

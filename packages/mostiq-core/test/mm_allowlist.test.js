@@ -147,3 +147,12 @@ test('mmAllowlistedGetJson: redirect: error, timeout signal и жёсткий л
     (e) => e.status === 413 && e.code === 'MM_RESPONSE_TOO_LARGE',
   );
 });
+
+test('MM_ALLOWED_GET_ROUTES глубоко заморожен (route, route.segments, route.query)', () => {
+  assert.equal(Object.isFrozen(MM_ALLOWED_GET_ROUTES), true);
+  for (const route of MM_ALLOWED_GET_ROUTES) {
+    assert.equal(Object.isFrozen(route), true, `route ${route.id} должен быть заморожен`);
+    assert.equal(Object.isFrozen(route.segments), true, `segments для ${route.id} должны быть заморожены`);
+    assert.equal(Object.isFrozen(route.query), true, `query для ${route.id} должен быть заморожен`);
+  }
+});

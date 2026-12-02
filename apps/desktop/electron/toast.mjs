@@ -71,8 +71,10 @@ function safeId(value) {
 // Событие Core может нести данные в корне, в `notification`, `event` или `data`.
 export function unwrap(event) {
   const base = event && typeof event === 'object' ? event : {};
-  const inner = base.notification ?? base.event ?? base.data;
-  return inner && typeof inner === 'object' ? inner : base;
+  const inner = [base.notification, base.event, base.data].find(
+    (v) => v && typeof v === 'object' && !Array.isArray(v),
+  );
+  return inner ?? base;
 }
 
 export function shouldNotify(event) {
@@ -91,7 +93,7 @@ function sanitizeClickTarget(base, data) {
     ?? (base.click && typeof base.click === 'object' ? base.click : null) ?? {};
   const thread_id = safeId(clickSrc.thread_id ?? clickSrc.threadId ?? data.thread_id ?? data.threadId);
   const channel_id = safeId(clickSrc.channel_id ?? clickSrc.channelId ?? data.channel_id ?? data.channelId);
-  return thread_id || channel_id ? { kind: 'thread', thread_id, channel_id } : null;
+  return thread_id ? { kind: 'thread', thread_id, channel_id } : null;
 }
 
 export function normalizeToastPayload(raw) {
@@ -106,7 +108,7 @@ export function normalizeToastPayload(raw) {
   const attachments = Array.isArray(data.attachments) ? data.attachments : [];
   const attNames = attachments.map((a) => str(typeof a === 'string' ? a : a?.name ?? a?.filename).trim()).filter(Boolean);
   const attCount = Math.max(attachments.length, Number(data.attachment_count ?? data.attachmentCount ?? 0) || 0);
-  let rawBody = str(data.body ?? data.text ?? data.message).trim();
+  let rawBody = [data.body, data.text, data.message].map((v) => str(v).trim()).find(Boolean) ?? '';
   if (!rawBody) {
     if (attNames.length > 0) rawBody = attNames.join(', ');
     else if (attCount > 0) rawBody = `Вложения: ${attCount}`;

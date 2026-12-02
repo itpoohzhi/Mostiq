@@ -41,7 +41,11 @@ export const MM_ALLOWED_GET_ROUTES = Object.freeze([
     segments: ['api', 'v4', 'posts', ':post_id', 'thread'],
     query: { perPage: (v) => isIntInRange(v, 1, 200), fromPost: isMmId },
   },
-]);
+].map((route) => Object.freeze({
+  ...route,
+  segments: Object.freeze(route.segments),
+  query: Object.freeze(route.query),
+})));
 
 export function assertSafeMmOrigin(baseUrl) {
   const raw = str(baseUrl).trim();

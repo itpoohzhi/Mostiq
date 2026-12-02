@@ -155,6 +155,25 @@ describe('W08 toast-security.mjs', () => {
     expect(res).toBe(false);
     expect(mockWin.showInactive).not.toHaveBeenCalled();
   });
+
+  it('регрессии rework: пустые body/text не перекрывают message, строковый event + data, channel-only click -> null', () => {
+    const fallbackToMsg = toast.normalizeToastPayload({ body: '', text: '   ', message: 'Важный текст' });
+    expect(fallbackToMsg.body).toBe('Важный текст');
+    const fallbackToText = toast.normalizeToastPayload({ body: '  ', text: 'Из text', message: 'Из message' });
+    expect(fallbackToText.body).toBe('Из text');
+
+    const sseStyle = toast.normalizeToastPayload({
+      event: 'notification.created',
+      data: { author_name: 'Ольга', channel_name: 'ops', body: 'Алерт', thread_id: 'th_9', channel_id: 'ch_2' },
+    });
+    expect(sseStyle.title).toBe('Ольга · ops');
+    expect(sseStyle.body).toBe('Алерт');
+    expect(sseStyle.click).toEqual({ kind: 'thread', thread_id: 'th_9', channel_id: 'ch_2' });
+    expect(toast.unwrap({ notification: ['not-obj'], event: 'notification.created', data: { body: 'ok' } })).toEqual({ body: 'ok' });
+
+    const channelOnly = toast.normalizeToastPayload({ channel_id: 'ch_only', body: 'Без треда' });
+    expect(channelOnly.click).toBeNull();
+  });
 });
 
 function makeMainWin(overrides: { minimized?: boolean; destroyed?: boolean } = {}) {
