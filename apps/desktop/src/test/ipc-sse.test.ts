@@ -94,4 +94,27 @@ describe('Core SSE (OPEN-13b)', () => {
     unsubscribe();
     expect(listeners.has('mm:event')).toBe(false);
   });
+
+  it('httpBridge переиспользует один EventSource для 6 подписчиков и доставляет именованные SSE события', async () => {
+    const { subscribeEvents } = await import('../api/client');
+    const created: Array<{ addEventListener: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn>; handlers: Map<string, (e: { data: string }) => void> }> = [];
+    class FakeEs {
+      onmessage: ((e: { data: string }) => void) | null = null;
+      handlers = new Map<string, (e: { data: string }) => void>();
+      addEventListener = vi.fn((name: string, fn: (e: { data: string }) => void) => { this.handlers.set(name, fn); });
+      close = vi.fn();
+      constructor(_url: string) { created.push(this); }
+    }
+    vi.stubGlobal('EventSource', FakeEs as unknown as typeof EventSource);
+    const seen: unknown[][] = [[], [], [], [], [], []];
+    const unsubs = seen.map((bucket) => subscribeEvents((ev) => bucket.push(ev)));
+    expect(created).toHaveLength(1);
+    created[0].handlers.get('indexer.status')?.({ data: JSON.stringify({ phase: 'idle', pages: 4 }) });
+    for (const bucket of seen) expect(bucket).toEqual([{ type: 'indexer.status', phase: 'idle', pages: 4 }]);
+    for (let i = 0; i < 5; i += 1) unsubs[i]();
+    expect(created[0].close).not.toHaveBeenCalled();
+    unsubs[5]();
+    expect(created[0].close).toHaveBeenCalledOnce();
+    vi.unstubAllGlobals();
+  });
 });

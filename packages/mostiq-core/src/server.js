@@ -230,10 +230,11 @@ export async function startServer({
     const resolvedToken = str(token || ensureServerToken(dir, env).token);
     const hasCustomLlmClient = Boolean(llmClient);
     const client = llmClient || createLlmClient({ env });
-    const indexer = createIndexerService({ db, dataDir: dir, fetchImpl, now });
+    const resolvedFetch = fetchImpl || globalThis.fetch;
+    const indexer = createIndexerService({ db, dataDir: dir, fetchImpl: resolvedFetch, now });
     const core = createCoreServer({
       db, dataDir: dir, token: resolvedToken, llmClient: client, hasCustomLlmClient, env, now,
-      consentVerifier, mmSendFetch, llmModelsFetch, fetchImpl, indexer,
+      consentVerifier, mmSendFetch, llmModelsFetch, fetchImpl: resolvedFetch, indexer,
     });
     const { server, emit, emitNotificationCreated, clients, deps } = core;
     const mmRealtime = new MmRealtimeClient({ db, dataDir: dir, WebSocketImpl, syncFn, emit, emitNotificationCreated, now });

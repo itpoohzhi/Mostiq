@@ -219,3 +219,34 @@ test('api-batch2-router: diagnostics и POST /api/v1/crt/refresh', async (t) => 
   assert.equal(rf.body.crt_source, 'mm_crt');
   assert.equal(events.some((e) => e.type === 'crt.refreshed'), true);
 });
+
+test('queryCrtThreadsPage: проецирует title, channel_name, resolved_display_name и first_preview', async (t) => {
+  const ctx = testDb();
+  t.after(ctx.close);
+  await fetchAndSyncMmCrtThreads(ctx.db, {
+    mmUrl: 'https://mm.example.test',
+    token: 'tok-meta',
+    teamId: TEAM_ID,
+    now: T0,
+    fetchImpl: mmJsonFetch({
+      threads: [{
+        id: 't_meta_1',
+        channel_id: 'c_meta_1',
+        reply_count: 2,
+        is_following: true,
+        last_reply_at: 7000,
+        last_post_at: 6500,
+        channel: { id: 'c_meta_1', team_id: TEAM_ID, type: 'P', name: 'gd-giga', display_name: 'GD-GigaExplorator' },
+        post: { id: 't_meta_1', channel_id: 'c_meta_1', user_id: 'u1', create_at: 6000, message: 'Заголовок первого поста треда' },
+      }],
+    }),
+  });
+  const page = queryCrtThreadsPage(ctx.db, { now: T0 + 10 });
+  const row = page.items.find((r) => r.thread_id === 't_meta_1');
+  assert.ok(row);
+  assert.equal(row.id, 't_meta_1');
+  assert.equal(row.title, 'Заголовок первого поста треда');
+  assert.equal(row.channel_name, 'gd-giga');
+  assert.equal(row.resolved_display_name, 'GD-GigaExplorator');
+  assert.equal(row.first_preview, 'Заголовок первого поста треда');
+});

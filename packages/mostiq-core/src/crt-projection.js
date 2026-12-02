@@ -166,9 +166,24 @@ function decodeCursor(cursor) {
 
 function readSnapshotSlice(db, snapshotId, afterPos, pageLimit) {
   const rows = db.prepare(`
-    SELECT s.pos, c.*
+    SELECT s.pos, c.*,
+      c.thread_id AS id,
+      COALESCE(NULLIF(p.title, ''), NULLIF(t.title, ''), NULLIF(SUBSTR(TRIM(rp.message), 1, 120), ''), c.thread_id) AS title,
+      COALESCE(ch.name, '') AS channel_name,
+      COALESCE(NULLIF(ch.resolved_display_name, ''), NULLIF(ch.display_name, ''), ch.name, '') AS resolved_display_name,
+      COALESCE(ch.type, '') AS channel_type,
+      COALESCE(ch.is_muted, 0) AS muted,
+      COALESCE(tr.status, 'inbox') AS triage_status,
+      COALESCE(tr.pinned, 0) AS pinned,
+      SUBSTR(TRIM(COALESCE(rp.message, '')), 1, 160) AS first_preview,
+      s.activity_at AS last_ts
     FROM crt_page_snapshot s
     JOIN mm_crt_threads c ON c.thread_id = s.thread_id
+    LEFT JOIN threads t ON t.id = c.thread_id
+    LEFT JOIN channels ch ON ch.id = c.channel_id
+    LEFT JOIN thread_passports p ON p.thread_id = c.thread_id
+    LEFT JOIN triage_state tr ON tr.thread_id = c.thread_id
+    LEFT JOIN posts rp ON rp.id = COALESCE(NULLIF(c.root_post_id, ''), c.thread_id)
     WHERE s.snapshot_id = ? AND s.pos > ?
     ORDER BY s.pos ASC
     LIMIT ?

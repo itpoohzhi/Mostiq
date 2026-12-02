@@ -112,9 +112,9 @@ export function TechDetailsModal({ target, onClose, onNotice }: TechDetailsModal
   ];
 
   return createPortal(
-    <div className="modal-overlay" role="presentation" onClick={onClose}>
+    <div className="modal-overlay tech-details-backdrop" role="presentation" onClick={onClose}>
       <div
-        className="modal"
+        className="modal tech-details-dialog"
         role="dialog"
         aria-modal="true"
         aria-label={target.title ? `Технические сведения: ${target.title}` : 'Технические сведения'}

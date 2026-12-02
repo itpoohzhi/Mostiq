@@ -275,7 +275,7 @@
 .tech-details-backdrop {
   position: fixed; inset: 0; background: var(--bg-overlay);
   display: flex; align-items: center; justify-content: center;
-  padding: var(--space-4); z-index: var(--z-sidepanel);
+  padding: var(--space-4); z-index: var(--z-submenu); pointer-events: auto;
 }
 .tech-details-dialog {
   width: min(560px, 92vw); max-height: 78vh; overflow-y: auto;

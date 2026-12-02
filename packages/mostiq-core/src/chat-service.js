@@ -146,7 +146,7 @@ async function defaultLlmCall(deps, cfg, { messages, tools, signal, timeoutMs })
   if (token) headers.authorization = `Bearer ${token}`;
   const url = `${cfg.base_url.replace(/\/+$/, '')}/chat/completions`;
   const payload = { model: cfg.model, messages, ...(tools?.length ? { tools, tool_choice: 'auto' } : {}), temperature: 0.2, max_tokens: 2048, stream: false };
-  const res = await safeLlmFetch(url, { method: 'POST', headers, body: JSON.stringify(payload), signal }, { fetchImpl: deps.fetchImpl, timeoutMs });
+  const res = await safeLlmFetch(url, { method: 'POST', headers, body: JSON.stringify(payload), signal }, { fetchImpl: deps.fetchImpl || globalThis.fetch, timeoutMs });
   if (!res || res.ok === false) throw fail(502, 'LLM_HTTP_ERROR', `LLM HTTP ${res ? res.status : 'нет ответа'}`);
   const data = await res.json();
   const msg = data?.choices?.[0]?.message || {};

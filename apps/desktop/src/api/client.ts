@@ -15,6 +15,48 @@ async function httpRequest<T>(path: string, init?: RequestOptions): Promise<T> {
   return (text ? JSON.parse(text) : null) as T;
 }
 
+const SSE_EVENT_TYPES = [
+  'hello', 'search.visited', 'passport.updated', 'passport.enriched', 'triage.updated',
+  'mute.created', 'mute.undone', 'settings.updated', 'ui.settings.updated', 'ui.workspace.updated',
+  'notification.created', 'notification.action', 'posts.created', 'thread_updated', 'threads.updated',
+  'channel_viewed', 'mm.realtime.status', 'mm.session.updated', 'mm.synced', 'core.ready',
+  'crt.updated', 'llm.status', 'indexer.status', 'chat.updated',
+] as const;
+
+const sseListeners = new Set<(event: CoreEvent) => void>();
+let sharedSse: EventSource | null = null;
+
+function dispatchSse(rawData: string, eventType?: string): void {
+  try {
+    const parsed = JSON.parse(rawData) as Record<string, unknown>;
+    const type = typeof parsed.type === 'string' ? parsed.type : (eventType ?? 'message');
+    const ev = { ...parsed, type } as CoreEvent;
+    for (const cb of [...sseListeners]) cb(ev);
+  } catch {
+    // Ignore malformed events.
+  }
+}
+
+function subscribeSharedSse(callback: (event: CoreEvent) => void): () => void {
+  if (typeof EventSource === 'undefined') return () => {};
+  sseListeners.add(callback);
+  if (!sharedSse) {
+    const source = new EventSource('/api/v1/events/stream');
+    source.onmessage = (event) => dispatchSse(event.data);
+    for (const t of SSE_EVENT_TYPES) {
+      source.addEventListener(t, (event) => dispatchSse((event as MessageEvent<string>).data, t));
+    }
+    sharedSse = source;
+  }
+  return () => {
+    sseListeners.delete(callback);
+    if (sseListeners.size === 0 && sharedSse) {
+      sharedSse.close();
+      sharedSse = null;
+    }
+  };
+}
+
 function httpBridge(): MmBridge {
   return {
     request: httpRequest,
@@ -33,18 +75,7 @@ function httpBridge(): MmBridge {
         restarts: 0,
       };
     },
-    onEvent(callback) {
-      if (typeof EventSource === 'undefined') return () => {};
-      const source = new EventSource('/api/v1/events/stream');
-      source.onmessage = (event) => {
-        try {
-          callback(JSON.parse(event.data) as CoreEvent);
-        } catch {
-          // Ignore malformed events.
-        }
-      };
-      return () => source.close();
-    },
+    onEvent: subscribeSharedSse,
   };
 }
 

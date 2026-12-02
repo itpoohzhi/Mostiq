@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { withTransaction, getMeta } from './db.js';
 import { applyBatch2Migrations } from './migrations-batch2.js';
 import { getAppSetting, setAppSetting } from './notification-settings.js';
+import { readSecretFile } from './secret-store.js';
 import { upsertMmPostsBatch } from './mm-post-upsert.js';
 import { extractPostMentions, recomputeThreadReplyState } from './reply-state-projector.js';
 import { fail, str, num, clampInt } from './util.js';
@@ -148,6 +149,11 @@ export function createIndexerService({
         instance.postMessage({ type: 'stop' });
       } else if (msg.type === 'cycle_error') {
         state.last_error_code = str(msg.code, 'WORKER_ERROR');
+        if (activeRun?.worker === instance) {
+          const run = activeRun;
+          activeRun = null; state.phase = 'degraded';
+          run.reject(fail(502, state.last_error_code, str(msg.message, 'Ошибка фоновой индексации')));
+        }
       } else if (msg.type === 'cycle_done' && activeRun?.worker === instance) {
         const run = activeRun;
         activeRun = null; state.phase = 'idle'; run.resolve(msg);
@@ -170,14 +176,20 @@ export function createIndexerService({
   const runCycleNow = async () => {
     if (!enabled() || stopping) return { skipped: true, pages: 0 };
     if (activeRun) return activeRun.promise;
-    state.phase = 'running';
     const context = resolveRun ? await resolveRun({ db, dataDir, fetchImpl }) : {};
+    const mmUrl = str(context?.mmUrl || getAppSetting(db, 'mm_url', '')).trim();
+    const token = str(context?.token || (dataDir ? readSecretFile(dataDir, 'mm-session-token') : '')).trim();
+    if (!resolveRun && (!mmUrl || !token)) {
+      state.phase = 'idle'; state.last_error_code = 'MM_SESSION_REQUIRED';
+      return { skipped: true, reason: 'MM_SESSION_REQUIRED', pages: 0 };
+    }
+    state.phase = 'running';
     const instance = spawn();
     let resolve; let reject;
     const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
     activeRun = { worker: instance, resolve, reject, promise };
-    instance.postMessage({ type: 'run_cycle', runId: `index_${now()}`, mmUrl: context.mmUrl,
-      token: context.token, channels: channels(), budgets: { ...DEFAULT_INDEXER_BUDGETS, ...budgets } });
+    instance.postMessage({ type: 'run_cycle', runId: `index_${now()}`, mmUrl,
+      token, channels: channels(), budgets: { ...DEFAULT_INDEXER_BUDGETS, ...budgets } });
     return promise;
   };
   const start = () => {

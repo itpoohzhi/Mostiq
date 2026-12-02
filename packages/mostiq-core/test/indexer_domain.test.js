@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { openMemoryDatabase, getMeta, setMeta } from '../src/db.js';
+import { migrate } from '../src/schema.js';
 import { setAppSetting, getAppSetting } from '../src/notification-settings.js';
 import {
   runWorkerChannelStep, parseOrderedPosts,
@@ -201,4 +204,31 @@ test('graceful stop не отменяет пользовательскую оч�
   ]);
   await writer.drain();
   assert.deepEqual(values, ['user', 'backfill']);
+});
+
+test('runCycleNow без resolveRun безопасно пропускает цикл при отсутствии MM сессии и не зависает при cycle_error', async () => {
+  const db = openMemoryDatabase();
+  migrate(db);
+  const dir = mkdtempSync(path.join(tmpdir(), 'mostiq-idx-'));
+  try {
+    db.prepare(`INSERT INTO channels(id,team_id,name,display_name,type) VALUES(?,?,?,?,?)`).run(CHANNEL, 't1', 'gen', 'General', 'O');
+    const svcNoSession = createIndexerService({ db, dataDir: dir });
+    const skipped = await svcNoSession.runCycleNow();
+    assert.equal(skipped.skipped, true);
+    assert.equal(skipped.reason, 'MM_SESSION_REQUIRED');
+    assert.equal(svcNoSession.getStatus().phase, 'idle');
+
+    const svcBadUrl = createIndexerService({
+      db, dataDir: dir, resolveRun: async () => ({ mmUrl: 'ftp://bad-host', token: 'tok' }),
+    });
+    await assert.rejects(svcBadUrl.runCycleNow(), (err) => {
+      assert.equal(err.status, 502);
+      assert.equal(err.code, 'MM_ALLOWLIST_DENIED');
+      return true;
+    });
+    assert.equal(svcBadUrl.getStatus().phase, 'degraded');
+    await svcBadUrl.stop();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
