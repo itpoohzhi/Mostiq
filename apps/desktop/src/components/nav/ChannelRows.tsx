@@ -54,10 +54,12 @@ export interface ChannelRowProps {
   onToggleNotify?: (channel: ChannelSummary, enabled: boolean) => void | Promise<void>;
   onReload?: () => void;
   onNotice?: (message: string) => void;
+  onShowTechDetails?: (channel: ChannelSummary) => void;
 }
 
-function buildChannelMenuItems(
-  notifyEnabled: boolean, channelUrl: string, onToggle: (next: boolean) => void, onNotice?: (msg: string) => void,
+export function buildChannelMenuItems(
+  channel: ChannelSummary, notifyEnabled: boolean, channelUrl: string,
+  onToggle: (next: boolean) => void, onNotice?: (msg: string) => void, onShowTechDetails?: (channel: ChannelSummary) => void,
 ): MenuItem[] {
   const noMm = channelUrl ? undefined : NO_MM_REASON;
   return [
@@ -75,11 +77,25 @@ function buildChannelMenuItems(
       id: 'open-channel-mm', label: 'Открыть канал в MM', disabled: !channelUrl, reason: noMm,
       onSelect: () => { void openSafeExternal(channelUrl).then((ok) => { if (!ok) onNotice?.('Мост открытия ссылок недоступен'); }); },
     },
+    { kind: 'separator', id: 'sep-channel-tech' },
+    {
+      id: 'copy-channel-id', label: 'Скопировать ID канала',
+      onSelect: () => { void copyToClipboardSafe(channel.id).then((ok) => onNotice?.(ok ? 'ID канала скопирован' : 'Не удалось скопировать ID')); },
+    },
+    {
+      id: 'channel-tech-details', label: 'Технические сведения',
+      onSelect: () => {
+        if (onShowTechDetails) { onShowTechDetails(channel); return; }
+        void apiFetch<Record<string, unknown>>(`/channels/${encodeURIComponent(channel.id)}/diagnostics`)
+          .then((d) => onNotice?.(`Постов: ${d.post_count ?? '—'}, фаза: ${d.index_phase ?? '—'}`))
+          .catch(() => onNotice?.('Технические сведения недоступны'));
+      },
+    },
   ];
 }
 
 export const ChannelRowItem = memo(function ChannelRowItem({
-  channel, isDm, onSelect, rightActionSlot, mmUrl = '', onToggleNotify, onReload, onNotice,
+  channel, isDm, onSelect, rightActionSlot, mmUrl = '', onToggleNotify, onReload, onNotice, onShowTechDetails,
 }: ChannelRowProps) {
   const [localNotify, setLocalNotify] = useState<{ id: string; base: number | undefined; enabled: boolean } | null>(null);
   const notifyEnabled = localNotify && localNotify.id === channel.id && localNotify.base === channel.notify_enabled
@@ -98,7 +114,10 @@ export const ChannelRowItem = memo(function ChannelRowItem({
     void done.catch(() => { setLocalNotify(null); onNotice?.('Не удалось изменить уведомления канала'); });
   }, [channel, onToggleNotify, onReload, onNotice]);
 
-  const menuItems = useMemo(() => buildChannelMenuItems(notifyEnabled, channelUrl, handleToggleNotify, onNotice), [notifyEnabled, channelUrl, handleToggleNotify, onNotice]);
+  const menuItems = useMemo(
+    () => buildChannelMenuItems(channel, notifyEnabled, channelUrl, handleToggleNotify, onNotice, onShowTechDetails),
+    [channel, notifyEnabled, channelUrl, handleToggleNotify, onNotice, onShowTechDetails],
+  );
 
   return (
     <div className="rail-row channel-item" data-row-key={rowKey}>

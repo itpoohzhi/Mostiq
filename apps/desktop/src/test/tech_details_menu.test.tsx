@@ -1,9 +1,13 @@
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import PassportPanel from '../components/PassportPanel';
-import { TechDetailsModal } from '../components/menu/TechDetailsModal';
+import { DotMenu } from '../components/menu/DotMenu';
+import { TechDetailsModal, type TechDetailsTarget } from '../components/menu/TechDetailsModal';
+import { buildThreadMenuItems, type ThreadMenuItem } from '../components/menu/threadMenuItems';
+import { ChannelRowItem } from '../components/nav/ChannelRows';
 import { popoverManager } from '../components/menu/popoverManager';
-import type { ExtendedPassport } from '../api';
+import type { ChannelSummary, ExtendedPassport } from '../api';
 
 const SAMPLE_PASSPORT: ExtendedPassport = {
   thread_id: 'th-101',
@@ -125,5 +129,76 @@ describe('W16: PassportPanel без техблока и TechDetailsModal', () =>
 
     fireEvent.click(screen.getByTestId('tech-details-close'));
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+});
+
+function ThreadAndChannelHarness() {
+  const [target, setTarget] = useState<TechDetailsTarget | null>(null);
+  const channel: ChannelSummary = { id: 'ch-55', name: 'ops', display_name: 'Ops', type: 'O', threads_count: 3, unread_count: 0, notify_enabled: 1 };
+  const threadItems = buildThreadMenuItems({ threadId: 'th-55', onShowTechDetails: (id) => setTarget({ kind: 'thread', id }) });
+  return (
+    <div>
+      <DotMenu items={threadItems} label="Меню треда" postId="th-55" rowKey="thread-th-55" testId="thread-dot-menu" />
+      <ChannelRowItem channel={channel} isDm={false} onSelect={vi.fn()} onShowTechDetails={(ch) => setTarget({ kind: 'channel', id: ch.id, title: ch.display_name })} />
+      <TechDetailsModal target={target} onClose={() => setTarget(null)} />
+    </div>
+  );
+}
+
+describe('W17: меню треда и канала + SSE стабильность фокуса DotMenu', () => {
+  it('меню треда и канала открывают «Технические сведения» без nested buttons и копируют ID', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      text: async () => JSON.stringify({ thread_id: 'th-55', channel_id: 'ch-55', post_count: 7, needs_reply: false, index_phase: 'ready' }),
+    }));
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+
+    const { container } = render(<ThreadAndChannelHarness />);
+    expect(container.querySelectorAll('button button').length).toBe(0);
+
+    fireEvent.click(screen.getByTestId('thread-dot-menu'));
+    fireEvent.click(screen.getByTestId('menu-item-thread-tech-details'));
+    const threadDialog = await screen.findByRole('dialog');
+    expect(threadDialog.querySelectorAll('button button').length).toBe(0);
+    await waitFor(() => expect(screen.getByTestId('tech-details-body').textContent).toContain('thread_id: th-55'));
+    fireEvent.click(screen.getByTestId('tech-details-close'));
+
+    fireEvent.click(screen.getByTestId('channel-dot-menu-ch-55'));
+    fireEvent.click(screen.getByTestId('menu-item-channel-tech-details'));
+    const chDialog = await screen.findByRole('dialog');
+    expect(chDialog.querySelectorAll('button button').length).toBe(0);
+    await waitFor(() => expect(screen.getByTestId('tech-details-body').textContent).toContain('channel_id: ch-55'));
+
+    const onNotice = vi.fn();
+    const fallbackItems = buildThreadMenuItems({ threadId: 'th-99', onNotice });
+    (fallbackItems.find((i) => i.id === 'copy-thread-id') as ThreadMenuItem | undefined)?.onSelect?.();
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('th-99'));
+    (fallbackItems.find((i) => i.id === 'thread-tech-details') as ThreadMenuItem | undefined)?.onSelect?.();
+    await waitFor(() => expect(onNotice).toHaveBeenCalledWith(expect.stringContaining('Постов:')));
+  });
+
+  it('не сбрасывает open, menuId и фокус за 100 SSE-обновлений для того же postId/rowKey', () => {
+    const makeItems = (tick: number) => buildThreadMenuItems({ threadId: 'th-sse', status: tick % 2 === 0 ? 'inbox' : 'done' });
+    const view = render(<DotMenu items={makeItems(0)} label="Меню SSE" postId="th-sse" rowKey="topic-th-sse" testId="sse-dot-menu" />);
+    const trigger = screen.getByTestId('sse-dot-menu');
+    fireEvent.click(trigger);
+    const initialMenuId = trigger.getAttribute('aria-controls');
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(initialMenuId).toBeTruthy();
+
+    const menu = screen.getByRole('menu');
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    const focusedBefore = document.activeElement;
+    expect(focusedBefore?.getAttribute('data-menu-item-id')).toBe('answered');
+
+    for (let tick = 1; tick <= 100; tick += 1) {
+      view.rerender(<DotMenu items={makeItems(tick)} label={`Меню SSE #${tick}`} postId="th-sse" rowKey="topic-th-sse" testId="sse-dot-menu" />);
+    }
+
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(trigger.getAttribute('aria-controls')).toBe(initialMenuId);
+    expect(screen.getByRole('menu').id).toBe(initialMenuId);
+    expect(document.activeElement).toBe(focusedBefore);
   });
 });
