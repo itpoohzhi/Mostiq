@@ -9,6 +9,7 @@ export interface ThreadListProps {
   selectedId: string | null;
   onSelect: (id: string) => void;
   threadMenu?: (thread: ThreadSummary) => ReactNode;
+  onShowTechDetails?: (thread: ThreadSummary) => void;
 }
 
 const INITIAL_RECT = { width: 220, height: 680 };
@@ -76,7 +77,7 @@ function useLayoutRemeasure(ref: RefObject<HTMLElement | null>, measure: () => v
 }
 
 /** Virtualized thread list with stable offsets and sibling row actions. */
-export function ThreadList({ threads, selectedId, onSelect, threadMenu }: ThreadListProps) {
+export function ThreadList({ threads, selectedId, onSelect, threadMenu, onShowTechDetails }: ThreadListProps) {
   const listRef = useRef<HTMLElement>(null);
   const virtualizer = useVirtualizer({
     count: threads.length,
@@ -108,7 +109,7 @@ export function ThreadList({ threads, selectedId, onSelect, threadMenu }: Thread
             const position = { position: 'absolute' as const, top: 0, left: 0, width: '100%', paddingBottom: '6px', transform: `translateY(${vRow.start}px)` };
             return (
               <li key={vRow.key} data-index={vRow.index} ref={virtualizer.measureElement} style={position}>
-                <ThreadRowItem thread={thread} selected={selectedId === thread.id} onSelect={onSelect} rightActionSlot={threadMenu?.(thread)} />
+                <ThreadRowItem thread={thread} selected={selectedId === thread.id} onSelect={onSelect} rightActionSlot={threadMenu?.(thread)} onShowTechDetails={onShowTechDetails} />
               </li>
             );
           })}

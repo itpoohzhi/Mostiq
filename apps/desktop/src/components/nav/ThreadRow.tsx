@@ -60,7 +60,7 @@ function formatReplyPill(thread: ThreadSummary): ReplyPill | null {
     return { cls: 'reply-pill mine', tone: meta.tone, icon: 'check', text: meta.label };
   }
   if (thread.last_is_me) return { cls: 'reply-pill mine', tone: formatThreadStatusLabel('replied').tone, icon: 'check', text: 'Вы ответили' };
-  if (thread.status === 'needs_reply' || thread.status === 'waiting') {
+  if (thread.needs_reply !== false && (thread.status === 'needs_reply' || thread.status === 'waiting')) {
     const meta = formatThreadStatusLabel(thread.status);
     return { cls: 'reply-pill wait', tone: meta.tone, icon: 'alert', text: meta.label };
   }
@@ -87,10 +87,11 @@ export interface ThreadRowProps {
   rightActionSlot?: ReactNode; sidebarMode?: SidebarMode;
   mmUrl?: string; channelId?: string; userId?: string; channelNotifyEnabled?: boolean;
   onReload?: () => void; onNotice?: (message: string) => void; onUndoNotice?: UndoNoticeFn;
+  onShowTechDetails?: (thread: ThreadSummary) => void;
 }
 
 export const ThreadRowItem = memo(function ThreadRowItem(props: ThreadRowProps) {
-  const { thread, selected, onSelect, rightActionSlot, sidebarMode, mmUrl, channelId, userId, channelNotifyEnabled, onReload, onNotice, onUndoNotice } = props;
+  const { thread, selected, onSelect, rightActionSlot, sidebarMode, mmUrl, channelId, userId, channelNotifyEnabled, onReload, onNotice, onUndoNotice, onShowTechDetails } = props;
   const docMode = useSyncExternalStore<SidebarMode>(subscribeSidebarMode, readDocSidebarMode, () => 'normal');
   const mode: SidebarMode = sidebarMode ?? docMode;
   const spec = SIDEBAR_ROW_SPEC[mode];
@@ -104,7 +105,8 @@ export const ThreadRowItem = memo(function ThreadRowItem(props: ThreadRowProps) 
     threadId: thread.id, mmUrl, postId: thread.id, channelId, userId, pinned: thread.pinned,
     status: thread.triage_status ?? thread.status, channelNotifyEnabled, quoteAuthor: title,
     quoteText: cleanPreview || undefined, onReload, onNotice, onUndoNotice,
-  }), [thread.id, thread.pinned, thread.triage_status, thread.status, mmUrl, channelId, userId, channelNotifyEnabled, title, cleanPreview, onReload, onNotice, onUndoNotice]);
+    onShowTechDetails: onShowTechDetails ? () => onShowTechDetails(thread) : undefined,
+  }), [thread, mmUrl, channelId, userId, channelNotifyEnabled, title, cleanPreview, onReload, onNotice, onUndoNotice, onShowTechDetails]);
 
   return (
     <div className={`rail-row thread-item rail-row--${mode}${selected ? ' thread-item-active' : ''}`} data-row-key={thread.id} data-sidebar-mode={mode} data-has-focus={thread.focus_post_id ? 'true' : undefined} style={{ minHeight: hasRowOverride ? 'var(--sidebar-row-h)' : `${spec.height}px` }}>

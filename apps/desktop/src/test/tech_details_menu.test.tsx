@@ -6,8 +6,11 @@ import { DotMenu } from '../components/menu/DotMenu';
 import { TechDetailsModal, type TechDetailsTarget } from '../components/menu/TechDetailsModal';
 import { buildThreadMenuItems, type ThreadMenuItem } from '../components/menu/threadMenuItems';
 import { ChannelRowItem } from '../components/nav/ChannelRows';
+import { ChannelTreeRow } from '../components/nav/ChannelTreeRow';
+import { ThreadList } from '../components/nav/ThreadList';
+import { ThreadRowItem } from '../components/nav/ThreadRow';
 import { popoverManager } from '../components/menu/popoverManager';
-import type { ChannelSummary, ExtendedPassport } from '../api';
+import type { ChannelSummary, ExtendedPassport, ThreadSummary } from '../api';
 
 const SAMPLE_PASSPORT: ExtendedPassport = {
   thread_id: 'th-101',
@@ -200,5 +203,61 @@ describe('W17: меню треда и канала + SSE стабильност�
     expect(trigger.getAttribute('aria-controls')).toBe(initialMenuId);
     expect(screen.getByRole('menu').id).toBe(initialMenuId);
     expect(document.activeElement).toBe(focusedBefore);
+  });
+});
+
+describe('W21: ChannelTreeRow, ThreadList и ThreadRow (REQ-03 и REQ-01)', () => {
+  it('ChannelTreeRow переиспользует buildChannelMenuItems и прокидывает onShowTechDetails(channel)', () => {
+    const channel: ChannelSummary = {
+      id: 'ch-tree-1', name: 'alerts', display_name: 'Alerts', type: 'P', threads_count: 4, unread_count: 2, notify_enabled: 1,
+    };
+    const onShowTechDetails = vi.fn();
+    const { container } = render(
+      <ChannelTreeRow channel={channel} mmUrl="https://mm.example.com" onSelect={vi.fn()} onShowTechDetails={onShowTechDetails} />,
+    );
+    expect(container.querySelectorAll('button button')).toHaveLength(0);
+
+    fireEvent.click(screen.getByTestId('channel-dot-menu-ch-tree-1'));
+    expect(screen.getByTestId('menu-item-copy-channel-id')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('menu-item-channel-tech-details'));
+    expect(onShowTechDetails).toHaveBeenCalledTimes(1);
+    expect(onShowTechDetails).toHaveBeenCalledWith(channel);
+  });
+
+  it('ThreadList прокидывает onShowTechDetails(thread) в ThreadRowItem и открывает меню без nested buttons', () => {
+    const thread: ThreadSummary = {
+      id: 'th-list-1', title: 'Инцидент в проде', channel_name: 'ops', status: 'needs_reply', needs_reply: true,
+    };
+    const onShowTechDetails = vi.fn();
+    const { container } = render(
+      <ThreadList threads={[thread]} selectedId={null} onSelect={vi.fn()} onShowTechDetails={onShowTechDetails} />,
+    );
+    expect(container.querySelectorAll('button button')).toHaveLength(0);
+
+    fireEvent.click(screen.getByTestId('thread-dot-menu-th-list-1'));
+    fireEvent.click(screen.getByTestId('menu-item-thread-tech-details'));
+    expect(onShowTechDetails).toHaveBeenCalledTimes(1);
+    expect(onShowTechDetails).toHaveBeenCalledWith(thread);
+  });
+
+  it('ThreadRowItem при needs_reply === false никогда не рендерит pill «Нужен ответ» / «Требует ответа»', () => {
+    const hiddenByFlag: ThreadSummary = {
+      id: 'th-no-pill-1', title: 'Старый тред', channel_name: 'dev',
+      status: 'needs_reply', needs_reply: false, needs_reply_code: 'mention', needs_reply_reason: 'Пинг @вы',
+    };
+    const waitingHidden: ThreadSummary = {
+      id: 'th-no-pill-2', title: 'Ожидающий', channel_name: 'dev', status: 'waiting', needs_reply: false,
+    };
+    const activeNeed: ThreadSummary = {
+      id: 'th-need-1', title: 'Срочный вопрос', channel_name: 'dev', status: 'needs_reply', needs_reply: true,
+    };
+    const { container, rerender } = render(<ThreadRowItem thread={hiddenByFlag} selected={false} onSelect={vi.fn()} />);
+    expect(container.querySelector('.reply-pill.wait')).toBeNull();
+
+    rerender(<ThreadRowItem thread={waitingHidden} selected={false} onSelect={vi.fn()} />);
+    expect(container.querySelector('.reply-pill.wait')).toBeNull();
+
+    rerender(<ThreadRowItem thread={activeNeed} selected={false} onSelect={vi.fn()} />);
+    expect(container.querySelector('.reply-pill.wait')?.textContent).toContain('Требует ответа');
   });
 });
