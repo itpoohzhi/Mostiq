@@ -6,7 +6,8 @@ import { readMeUserId, resolveSelf } from './identity.js';
 import { getPassport } from './passport.js';
 import { buildAutoPassport, hasUsersTable, resolveChannelDisplay } from './passport-auto.js';
 import { buildReplyMetaIndex, resolvePostRootId } from './reply-meta.js';
-import { evaluateNeedsReply, queryNeedsReplyCandidates } from './reply-policy.js';
+import { evaluateNeedsReply } from './reply-policy.js';
+import { buildConsistentReplyDtoFields, queryMentionsKeyset, queryNeedsReplyRows, queryPinnedKeyset } from './inbox-query.js';
 import { loadThreadWindow, resolveInboxFocusPostId } from './thread-window.js';
 import { getTriage } from './triage.js';
 import { decideNotification, ensureChannelNotifyColumns, mapEvent } from './notifications.js';
@@ -122,20 +123,21 @@ function inboxItem(db, t, decision, triage, { meId = '', includeBursts = false, 
   const channelLabel = cleanLabel(resolveChannelDisplay(db, channel, meId, cleanLabel(authorLabel))) || (isDm ? 'Личные сообщения' : 'Канал');
   const replyEval = evaluateNeedsReply(db, t, channel, { meId, meUsername, triage, passport, lastUid, now });
   const focusPostId = resolveInboxFocusPostId(db, t, { mode, meId, meUsername });
+  const lastIsMe = Boolean(lastUid && (lastUid === 'me' || (meId && lastUid === meId)));
+  const replyDto = buildConsistentReplyDtoFields(replyEval, triage, passport, { lastIsMe });
   return {
     thread_id: t.id, channel_id: t.channel_id, channel_name: channelLabel, resolved_display_name: channelLabel,
     channel_type: channel ? str(channel.type) : '',
     ...effectiveNotify(channel, decision, notifySettings || getNotificationSettings(db)),
     author_id: str(t.author_id), author_name: authorLabel,
     title: str(passport && passport.title) || cleanLabel(t.title) || preview(last && last.message, 80) || 'Тред без заголовка',
-    title_source: passport ? passport.title_source : 'auto', title_locked: passport ? passport.title_locked : 0, status: passport ? passport.status : 'new',
-    triage_status: (triage.status && triage.status !== 'inbox') ? triage.status : (passport?.status || triage.status),
+    title_source: passport ? passport.title_source : 'auto', title_locked: passport ? passport.title_locked : 0,
+    ...replyDto, reply_revision: num(triage.reply_revision ?? t.revision, 0),
     snooze_until: triage.snooze_until, pinned: triage.pinned,
     reply_count: num(t.reply_count), unread_count: num(t.unread_count), mentions_count: num(t.mentions_count),
     participants: [], first_post_at: num(t.first_post_at), last_post_at: num(t.last_post_at),
-    last_user_id: lastUid, last_is_me: Boolean(lastUid && (lastUid === 'me' || (meId && lastUid === meId))),
+    last_user_id: lastUid, last_is_me: lastIsMe,
     focus_post_id: focusPostId, target_message_id: focusPostId,
-    needs_reply: replyEval.needsReply, needs_reply_code: replyEval.code, needs_reply_reason: replyEval.reason,
     first_preview: preview(first && first.message, 160), preview: preview(last && last.message, 160),
     bursts: includeBursts ? burstSummaries(db, t.id) : [],
     hidden: decision.hidden, decision,
@@ -143,13 +145,9 @@ function inboxItem(db, t, decision, triage, { meId = '', includeBursts = false, 
 }
 
 function queryTabCandidates(db, tab, meId, meUsername, scanLimit) {
-  if (tab === 'pinned') return db.prepare('SELECT t.* FROM threads t JOIN triage_state ts ON ts.thread_id = t.id WHERE ts.pinned = 1 ORDER BY t.last_post_at DESC, t.id DESC LIMIT ?').all(scanLimit);
-  const ftsMention = meUsername ? `"@${meUsername.toLowerCase().replace(/"/g, '')}"` : '';
-  if (tab === 'mentions') {
-    if (ftsMention) return db.prepare('SELECT t.* FROM threads t WHERE t.mentions_count > 0 OR t.id IN (SELECT DISTINCT thread_id FROM posts_fts WHERE posts_fts MATCH ?) ORDER BY t.last_post_at DESC, t.id DESC LIMIT ?').all(ftsMention, scanLimit);
-    return db.prepare('SELECT * FROM threads WHERE mentions_count > 0 ORDER BY last_post_at DESC, id DESC LIMIT ?').all(scanLimit);
-  }
-  if (tab === 'needs_reply') return queryNeedsReplyCandidates(db, meId, meUsername, scanLimit);
+  if (tab === 'pinned') return queryPinnedKeyset(db, { limit: scanLimit });
+  if (tab === 'mentions') return queryMentionsKeyset(db, { meId, meUsername, limit: scanLimit });
+  if (tab === 'needs_reply') return queryNeedsReplyRows(db, { meId, meUsername, limit: scanLimit });
   return db.prepare('SELECT * FROM threads ORDER BY last_post_at DESC, id DESC LIMIT ?').all(scanLimit);
 }
 
@@ -183,17 +181,26 @@ function collectThreadsRows(db, rules, opts, need) {
 }
 
 // REQ-07 / AD-007: прямой SQL по индексу threads_last_post_at; hidden/done/snoozed включены по умолчанию.
-function buildThreadsInbox(db, { now, max, offset, includeHidden, includeDone, meId, meUsername, includeBursts, notifySettings }) {
+function buildThreadsInbox(db, { tab = 'threads', now, max, offset, includeHidden, includeDone, meId, meUsername, includeBursts, notifySettings }) {
   const rules = listMuteRules(db);
-  const total = num(db.prepare('SELECT COUNT(*) AS c FROM threads').get()?.c);
+  const hasCrt = tab === 'threads' && Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mm_crt_threads'").get()) && Boolean(db.prepare('SELECT 1 FROM mm_crt_threads LIMIT 1').get());
   const filtered = !includeHidden || !includeDone;
-  const picked = filtered
-    ? collectThreadsRows(db, rules, { now, includeHidden, includeDone }, offset + max + 1)
-    : db.prepare('SELECT * FROM threads ORDER BY last_post_at DESC, id DESC LIMIT ? OFFSET ?').all(max, offset).map((t) => ({ t, decision: decideRow(rules, t, now), triage: getTriage(db, t.id) }));
-  const page = filtered ? picked.slice(offset, offset + max) : picked;
-  const items = page.map(({ t, decision, triage }) => inboxItem(db, t, decision, triage, { meId, includeBursts, meUsername, now, mode: 'threads', notifySettings }));
-  const hasMore = filtered ? picked.length > offset + page.length : offset + page.length < total;
-  return { items, total, has_more: hasMore, offset, counters: { hidden: 0, snoozed: 0, done: 0 }, include_hidden: !!includeHidden, me_user_id: meId, generated_at: now };
+  let total, page, hasMore;
+  if (hasCrt) {
+    const allCrt = db.prepare('SELECT t.* FROM mm_crt_threads c JOIN threads t ON t.id = c.thread_id WHERE c.is_following = 1 AND c.reply_count > 0 ORDER BY COALESCE(NULLIF(c.last_reply_at,0), c.last_post_at) DESC, c.thread_id DESC').all();
+    total = allCrt.length;
+    const mapped = allCrt.map((t) => ({ t, decision: decideRow(rules, t, now), triage: getTriage(db, t.id) })).filter((r) => !filtered || threadVisible(r.decision, r.triage, { includeHidden, includeDone, now }));
+    page = mapped.slice(offset, offset + max);
+    hasMore = offset + page.length < mapped.length;
+  } else {
+    total = num(db.prepare('SELECT COUNT(*) AS c FROM threads').get()?.c);
+    const picked = filtered ? collectThreadsRows(db, rules, { now, includeHidden, includeDone }, offset + max + 1) : db.prepare('SELECT * FROM threads ORDER BY last_post_at DESC, id DESC LIMIT ? OFFSET ?').all(max, offset).map((t) => ({ t, decision: decideRow(rules, t, now), triage: getTriage(db, t.id) }));
+    page = filtered ? picked.slice(offset, offset + max) : picked;
+    hasMore = filtered ? picked.length > offset + page.length : offset + page.length < total;
+  }
+  const items = page.map(({ t, decision, triage }) => inboxItem(db, t, decision, triage, { meId, includeBursts, meUsername, now, mode: tab, notifySettings }));
+  const crt_source = hasCrt ? 'mm_crt_threads' : (tab === 'all_threads' ? 'all_threads' : 'local_fallback');
+  return { items, total, has_more: hasMore, offset, counters: { hidden: 0, snoozed: 0, done: 0 }, include_hidden: !!includeHidden, me_user_id: meId, generated_at: now, crt_fallback_local: tab === 'threads' && !hasCrt, crt_source };
 }
 
 export function buildInbox(db, { now = Date.now(), includeHidden = false, includeDone = false, tab = 'all', limit = 50, offset = 0 } = {}) {
@@ -201,7 +208,7 @@ export function buildInbox(db, { now = Date.now(), includeHidden = false, includ
   const max = clampInt(limit, 1, 500, 50), notifySettings = getNotificationSettings(db);
   const meInfo = getMeInfo(db); const meId = str(meInfo.me_id); const meUsername = str(meInfo.user?.username);
   const includeBursts = num(db.prepare('SELECT COUNT(*) AS c FROM threads').get()?.c) <= 500;
-  if (tab === 'threads') return buildThreadsInbox(db, { now, max, offset: clampInt(offset, 0, Number.MAX_SAFE_INTEGER, 0), meId, meUsername, includeHidden: includeHidden !== false, includeDone: includeDone !== false, includeBursts, notifySettings });
+  if (tab === 'threads' || tab === 'all_threads') return buildThreadsInbox(db, { tab, now, max, offset: clampInt(offset, 0, Number.MAX_SAFE_INTEGER, 0), meId, meUsername, includeHidden: includeHidden !== false, includeDone: includeDone !== false, includeBursts, notifySettings });
   const rows = queryTabCandidates(db, tab, meId, meUsername, max * 4), rules = listMuteRules(db);
   const items = [], counters = { hidden: 0, snoozed: 0, done: 0 };
   for (const t of rows) {

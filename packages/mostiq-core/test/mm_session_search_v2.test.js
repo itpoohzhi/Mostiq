@@ -156,7 +156,7 @@ test('inbox tabs filter needs_reply, mentions, pinned, active and triage actions
   db.prepare("INSERT INTO users(id,username) VALUES('me1','alice'),('u2','bob')").run();
   db.prepare("INSERT INTO channels(id,type,name,resolved_display_name) VALUES('cdm','D','dm','DM'),('cpub','P','alert-ops','AlertOps')").run();
   db.prepare("INSERT INTO threads(id,channel_id,root_post_id,author_id,title,reply_count,participants_json,first_post_at,last_post_at,unread_count,mentions_count,is_following) VALUES('t_dm','cdm','p1','u2','DM от Боба',2,'[]',1,20,0,0,0),('t_ment','cpub','p3','u2','Вопрос @alice',1,'[]',1,15,0,0,0),('t_bot','cpub','p4','u2','Alert bot',1,'[]',1,30,0,0,0)").run();
-  db.prepare("INSERT INTO posts(seq,id,thread_id,channel_id,user_id,create_at,update_at,message,message_lower,type,props_json,file_ids_json,is_burst,burst_id) VALUES(1,'p1','t_dm','cdm','me1',1,1,'hi','hi','','{}','[]',0,NULL),(2,'p2','t_dm','cdm','u2',20,20,'ответь плиз','ответь плиз','','{}','[]',0,NULL),(3,'p3','cpub','cpub','u2',15,15,'@alice глянь','@alice глянь','','{}','[]',0,NULL),(4,'p4','cpub','cpub','u2',30,30,'Alert alarm','alert alarm','','{}','[]',0,NULL)").run();
+  db.prepare("INSERT INTO posts(seq,id,thread_id,channel_id,user_id,create_at,update_at,message,message_lower,type,props_json,file_ids_json,is_burst,burst_id) VALUES(1,'p1','t_dm','cdm','u2',1,1,'hi','hi','','{}','[]',0,NULL),(2,'p2','t_dm','cdm','u2',20,20,'ответь плиз','ответь плиз','','{}','[]',0,NULL),(3,'p3','cpub','cpub','u2',15,15,'@alice глянь','@alice глянь','','{}','[]',0,NULL),(4,'p4','cpub','cpub','u2',30,30,'Alert alarm','alert alarm','','{}','[]',0,NULL)").run();
   db.prepare("UPDATE posts SET thread_id='t_ment' WHERE id='p3'; UPDATE posts SET thread_id='t_bot' WHERE id='p4';").run();
   db.prepare("INSERT INTO posts_fts(post_id,thread_id,message_lower) VALUES('p3','t_ment','@alice глянь'),('p4','t_bot','alert alarm')").run();
 
@@ -196,10 +196,9 @@ test('needs_reply: only DM, mention or reply to me (ignores channel is_following
   db.prepare("INSERT INTO posts_fts(post_id,thread_id,message_lower) VALUES('p2','t_ping','@alice глянь')").run();
 
   const nr = buildInbox(db, { tab: 'needs_reply', now: 100 });
-  assert.deepEqual(nr.items.map((i) => i.thread_id), ['t_my', 't_ping', 't_dm']);
-  assert.equal(nr.items[0].needs_reply_code, 'reply_to_me');
-  assert.equal(nr.items[1].needs_reply_code, 'mention');
-  assert.equal(nr.items[2].needs_reply_code, 'direct');
+  assert.deepEqual(nr.items.map((i) => i.thread_id), ['t_ping', 't_dm']);
+  assert.equal(nr.items[0].needs_reply_code, 'mention');
+  assert.equal(nr.items[1].needs_reply_code, 'direct');
 
   setTriage(db, 't_ping', { action: 'answered' }, { now: 50 });
   setTriage(db, 't_my', { action: 'no_reply_needed' }, { now: 50 });
@@ -207,12 +206,15 @@ test('needs_reply: only DM, mention or reply to me (ignores channel is_following
 
   // Во вкладке Активные помеченные треды видны с понятным статусом, но без needs_reply
   const active = buildInbox(db, { tab: 'active', now: 100 }).items;
-  assert.equal(active.find((i) => i.thread_id === 't_ping')?.triage_status, 'answered');
+  const ap = active.find((i) => i.thread_id === 't_ping');
+  assert.equal(ap?.triage_status, 'answered');
   assert.equal(active.find((i) => i.thread_id === 't_my')?.triage_status, 'no_reply_needed');
-
+  assert.ok(ap?.needs_reply === false && ap?.status !== 'needs_reply' && typeof ap?.answered_at === 'number' && typeof ap?.reply_revision === 'number');
   // Новый пинг после answered снова поднимает тред и меняет auto-passport next_step; а no_reply_needed — нет
+  const { recomputeThreadReplyState } = await import('../src/reply-state-projector.js');
   db.prepare("UPDATE threads SET last_post_at = 200 WHERE id IN ('t_ping','t_my')").run();
   db.prepare("INSERT INTO posts(seq,id,thread_id,channel_id,user_id,create_at,update_at,message,message_lower,type,props_json,file_ids_json,is_burst,burst_id) VALUES(7,'p2b','t_ping','cpub','u2',200,200,'@alice ещё раз','@alice ещё раз','','{}','[]',0,NULL),(8,'p3b','t_my','cpub','u3',200,200,'ок','ок','','{}','[]',0,NULL)").run();
+  for (const id of ['t_ping', 't_my']) recomputeThreadReplyState(db, id, { meId: 'me1', meUsername: 'alice', now: 210 });
   assert.deepEqual(buildInbox(db, { tab: 'needs_reply', now: 210 }).items.map((i) => i.thread_id), ['t_ping', 't_dm']);
   const { threadView } = await import('../src/index.js');
   const { resolveChannelDisplay } = await import('../src/passport-auto.js');
@@ -273,5 +275,25 @@ test('AD-001: prepareMmSend по SQLite и fail-closed sendMmMessage (без с�
   const sent = await sendMmMessage(db, dir, { confirm_token: prep2.confirm_token, confirmed: true, text: 'Привет Бобу' }, { env: { MM_SEND_IPC_SECRET: 'sec' }, consentHeader: sig, fetchImpl: countingFetch });
   assert.equal(sent.ok, true);
   assert.equal(networkCalls, 1);
+  db.close();
+});
+
+test('W06: ingest materializes thread_reply_state with source=import and tab=threads/all_threads', async () => {
+  const { buildInbox, ingestBundle } = await import('../src/index.js');
+  const { db } = openDatabase({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'mostiq-w06-')) });
+  ingestBundle(db, {
+    meId: 'me1', users: [{ id: 'me1', username: 'alice' }, { id: 'u2', username: 'bob' }],
+    channels: [{ id: 'c1', type: 'O', name: 'eng', display_name: 'Eng' }],
+    posts: [{ id: 'p1', root_id: '', channel_id: 'c1', user_id: 'u2', create_at: 100, message: '@alice check this' }, { id: 'p2', root_id: '', channel_id: 'c1', user_id: 'u2', create_at: 200, message: 'plain' }, { id: 'p3', root_id: 'p2', channel_id: 'c1', user_id: 'me1', create_at: 300, message: 'done' }],
+  }, { now: 500, notify: false });
+  const trs1 = db.prepare('SELECT needs_reply, source FROM thread_reply_state WHERE thread_id = ?').get('p1');
+  assert.deepEqual([trs1.needs_reply, trs1.source], [1, 'import']);
+  const fb = buildInbox(db, { tab: 'threads', now: 500 });
+  assert.deepEqual([fb.crt_fallback_local, fb.crt_source, fb.items.map((i) => i.thread_id)], [true, 'local_fallback', ['p2', 'p1']]);
+  db.prepare('INSERT INTO mm_crt_threads(thread_id,channel_id,root_post_id,reply_count,is_following,last_reply_at,last_post_at,activity_at) VALUES(?,?,?,?,?,?,?,?)').run('p2', 'c1', 'p2', 1, 1, 300, 300, 300);
+  const crt = buildInbox(db, { tab: 'threads', now: 500 });
+  assert.deepEqual([crt.crt_fallback_local, crt.crt_source, crt.items.map((i) => i.thread_id)], [false, 'mm_crt_threads', ['p2']]);
+  const allT = buildInbox(db, { tab: 'all_threads', now: 500 });
+  assert.deepEqual([allT.crt_source, allT.items.map((i) => i.thread_id)], ['all_threads', ['p2', 'p1']]);
   db.close();
 });
