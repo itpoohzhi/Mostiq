@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const mockWin = {
   loadURL: vi.fn().mockResolvedValue(undefined),
@@ -18,7 +21,19 @@ const mockWin = {
 };
 
 vi.mock('electron', () => ({
+  app: {
+    requestSingleInstanceLock: vi.fn(() => false),
+    quit: vi.fn(),
+    on: vi.fn(),
+    whenReady: vi.fn(() => new Promise(() => {})),
+    getName: () => 'Mostiq',
+    getVersion: () => '0.0.0',
+  },
   BrowserWindow: vi.fn(() => mockWin),
+  ipcMain: { handle: vi.fn() },
+  Menu: { buildFromTemplate: vi.fn(), setApplicationMenu: vi.fn() },
+  session: { defaultSession: {}, fromPartition: vi.fn() },
+  shell: { openExternal: vi.fn() },
   screen: {
     getCursorScreenPoint: () => ({ x: 100, y: 100 }),
     getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 0, width: 1440, height: 900 } }),
@@ -26,6 +41,8 @@ vi.mock('electron', () => ({
 }));
 
 const toast = await import('../../electron/toast.mjs');
+const mainMod = await import('../../electron/main.mjs');
+const { CHANNELS } = await import('../../electron/ipc.mjs');
 
 afterEach(() => {
   toast.disposeToast();
@@ -137,5 +154,84 @@ describe('W08 toast-security.mjs', () => {
     const res = await toast.showNotificationToast({ event: { default_silent: true, reason: 'thread', body: 'hi' }, reason: 'default_silent' });
     expect(res).toBe(false);
     expect(mockWin.showInactive).not.toHaveBeenCalled();
+  });
+});
+
+function makeMainWin(overrides: { minimized?: boolean; destroyed?: boolean } = {}) {
+  return {
+    isDestroyed: vi.fn(() => Boolean(overrides.destroyed)),
+    isMinimized: vi.fn(() => Boolean(overrides.minimized)),
+    restore: vi.fn(),
+    show: vi.fn(),
+    focus: vi.fn(),
+    webContents: { send: vi.fn() },
+  };
+}
+
+describe('W20 main.mjs toast onClick -> ui.navigate_thread и side-panel.css', () => {
+  it('handleCoreEvent при notification.created передаёт onClick, поднимает mainWindow и шлёт ui.navigate_thread', async () => {
+    const mainWin = makeMainWin({ minimized: true });
+    const payload = {
+      type: 'notification.created',
+      event: { thread_id: 'th_77', channel_id: 'ch_88', author_name: 'Анна', channel_name: 'ops', body: 'Сбой' },
+    };
+    mainMod.handleCoreEvent({ event: 'notification.created', data: JSON.stringify(payload) }, { win: mainWin });
+    await Promise.resolve();
+    expect(mockWin.showInactive).toHaveBeenCalledTimes(1);
+
+    const clicked = toast.handleToastClick();
+    expect(clicked).toEqual({ kind: 'thread', thread_id: 'th_77', channel_id: 'ch_88' });
+    expect(mainWin.restore).toHaveBeenCalledTimes(1);
+    expect(mainWin.show).toHaveBeenCalledTimes(1);
+    expect(mainWin.focus).toHaveBeenCalledTimes(1);
+    expect(mainWin.webContents.send).toHaveBeenLastCalledWith(CHANNELS.event, {
+      type: 'ui.navigate_thread',
+      thread_id: 'th_77',
+      channel_id: 'ch_88',
+    });
+  });
+
+  it('handleToastNavigate валидирует { kind: thread, thread_id }, санитизирует channel_id и учитывает состояние окна', () => {
+    const win = makeMainWin({ minimized: false });
+    expect(mainMod.handleToastNavigate(null, win)).toBe(false);
+    expect(mainMod.handleToastNavigate({ kind: 'external', thread_id: 'th_1' }, win)).toBe(false);
+    expect(mainMod.handleToastNavigate({ kind: 'thread', thread_id: '' }, win)).toBe(false);
+    expect(mainMod.handleToastNavigate({ kind: 'thread', thread_id: 'https://evil.test/x' }, win)).toBe(false);
+    expect(mainMod.handleToastNavigate({ kind: 'thread', thread_id: '../etc/passwd' }, win)).toBe(false);
+    expect(win.show).not.toHaveBeenCalled();
+    expect(win.webContents.send).not.toHaveBeenCalled();
+
+    expect(mainMod.handleToastNavigate({ kind: 'thread', thread_id: 'th_42', channel_id: 'https://evil' }, win)).toBe(true);
+    expect(win.restore).not.toHaveBeenCalled();
+    expect(win.show).toHaveBeenCalledTimes(1);
+    expect(win.focus).toHaveBeenCalledTimes(1);
+    expect(win.webContents.send).toHaveBeenCalledWith(CHANNELS.event, {
+      type: 'ui.navigate_thread',
+      thread_id: 'th_42',
+      channel_id: '',
+    });
+
+    const dead = makeMainWin({ destroyed: true });
+    expect(mainMod.handleToastNavigate({ kind: 'thread', thread_id: 'th_42', channel_id: 'ch_1' }, dead)).toBe(false);
+    expect(dead.webContents.send).not.toHaveBeenCalled();
+  });
+
+  it('handleCoreEvent не показывает тост при default_silent без mention/alert', async () => {
+    const mainWin = makeMainWin();
+    const silent = { type: 'notification.created', default_silent: true, reason: 'default_silent', thread_id: 'th_1' };
+    mainMod.handleCoreEvent({ event: 'notification.created', data: JSON.stringify(silent) }, { win: mainWin });
+    await Promise.resolve();
+    expect(mockWin.showInactive).not.toHaveBeenCalled();
+    expect(toast.handleToastClick()).toBeNull();
+  });
+
+  it('side-panel.css содержит стили thread-chat и tech-details без сырых hex/rgb и в пределах 295 LOC', () => {
+    const cssPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../side-panel.css');
+    const css = readFileSync(cssPath, 'utf8');
+    expect(css.split('\n').length).toBeLessThanOrEqual(295);
+    expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(/);
+    for (const sel of ['.thread-chat-panel', 'min(40vh, 360px)', '.thread-chat-messages', '.thread-chat-panel.is-llm-disabled', '.thread-chat-actions', '.tech-details-backdrop', '.tech-details-dialog']) {
+      expect(css).toContain(sel);
+    }
   });
 });
