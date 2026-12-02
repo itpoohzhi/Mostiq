@@ -136,21 +136,49 @@ test('REQ-02: bounded bulk backfill <=20 and non-blocking background SSE thread_
   }
 });
 
-test('RO invariant: full-repo static scan has zero non-GET calls to Mattermost /api/v4/', () => {
+const stripComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' ')).replace(/\/\/.*$/gm, '');
+
+function assertConsentedMmSend(file, src) {
+  const clean = stripComments(src);
+  assert.equal(/\bmethod\s*[:=]\s*['"`](PUT|PATCH|DELETE)['"`]/i.test(clean), false, `Forbidden non-POST method in ${file}`);
+  assert.ok(/\/api\/v4\/posts\b/.test(clean) && /\bmethod\s*:\s*['"`]POST['"`]/.test(clean), `${file} must fix POST /api/v4/posts`);
+  assert.equal(/\/api\/v4\/(?!posts\b)/i.test(clean), false, `${file} may only target /api/v4/posts`);
+  assert.ok(/confirmed\s*===\s*true/.test(clean), `${file} must require confirmed === true`);
+  assert.ok(/\bconfirm_token\b/.test(clean), `${file} must enforce two-phase confirm_token`);
+  assert.ok(/x-mostiq-send-consent/i.test(clean), `${file} must verify X-Mostiq-Send-Consent`);
+  assert.ok(/\bMM_SEND_IPC_SECRET\b/.test(clean), `${file} must require MM_SEND_IPC_SECRET`);
+  assert.ok(/\bassertConfirmedMmWrite\b/.test(clean), `${file} must guard write with assertConfirmedMmWrite`);
+}
+
+test('RO invariant (OPEN-01/AD-001): non-GET /api/v4/ calls are forbidden except consented mm-send.js', () => {
   const root = resolve(import.meta.dirname, '../../..');
+  const coreSrcDir = join(root, 'packages/mostiq-core/src');
+  const mmSendFile = join(coreSrcDir, 'mm-send.js');
+  const nonGetRe = /\bmethod\s*[:=]\s*['"`](POST|PUT|PATCH|DELETE)['"`]/i;
+  const mmWriteCall = /\/api\/v4\/[^\n]{0,160}\bmethod\s*[:=]\s*['"`](POST|PUT|PATCH|DELETE)['"`]/i;
   const files = [
-    ...walkFiles(join(root, 'packages/mostiq-core/src'), ['.js', '.mjs']),
+    ...walkFiles(coreSrcDir, ['.js', '.mjs']),
     ...walkFiles(join(root, 'apps/desktop/src'), ['.ts', '.tsx', '.js']),
     ...walkFiles(join(root, 'apps/desktop/electron'), ['.mjs', '.cjs', '.js']),
   ];
+  let checkedMmSend = false;
   for (const file of files) {
     const src = readFileSync(file, 'utf8');
-    if (file.endsWith('mm-ro.js') || file.endsWith('mm-thread-backfill.js') || file.endsWith('mm-session.js')) {
-      assert.equal(/\bmethod\s*[:=]\s*['"`](POST|PUT|PATCH|DELETE)['"`]/i.test(src), false, `Forbidden non-GET in MM client module ${file}`);
+    if (file === mmSendFile) {
+      assertConsentedMmSend(file, src);
+      checkedMmSend = true;
+      continue;
     }
-    const mmWriteCall = /\/api\/v4\/[^\n]{0,160}\bmethod\s*[:=]\s*['"`](POST|PUT|PATCH|DELETE)['"`]/i;
+    if (file.endsWith('mm-ro.js') || file.endsWith('mm-thread-backfill.js') || file.endsWith('mm-session.js')) {
+      assert.equal(nonGetRe.test(src), false, `Forbidden non-GET in MM client module ${file}`);
+    }
+    if (file.startsWith(coreSrcDir)) {
+      const clean = stripComments(src);
+      assert.equal(/\/api\/v4\//.test(clean) && nonGetRe.test(clean), false, `Forbidden non-GET /api/v4/ call in ${file}`);
+    }
     assert.equal(mmWriteCall.test(src), false, `Forbidden non-GET /api/v4/ call in ${file}`);
   }
+  assert.equal(checkedMmSend, true, 'Isolated mm-send.js must be scanned and verified');
 });
 
 test('REQ-03: non-effort HTTP 400 fails immediately without stripping reasoning or poisoning stripCache', async () => {

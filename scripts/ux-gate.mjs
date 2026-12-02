@@ -134,27 +134,57 @@ function runSubGate(name, args, violations) {
   return { ok, exitCode: res.status ?? 1, stdout: (res.stdout || '').trim(), stderr: (res.stderr || '').trim() };
 }
 
-function checkReadOnlyMattermost(violations) {
+function checkMmSendAdapter(violations) {
+  const sendRel = 'packages/mostiq-core/src/mm-send.js';
+  if (!existsSync(join(ROOT, sendRel))) return false;
+  const src = stripComments(readFileSync(join(ROOT, sendRel), 'utf8'));
+  if (/\bmethod\s*[:=]\s*['"`](PUT|PATCH|DELETE)['"`]/i.test(src)) {
+    violations.push({ check: 'mm-write-policy', file: sendRel, message: `${sendRel}: разрешён только POST /api/v4/posts` });
+  }
+  if (!/\/api\/v4\/posts\b/.test(src) || !/method\s*:\s*['"`]POST['"`]/.test(src)) {
+    violations.push({ check: 'mm-write-policy', file: sendRel, message: `${sendRel}: должен фиксировать POST /api/v4/posts` });
+  }
+  if (!/confirmed\s*===\s*true/.test(src) || !/\bconfirm_token\b/.test(src) || !/x-mostiq-send-consent/i.test(src)) {
+    violations.push({ check: 'mm-write-policy', file: sendRel, message: `${sendRel}: обязательны confirmed === true, одноразовый confirm_token и проверка X-Mostiq-Send-Consent` });
+  }
+  return true;
+}
+
+function checkMmWritePolicy(violations) {
   const mmRel = 'packages/mostiq-core/src/mm-session.js';
   const mmSrc = stripComments(readFileSync(join(ROOT, mmRel), 'utf8'));
   for (const m of mmSrc.matchAll(NON_GET_RE)) {
-    violations.push({ check: 'mm-readonly', file: mmRel, message: `Запрещённый метод ${m[1]} в ${mmRel}` });
+    violations.push({ check: 'mm-write-policy', file: mmRel, message: `Запрещённый метод ${m[1]} в ${mmRel}` });
   }
-  if (!/method\s*:\s*'GET'/.test(mmSrc)) violations.push({ check: 'mm-readonly', file: mmRel, message: 'mm-session.js не фиксирует method: GET' });
-
+  if (!/method\s*:\s*'GET'/.test(mmSrc)) violations.push({ check: 'mm-write-policy', file: mmRel, message: 'mm-session.js не фиксирует method: GET' });
+  for (const full of walkFiles('packages/mostiq-core/src', ['js', 'mjs'])) {
+    const rel = toPosix(relative(ROOT, full));
+    if (rel === 'packages/mostiq-core/src/mm-send.js') continue;
+    const clean = stripComments(readFileSync(full, 'utf8'));
+    if (MM_PATH_RE.test(clean) && [...clean.matchAll(NON_GET_RE)].length > 0) {
+      violations.push({ check: 'mm-write-policy', file: rel, message: `Несанкционированный write-вызов MM запрещён в ${rel}` });
+    }
+  }
+  const mmSendChecked = checkMmSendAdapter(violations);
   const menuFiles = walkFiles('apps/desktop/src/components/menu', ['ts', 'tsx', 'js', 'jsx']);
   for (const full of menuFiles) {
     const rel = toPosix(relative(ROOT, full));
     const clean = stripComments(readFileSync(full, 'utf8'));
-    if (MM_PATH_RE.test(clean)) violations.push({ check: 'mm-readonly', file: rel, message: `Прямой путь /api/v4/ запрещён в ${rel}` });
-    if (RAW_FETCH_RE.test(clean)) violations.push({ check: 'mm-readonly', file: rel, message: `Прямой сетевой вызов запрещён в ${rel}` });
+    if (RAW_FETCH_RE.test(clean)) violations.push({ check: 'mm-write-policy', file: rel, message: `Прямой сетевой вызов запрещён в ${rel}` });
     for (const m of clean.matchAll(NON_GET_RE)) {
       const before = clean.slice(Math.max(0, m.index - 180), m.index);
-      const isLocalCoreApi = /apiFetch(?:<[^>]+>)?\s*\(\s*[`'"]\/(?!api\/v4\/)/.test(before);
-      if (!isLocalCoreApi) violations.push({ check: 'mm-readonly', file: rel, message: `Не-GET метод ${m[1]} вне локального apiFetch в ${rel}` });
+      if (!/apiFetch(?:<[^>]+>)?\s*\(\s*[`'"]\/(?!api\/v4\/)/.test(before)) {
+        violations.push({ check: 'mm-write-policy', file: rel, message: `Не-GET метод ${m[1]} вне локального apiFetch в ${rel}` });
+      }
     }
   }
-  return { checkedMenuFiles: menuFiles.length };
+  for (const full of walkFiles('apps/desktop/src', ['ts', 'tsx', 'js', 'jsx'])) {
+    const rel = toPosix(relative(ROOT, full));
+    if (MM_PATH_RE.test(stripComments(readFileSync(full, 'utf8')))) {
+      violations.push({ check: 'mm-write-policy', file: rel, message: `Прямой путь /api/v4/ запрещён в ${rel}` });
+    }
+  }
+  return { checkedMenuFiles: menuFiles.length, mmSendChecked };
 }
 
 function checkUnsupportedMenuA11y(violations) {
@@ -213,7 +243,7 @@ function run() {
   const hexGate = runSubGate('hex-gate', [join(ROOT, 'scripts/hex-gate.mjs')], violations);
   const locArgs = [join(ROOT, 'scripts/loc-gate.mjs'), '--strict-tsx', ...(baseRef ? [`--base=${baseRef}`] : [])];
   const locGate = runSubGate('loc-gate', locArgs, violations);
-  const mmReadonly = checkReadOnlyMattermost(violations);
+  const mmWritePolicy = checkMmWritePolicy(violations);
   checkUnsupportedMenuA11y(violations);
   checkNoSecretKeyTrap(violations);
   const hasNo = (name) => violations.every((v) => v.check !== name);
@@ -224,7 +254,7 @@ function run() {
       nestedButtons: { ok: hasNo('nested-buttons'), filesScanned: tsxFiles.length },
       htmlInjection: { ok: hasNo('html-injection'), filesScanned: htmlChecked },
       hexGate, locGate,
-      mmReadonly: { ok: hasNo('mm-readonly'), ...mmReadonly },
+      mmWritePolicy: { ok: hasNo('mm-write-policy'), ...mmWritePolicy },
       menuA11y: { ok: hasNo('menu-a11y') },
       secretKeyTrap: { ok: hasNo('secret-key-trap') },
     },

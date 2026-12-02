@@ -34,10 +34,9 @@ function normalizeSummary(value: Record<string, unknown>): ThreadSummary {
   return {
     id: String(value.id ?? value.thread_id ?? ''),
     title: String(value.title ?? value.thread_id ?? 'Без названия'),
+    channel_id: value.channel_id ? String(value.channel_id) : null,
     channel_name: value.channel_name ? String(value.channel_name) : null,
-    resolved_display_name: value.resolved_display_name
-      ? String(value.resolved_display_name)
-      : null,
+    resolved_display_name: value.resolved_display_name ? String(value.resolved_display_name) : null,
     is_dm: value.channel_type === 'D' || Boolean(value.is_dm),
     status: value.status ? String(value.status) : undefined,
     triage_status: String(value.triage_status ?? value.status ?? 'needs_reply'),
@@ -45,7 +44,11 @@ function normalizeSummary(value: Record<string, unknown>): ThreadSummary {
     unread_count: Number(value.unread_count ?? value.reply_count ?? 0),
     pinned: Boolean(value.pinned),
     muted: Boolean(value.muted ?? value.hidden),
+    first_preview: value.first_preview ? String(value.first_preview) : null,
     preview: value.preview ? String(value.preview) : undefined,
+    notify_enabled: value.notify_enabled == null ? undefined : Boolean(value.notify_enabled),
+    sound_enabled: value.sound_enabled == null ? undefined : Boolean(value.sound_enabled),
+    is_alert: value.is_alert == null ? undefined : Boolean(value.is_alert),
     last_ts: Number(value.last_ts ?? value.last_post_at ?? 0),
     last_post_at: Number(value.last_post_at ?? value.last_ts ?? 0),
     last_is_me: Boolean(value.last_is_me),
@@ -91,7 +94,9 @@ function normalizePassport(
     ...(value as unknown as ThreadPassport),
     thread_id: String(value.thread_id ?? ''),
     title: String(value.title ?? ''),
+    overview: value.overview == null ? undefined : String(value.overview),
     gist: String(value.gist ?? ''),
+    summary_posts_limit: (value.summary_posts_limit ?? value.summary_window_posts) == null ? undefined : Number(value.summary_posts_limit ?? value.summary_window_posts),
     status: String(value.status ?? ''),
     pains: Array.isArray(value.pains)
       ? value.pains as string[]
@@ -290,3 +295,4 @@ export async function fetchChannelThreads(channelId: string): Promise<{ threads:
   const raw = await apiFetch<unknown>(`/channels/${enc(channelId)}/threads`);
   return { threads: list<Record<string, unknown>>(raw, ['items', 'threads']).map(normalizeSummary) };
 }
+export * from './mmRealtime';

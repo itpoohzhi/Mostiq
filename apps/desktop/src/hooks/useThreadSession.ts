@@ -46,15 +46,19 @@ function useCoreSync(reloadKey: number, setReloadKey: Setter<number>, setNotice:
   }, [reloadKey]);
   useEffect(() => {
     const offA = getBridge().onEvent((ev) => {
-      if (ev?.type === 'ui.workspace.updated' || ev?.type === 'ui.settings.updated') return;
-      if (ev?.type === 'thread_updated') { threadUpdatedRef.current(ev.thread_id); return; }
+      const t = ev?.type;
+      if (t === 'ui.workspace.updated' || t === 'ui.settings.updated') return;
+      if (t === 'thread_updated' || t === 'threads.updated') { threadUpdatedRef.current(ev.thread_id); setReloadKey((k) => k + 1); return; }
+      if (t === 'posts.created') { threadUpdatedRef.current(ev.thread_id); setReloadKey((k) => k + 1); return; }
+      if (t === 'mm.session.updated' || t === 'mm.synced' || t === 'core.ready') { setError(null); setReloadKey((k) => k + 1); return; }
       if (ev?.title || ev?.body) setNotice(`${ev.title ?? 'Событие'}: ${ev.body ?? ''}`.trim());
       setReloadKey((k) => k + 1);
     });
     const w = window as unknown as { mostiq?: { onCoreEvent?: (cb: (p: unknown) => void) => () => void } };
     const offB = w.mostiq?.onCoreEvent?.((ev: unknown) => {
-      const t = (ev as { type?: string })?.type;
-      if (t === 'mm.session.updated' || t === 'mm.synced' || t === 'core.ready') { setError(null); setReloadKey((k) => k + 1); }
+      const e = ev as { type?: string; thread_id?: string } | null;
+      if (e?.type === 'mm.session.updated' || e?.type === 'mm.synced' || e?.type === 'core.ready') { setError(null); setReloadKey((k) => k + 1); return; }
+      if (e?.type === 'posts.created' || e?.type === 'threads.updated' || e?.type === 'thread_updated') { threadUpdatedRef.current(e.thread_id); setReloadKey((k) => k + 1); }
     });
     return () => { offA(); offB?.(); };
   }, []);

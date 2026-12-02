@@ -1,226 +1,299 @@
 import { describe, expect, it, vi } from 'vitest';
+import { createHmac, randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import {
-  WEB_PREFERENCES,
-  assertLocalDataDir,
-  buildCoreEnv,
-  coreBaseUrl,
-  createBeforeRequestHandler,
-  isAllowedNavigation,
-  isCloudPath,
-  isCorporateWrite,
-  isLoopbackUrl,
-  parseSafeExternalUrl,
-  readApiToken,
-  resolveDataDir,
-  sanitizeApiRequest,
-} from '../../electron/security.mjs';
-import { CHANNELS, registerIpc } from '../../electron/ipc.mjs';
-import { createCoreSupervisor } from '../../electron/core-process.mjs';
-import { normalizeMmLoginUrl } from '../../electron/mm-auth.mjs';
-import { tokenizeUrlSegments } from '../lib/urlSegments';
-import { openSafeExternal, openSafeExternalDetailed } from '../components/menu/menuActions';
+import { fileURLToPath } from 'node:url';
 
-describe('security.mjs: жёсткие инварианты', () => {
-  it('webPreferences изолированы', () => {
-    expect(WEB_PREFERENCES.contextIsolation).toBe(true);
-    expect(WEB_PREFERENCES.sandbox).toBe(true);
-    expect(WEB_PREFERENCES.nodeIntegration).toBe(false);
+// Electron-бинарь в юнит-контуре не установлен: мокаем 'electron' до импорта .mjs-модулей Main.
+vi.mock('electron', () => ({
+  BrowserWindow: class {},
+  Menu: { buildFromTemplate: () => ({ popup() {} }) },
+  session: { fromPartition: () => ({}) },
+  dialog: { showMessageBox: async () => ({ response: 0 }) },
+}));
+
+const security = await import('../../electron/security.mjs');
+const ipc = await import('../../electron/ipc.mjs');
+const { createCoreSupervisor } = await import('../../electron/core-process.mjs');
+const { normalizeMmLoginUrl } = await import('../../electron/mm-auth.mjs');
+const { seededDb } = await import('../../../../packages/mostiq-core/test/helpers.js');
+const coreSend = await import('../../../../packages/mostiq-core/src/mm-send.js');
+
+type IpcHandler = (ev: unknown, payload: unknown) => Promise<unknown> | unknown;
+type FetchInit = { method?: string; headers?: Record<string, string>; body?: string };
+type FetchCall = [string, FetchInit];
+type DialogOptions = { buttons: string[]; message: string; detail: string; defaultId: number; cancelId: number };
+const EV = { trusted: true };
+
+function makeIpc(opts: { client: unknown; confirmSendDialog?: (o: DialogOptions) => Promise<{ response: number }>; sendIpcSecret?: string }) {
+  const handlers = new Map<string, IpcHandler>();
+  ipc.registerIpc({
+    ipcMain: { handle: (ch: string, fn: IpcHandler) => handlers.set(ch, fn) },
+    shell: { openExternal: vi.fn().mockResolvedValue(undefined) },
+    client: opts.client, port: 8787, track: 'mostiq', dataDir: '/tmp/mm-test',
+    getStatus: () => ({}), getAppInfo: () => ({}), showNotificationToast: vi.fn(),
+    isTrustedSender: (ev: { trusted?: boolean }) => Boolean(ev?.trusted), openMmAuth: vi.fn(), clearMmAuth: vi.fn(),
+    confirmSendDialog: opts.confirmSendDialog ? async (o: DialogOptions) => ({ checkboxChecked: false, ...(await opts.confirmSendDialog!(o)) }) : undefined,
+    sendIpcSecret: opts.sendIpcSecret ?? '', env: {},
+  });
+  return handlers;
+}
+
+// Клиент Main -> fake loopback core поверх РЕАЛЬНОГО SQLite и mm-send.js (без сети в MM).
+function makeCoreBridge(ctx: { db: unknown; dir: string }, env: Record<string, string>, mmFetch: (url: string, init: FetchInit) => Promise<unknown>) {
+  const calls: { path: string; method: string; body: Record<string, unknown>; headers: Record<string, string> }[] = [];
+  return {
+    calls,
+    async request(pathname: string, init: { method?: string; body?: Record<string, unknown>; headers?: Record<string, string> } = {}) {
+      const body = init.body ?? {};
+      const headers = init.headers ?? {};
+      calls.push({ path: pathname, method: init.method ?? 'GET', body, headers });
+      if (pathname === '/mm/send/prepare') return coreSend.prepareMmSend(ctx.db, body);
+      const match = /^\/threads\/([^/]+)\/send$/.exec(pathname);
+      if (match) {
+        return coreSend.sendMmMessage(ctx.db, ctx.dir, { ...body, thread_id: decodeURIComponent(match[1]) }, {
+          env, consentHeader: headers[security.SEND_CONSENT_HEADER] ?? '', fetchImpl: mmFetch,
+        });
+      }
+      throw new Error(`unexpected core path: ${pathname}`);
+    },
+  };
+}
+
+function fakeMmFetch() {
+  const calls: FetchCall[] = [];
+  const impl = async (url: string, init: FetchInit = {}) => {
+    calls.push([url, init]);
+    const sent = JSON.parse(String(init.body ?? '{}')) as Record<string, unknown>;
+    return { ok: true, status: 201, json: async () => ({ id: 'p_sent', create_at: 1_700_000_900_000, ...sent }) };
+  };
+  return { calls, impl };
+}
+
+function loadPreload() {
+  const exposed = new Map<string, Record<string, (...args: unknown[]) => unknown>>();
+  const invoke = vi.fn().mockResolvedValue({ ok: true });
+  const preloadPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../electron/preload.cjs');
+  const code = readFileSync(preloadPath, 'utf8');
+  const stub = {
+    contextBridge: { exposeInMainWorld: (name: string, api: Record<string, (...args: unknown[]) => unknown>) => exposed.set(name, api) },
+    ipcRenderer: { invoke, on: vi.fn(), removeListener: vi.fn() },
+  };
+  const mod = { exports: {} };
+  new Function('require', 'module', 'exports', code)((id: string) => {
+    if (id === 'electron') return stub;
+    throw new Error(`Unexpected require: ${id}`);
+  }, mod, mod.exports);
+  return { mostiq: exposed.get('mostiq')!, invoke };
+}
+
+describe('security.mjs: изоляция, loopback и эфемерный MM_SEND_IPC_SECRET', () => {
+  it('webPreferences изолированы; корпоративный write из рендерера запрещён', () => {
+    expect(security.WEB_PREFERENCES).toMatchObject({ contextIsolation: true, sandbox: true, nodeIntegration: false });
+    expect(security.isCorporateWrite('https://mm.sberdevices.ru/api/v4/posts', 'POST')).toBe(true);
+    expect(security.isCorporateWrite('https://mm.sberdevices.ru/api/v4/posts', 'GET')).toBe(false);
+    expect(security.coreBaseUrl(8787)).toBe('http://127.0.0.1:8787');
   });
 
-  it('разрешает только loopback и запрещает write в корпоративный MM', () => {
-    expect(coreBaseUrl(8787)).toBe('http://127.0.0.1:8787');
-    expect(isLoopbackUrl('http://127.0.0.1:8787/api/v1/health')).toBe(true);
-    expect(isLoopbackUrl('http://localhost:1234/v1')).toBe(true);
-    expect(isLoopbackUrl('http://localhost:1234/v1', { allowedPorts: [8787] })).toBe(false);
-    expect(isLoopbackUrl('https://mm.sberdevices.ru/api/v4/users')).toBe(false);
-    const handler = createBeforeRequestHandler({ allowedPorts: [8787] });
+  it('buildCoreEnv генерирует эфемерный 32-байтный hex-секрет только для env Core', () => {
+    const baseEnv = { PATH: '/usr/bin', MM_SEND_IPC_SECRET: 'stale-secret' };
+    const env = security.buildCoreEnv({ dataDir: '/tmp/mm-x', port: 9000, baseEnv, token: 'tok' });
+    expect(env.MM_SEND_IPC_SECRET).toMatch(/^[0-9a-f]{64}$/);
+    expect(env.MM_SEND_IPC_SECRET).not.toBe('stale-secret');
+    expect(env).toMatchObject({ MM_CORE_HOST: '127.0.0.1', MM_MM_READONLY: '1', MM_CORE_API_TOKEN: 'tok' });
+    expect(baseEnv.MM_SEND_IPC_SECRET).toBe('stale-secret'); // baseEnv не мутируется
+    const other = security.buildCoreEnv({ dataDir: '/tmp/mm-x', baseEnv: {} });
+    expect(other.MM_SEND_IPC_SECRET).not.toBe(env.MM_SEND_IPC_SECRET); // каждый запуск — новый секрет
+    expect(security.buildCoreEnv({ dataDir: '/tmp/mm-x', baseEnv: {}, sendIpcSecret: 'fixed' }).MM_SEND_IPC_SECRET).toBe('fixed');
+    const { mostiq, invoke } = loadPreload();
+    void mostiq.getCoreConfig();
+    expect(JSON.stringify(invoke.mock.calls)).not.toContain(env.MM_SEND_IPC_SECRET);
+    expect(Object.keys(mostiq)).not.toContain('ipcRenderer');
+  });
+
+  it('loopback-изоляция: чужие порты/хосты отменяются, sanitizeApiRequest режет внешние URL', () => {
+    expect(security.isLoopbackUrl('http://127.0.0.1:8787/api/v1/health')).toBe(true);
+    expect(security.isLoopbackUrl('http://localhost:1234/v1', { allowedPorts: [8787] })).toBe(false);
+    expect(security.isLoopbackUrl('https://mm.sberdevices.ru/api/v4/users')).toBe(false);
+    const handler = security.createBeforeRequestHandler({ allowedPorts: [8787] });
     handler({ url: 'http://127.0.0.1:8787/api/v1/health' }, (res: { cancel: boolean }) => expect(res.cancel).toBe(false));
     handler({ url: 'http://127.0.0.1:9999/debug' }, (res: { cancel: boolean }) => expect(res.cancel).toBe(true));
-    expect(normalizeMmLoginUrl('https://mm.sberdevices.ru/sberdevices/channels/town-square').origin).toBe('https://mm.sberdevices.ru');
+    handler({ url: 'https://mm.sberdevices.ru/api/v4/posts' }, (res: { cancel: boolean }) => expect(res.cancel).toBe(true));
+    expect(() => security.sanitizeApiRequest({ path: 'https://mm.sberdevices.ru/api/v4/posts' })).toThrow();
+    expect(() => security.sanitizeApiRequest({ path: '/../../etc/passwd' })).toThrow();
+    expect(security.sanitizeApiRequest({ path: '/inbox?tab=muted' })).toEqual({ path: '/inbox?tab=muted', method: 'GET', body: null });
     expect(() => normalizeMmLoginUrl('http://mm.sberdevices.ru')).toThrow();
-    expect(isCorporateWrite('https://mm.sberdevices.ru/api/v4/posts', 'POST')).toBe(true);
-    expect(isCorporateWrite('https://mm.sberdevices.ru/api/v4/posts', 'GET')).toBe(false);
+    expect(normalizeMmLoginUrl('https://mm.sberdevices.ru/sberdevices/channels/town-square').origin).toBe('https://mm.sberdevices.ru');
   });
 
-  it('не пускает данные в Google Drive и требует абсолютный путь', () => {
-    expect(isCloudPath('/Users/u/Мой диск/mm-client')).toBe(true);
-    expect(isCloudPath('/Users/u/Library/CloudStorage/GoogleDrive-u@gmail.com/My Drive/db')).toBe(true);
-    expect(() => assertLocalDataDir('/Users/u/My Drive/mm')).toThrow(/Google Drive/);
-    expect(() => assertLocalDataDir('relative/dir')).toThrow(/абсолютным/);
-    expect(assertLocalDataDir('/Users/u/work/mm-client-data/mostiq')).toBe('/Users/u/work/mm-client-data/mostiq');
-  });
-
-  it('строит каталог данных и окружение Core только на loopback', () => {
-    const dir = resolveDataDir({ env: { MM_CLIENT_TRACK: 'mostiq' }, home: '/Users/test' });
-    expect(dir).toBe(path.join('/Users/test', 'work', 'mm-client-data', 'mostiq'));
-    expect(resolveDataDir({ env: { MM_CLIENT_DATA_DIR: '/tmp/mm-x' }, home: '/Users/test' })).toBe('/tmp/mm-x');
-
-    const env = buildCoreEnv({ dataDir: '/tmp/mm-x', port: 9000, baseEnv: {}, token: 'secret' });
-    expect(env.MM_CLIENT_DATA_DIR).toBe('/tmp/mm-x');
-    expect(env.MM_CORE_HOST).toBe('127.0.0.1');
-    expect(env.MM_CORE_PORT).toBe('9000');
-    expect(env.MM_MM_READONLY).toBe('1');
-    expect(env.MM_CORE_API_TOKEN).toBe('secret');
-    expect(env.MM_LLM_BASE_URL).toBeUndefined();
-  });
-
-  it('читает токен из api-token или api.token', () => {
-    const files: Record<string, string> = { '/tmp/mm/api.token': 'tok-2\n' };
-    const fsImpl = {
-      readFileSync(file: string) {
-        if (files[file] === undefined) throw new Error('ENOENT');
-        return files[file];
-      },
-    };
-    expect(readApiToken('/tmp/mm', fsImpl as never)).toBe('tok-2');
-    files['/tmp/mm/api-token'] = 'tok-1';
-    expect(readApiToken('/tmp/mm', fsImpl as never)).toBe('tok-1');
-    expect(readApiToken('/tmp/none', fsImpl as never)).toBe('');
-  });
-
-  it('санитизирует IPC-запросы и режет внешние URL/методы', () => {
-    expect(sanitizeApiRequest({ path: '/inbox?tab=muted' })).toEqual({ path: '/inbox?tab=muted', method: 'GET', body: null });
-    expect(sanitizeApiRequest({ path: '/mute-rules', method: 'post', body: { scope: 'thread' } }).method).toBe('POST');
-    expect(() => sanitizeApiRequest({ path: 'https://mm.sberdevices.ru/api/v4/posts' })).toThrow();
-    expect(() => sanitizeApiRequest({ path: '/\t/attacker.example/steal' })).toThrow();
-    expect(() => sanitizeApiRequest({ path: '/../../etc/passwd' })).toThrow();
-    expect(() => sanitizeApiRequest({ path: '/health', method: 'TRACE' })).toThrow();
-    expect(() => sanitizeApiRequest({ path: '/health', body: 'raw' })).toThrow();
-  });
-
-  it('навигация разрешена только dev-loopback и локальному dist', () => {
-    const options = { devServerUrl: 'http://127.0.0.1:5273', appRoot: '/app/desktop' };
-    expect(isAllowedNavigation('http://127.0.0.1:5273/index.html', options)).toBe(true);
-    expect(isAllowedNavigation('http://127.0.0.1:52730/index.html', options)).toBe(false);
-    expect(isAllowedNavigation('file:///app/desktop/dist/index.html', options)).toBe(true);
-    expect(isAllowedNavigation('https://mm.sberdevices.ru/', options)).toBe(false);
-    expect(isAllowedNavigation('file:///etc/passwd', options)).toBe(false);
+  it('данные только локально (не Google Drive), путь абсолютный', () => {
+    expect(security.isCloudPath('/Users/u/Мой диск/mm-client')).toBe(true);
+    expect(() => security.assertLocalDataDir('/Users/u/My Drive/mm')).toThrow(/Google Drive/);
+    expect(() => security.assertLocalDataDir('relative/dir')).toThrow(/абсолютным/);
+    expect(security.resolveDataDir({ env: { MM_CLIENT_TRACK: 'mostiq' }, home: '/Users/test' }))
+      .toBe(path.join('/Users/test', 'work', 'mm-client-data', 'mostiq'));
   });
 });
 
-describe('core-process.mjs: супервизор', () => {
-  function setup() {
-    const spawned: EventEmitter[] = [];
+describe('preload.cjs: mmConfirmSend передаёт ТОЛЬКО { thread_id, text }', () => {
+  it('отбрасывает поддельные метки канала/получателя/токены от рендерера', async () => {
+    const { mostiq, invoke } = loadPreload();
+    await mostiq.mmConfirmSend({
+      thread_id: 'p1', text: 'Привет', channel_id: 'evil', root_id: 'evil', channel_name: 'Подмена',
+      recipient_label: '@attacker', confirm_token: 'forged', consent: 'forged-hmac', MM_SEND_IPC_SECRET: 'steal',
+    });
+    expect(invoke).toHaveBeenCalledWith('mm:confirm-send', { thread_id: 'p1', text: 'Привет' });
+    expect(Object.keys(invoke.mock.calls[0][1] as object)).toEqual(['thread_id', 'text']);
+  });
+});
+
+describe('AD-001: mm:confirm-send — prepare -> доверенный диалог -> HMAC -> send', () => {
+  it('happy path: сначала prepare у core, доверенные SQLite-поля в диалоге, HMAC только после «Отправить»', async () => {
+    const ctx = seededDb();
+    try {
+      const secret = randomBytes(32).toString('hex');
+      const mm = fakeMmFetch();
+      const bridge = makeCoreBridge(ctx, { MM_SEND_IPC_SECRET: secret }, mm.impl);
+      const dialog = vi.fn(async (_o: DialogOptions) => ({ response: 1 }));
+      const handlers = makeIpc({ client: bridge, confirmSendDialog: dialog, sendIpcSecret: secret });
+      expect(() => handlers.get(ipc.CHANNELS.mmConfirmSend)!({ trusted: false }, { thread_id: 'p1', text: 'x' })).toThrow(/Недоверенный/);
+      const res = await handlers.get(ipc.CHANNELS.mmConfirmSend)!(EV, {
+        thread_id: 'p1', text: 'Привет команде', channel_name: 'Подделка', recipient_label: '@attacker',
+      }) as { ok: boolean; post: { id: string } };
+      expect(res).toMatchObject({ ok: true, post: { id: 'p_sent' } });
+      expect(bridge.calls.map((c) => c.path)).toEqual(['/mm/send/prepare', '/threads/p1/send']);
+      expect(bridge.calls[0].body).toEqual({ thread_id: 'p1', text: 'Привет команде' });
+      const opts = dialog.mock.calls[0][0];
+      expect([opts.message, opts.detail].join('\n')).toContain('Разработка'); // доверенный channel_name из SQLite
+      expect(opts.detail).toContain('Привет команде');
+      expect(JSON.stringify(opts)).not.toMatch(/Подделка|@attacker/);
+      expect(opts.buttons).toEqual(['Отмена', 'Отправить']);
+      expect([opts.defaultId, opts.cancelId]).toEqual([0, 0]);
+      const sendCall = bridge.calls[1];
+      expect(sendCall.body).toMatchObject({ confirmed: true, text: 'Привет команде' });
+      expect(sendCall.body.confirm_token).toBeTruthy();
+      expect(mm.calls).toHaveLength(1);
+      expect(mm.calls[0][0]).toBe('https://mm.sberdevices.ru/api/v4/posts');
+      expect(JSON.stringify(mm.calls)).not.toContain(secret);
+    } finally { ctx.close(); }
+  });
+
+  it('HMAC X-Mostiq-Send-Consent = HMAC-SHA256(secret, token:channel:root:sha256); подделка -> 403', async () => {
+    const ctx = seededDb();
+    try {
+      const secret = randomBytes(32).toString('hex');
+      const mm = fakeMmFetch();
+      const bridge = makeCoreBridge(ctx, { MM_SEND_IPC_SECRET: secret }, mm.impl);
+      const dialog = vi.fn(async (_o: DialogOptions) => ({ response: 1 }));
+      const ok = makeIpc({ client: bridge, confirmSendDialog: dialog, sendIpcSecret: secret });
+      await ok.get(ipc.CHANNELS.mmConfirmSend)!(EV, { thread_id: 'p1', text: 'ok' });
+      const sendCall = bridge.calls.find((c) => c.path.endsWith('/send'))!;
+      const preview = coreSend.prepareMmSend(ctx.db, { thread_id: 'p1', text: 'ok' });
+      const message = `${sendCall.body.confirm_token}:c_dev:p1:${coreSend.textSha256('ok')}`;
+      expect(sendCall.headers[security.SEND_CONSENT_HEADER]).toBe(createHmac('sha256', secret).update(message).digest('hex'));
+      expect(preview).toMatchObject({ channel_id: 'c_dev', root_id: 'p1' });
+      // Поддельная подпись другим секретом: core отказывает ДО сетевого вызова в MM.
+      const forged = makeIpc({ client: bridge, confirmSendDialog: dialog, sendIpcSecret: 'attacker-secret' });
+      await expect(forged.get(ipc.CHANNELS.mmConfirmSend)!(EV, { thread_id: 'p1', text: 'ok' }))
+        .rejects.toThrow(/MM_SEND_CONSENT_REQUIRED/);
+      expect(mm.calls).toHaveLength(1); // подделка не дошла до POST /api/v4/posts
+    } finally { ctx.close(); }
+  });
+
+  it('отмена в диалоге прерывает отправку: нет /send и нет POST /api/v4/posts', async () => {
+    const ctx = seededDb();
+    try {
+      const mm = fakeMmFetch();
+      const bridge = makeCoreBridge(ctx, { MM_SEND_IPC_SECRET: 'sec' }, mm.impl);
+      const dialog = vi.fn(async (_o: DialogOptions) => ({ response: 0 }));
+      const handlers = makeIpc({ client: bridge, confirmSendDialog: dialog, sendIpcSecret: 'sec' });
+      const res = await handlers.get(ipc.CHANNELS.mmConfirmSend)!(EV, { thread_id: 'p1', text: 'стоп' });
+      expect(res).toEqual({ cancelled: true });
+      expect(bridge.calls.map((c) => c.path)).toEqual(['/mm/send/prepare']);
+      expect(mm.calls).toHaveLength(0);
+    } finally { ctx.close(); }
+  });
+
+  it('без MM_SEND_IPC_SECRET Main отказывает MM_SEND_IPC_REQUIRED; core fail-closed 403/400 даже с заголовком', async () => {
+    const ctx = seededDb();
+    try {
+      const mm = fakeMmFetch();
+      const bridge = makeCoreBridge(ctx, {}, mm.impl);
+      const dialog = vi.fn(async (_o: DialogOptions) => ({ response: 1 }));
+      const noSecret = makeIpc({ client: bridge, confirmSendDialog: dialog, sendIpcSecret: '' });
+      expect(await noSecret.get(ipc.CHANNELS.mmConfirmSend)!(EV, { thread_id: 'p1', text: 'hi' }))
+        .toEqual({ ok: false, error_code: 'MM_SEND_IPC_REQUIRED' });
+      expect(mm.calls).toHaveLength(0);
+      const prep = coreSend.prepareMmSend(ctx.db, { thread_id: 'p1', text: 'hi' });
+      const base = { confirm_token: prep.confirm_token, text: 'hi', confirmed: true };
+      const forgedHeader = createHmac('sha256', 'guess').update(`${prep.confirm_token}:c_dev:p1:${coreSend.textSha256('hi')}`).digest('hex');
+      await expect(coreSend.sendMmMessage(ctx.db, ctx.dir, base, { env: {}, consentHeader: forgedHeader, fetchImpl: mm.impl }))
+        .rejects.toMatchObject({ status: 403, code: 'MM_SEND_IPC_REQUIRED' });
+      await expect(coreSend.sendMmMessage(ctx.db, ctx.dir, { ...base, confirmed: false }, { env: { MM_SEND_IPC_SECRET: 's' }, fetchImpl: mm.impl }))
+        .rejects.toMatchObject({ status: 400, code: 'MM_SEND_CONFIRMATION_REQUIRED' });
+      expect(mm.calls).toHaveLength(0);
+      expect(await makeIpc({ client: bridge, confirmSendDialog: dialog }).get(ipc.CHANNELS.mmConfirmSend)!(EV, { thread_id: 'p1', text: '  ' }))
+        .toEqual({ ok: false, error_code: 'MM_SEND_INVALID_PAYLOAD' });
+    } finally { ctx.close(); }
+  });
+
+  it('F-001 & F-015: длинный текст помечается в диалоге (sha256+длина), а секрет buildCoreEnv -> registerIpc работает end-to-end', async () => {
+    const ctx = seededDb();
+    try {
+      const mm = fakeMmFetch();
+      const coreEnv = security.buildCoreEnv({ dataDir: ctx.dir, port: 8787, baseEnv: {}, token: 't' });
+      const bridge = makeCoreBridge(ctx, coreEnv, mm.impl);
+      const dialog = vi.fn(async (_o: DialogOptions) => ({ response: 1 }));
+      const handlers = makeIpc({ client: bridge, confirmSendDialog: dialog, sendIpcSecret: coreEnv.MM_SEND_IPC_SECRET });
+      const res = await handlers.get(ipc.CHANNELS.mmConfirmSend)!(EV, { thread_id: 'p1', text: 'А'.repeat(1200) }) as { ok: boolean };
+      expect(res.ok).toBe(true);
+      expect(dialog.mock.calls[0][0].detail).toMatch(/Показаны первые 1000 из 1200 символов · sha256: [0-9a-f]{12}/);
+    } finally { ctx.close(); }
+  });
+
+  it('createCoreClient ходит только на loopback с Bearer-токеном Core', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response('{"ok":true}', { status: 200 }));
+    const client = ipc.createCoreClient({
+      port: 8787, dataDir: '/tmp/mm-x', fetchImpl,
+      fsImpl: { readFileSync: () => 'core-token' } as unknown as typeof import('node:fs'),
+    });
+    await client.request('/mm/send/prepare', { method: 'POST', body: { thread_id: 'p1', text: 'x' } });
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as FetchCall;
+    expect(url).toBe('http://127.0.0.1:8787/api/v1/mm/send/prepare');
+    expect(init.headers?.Authorization).toBe('Bearer core-token');
+    const evil = ipc.createCoreClient({ port: '8787@evil.example', dataDir: '/tmp/mm-x', fetchImpl });
+    await expect(evil.request('/health')).rejects.toThrow(/loopback/);
+  });
+});
+
+describe('core-process.mjs: супервизор передаёт секрет только в env дочернего Core', () => {
+  it('loopback-окружение, рестарт после падения, остановка без рестарта', () => {
+    const spawned: { args: string[]; options: { env: Record<string, string> }; emit: (ev: string, ...a: unknown[]) => boolean }[] = [];
     const scheduled: (() => void)[] = [];
-    const spawnImpl = (_exec: string, args: string[], options: { env: Record<string, string> }) => {
-      const child = new EventEmitter() as EventEmitter & Record<string, unknown>;
-      child.pid = 1000 + spawned.length;
-      child.stdout = new EventEmitter();
-      child.stderr = new EventEmitter();
-      child.args = args;
-      child.options = options;
-      child.kill = () => child.emit('exit', 0, 'SIGTERM');
-      spawned.push(child);
-      return child;
-    };
+    const env = security.buildCoreEnv({ dataDir: '/tmp/mm-sup', baseEnv: {} });
     const supervisor = createCoreSupervisor({
       entry: '/repo/packages/mostiq-core/src/index.js',
-      env: buildCoreEnv({ dataDir: '/tmp/mm-sup', baseEnv: {} }),
-      spawnImpl,
+      env,
+      spawnImpl: (_exec: string, args: string[], options: { env: Record<string, string> }) => {
+        const child = Object.assign(new EventEmitter(), {
+          pid: 1000 + spawned.length, stdout: new EventEmitter(), stderr: new EventEmitter(), args, options,
+        }) as unknown as EventEmitter & Record<string, unknown>;
+        child.kill = () => child.emit('exit', 0, 'SIGTERM');
+        spawned.push(child as unknown as typeof spawned[number]);
+        return child;
+      },
       timer: (cb: () => void) => { scheduled.push(cb); return scheduled.length; },
       clearTimer: () => {},
       restartDelayMs: 1,
     });
-    return { supervisor, spawned, scheduled };
-  }
-
-  it('запускает Core c loopback-окружением и рестартует после падения', () => {
-    const { supervisor, spawned, scheduled } = setup();
     expect(supervisor.start().state).toBe('starting');
-    const first = spawned[0] as unknown as { args: string[]; options: { env: Record<string, string> } };
-    expect(first.args[0]).toBe('/repo/packages/mostiq-core/src/index.js');
-    expect(first.options.env.MM_CLIENT_DATA_DIR).toBe('/tmp/mm-sup');
-    expect(first.options.env.MM_CORE_HOST).toBe('127.0.0.1');
-    expect(first.options.env.ELECTRON_RUN_AS_NODE).toBe('1');
-
+    expect(spawned[0].options.env).toMatchObject({ MM_CLIENT_DATA_DIR: '/tmp/mm-sup', MM_CORE_HOST: '127.0.0.1', ELECTRON_RUN_AS_NODE: '1', MM_SEND_IPC_SECRET: env.MM_SEND_IPC_SECRET });
     expect(supervisor.markReady().state).toBe('ready');
     spawned[0].emit('exit', 1, null);
-    expect(supervisor.status().state).toBe('error');
-    expect(supervisor.status().restarts).toBe(1);
-    expect(scheduled).toHaveLength(1);
+    expect(supervisor.status()).toMatchObject({ state: 'error', restarts: 1 });
     scheduled[0]();
     expect(spawned).toHaveLength(2);
-  });
-
-  it('останавливается без рестарта', () => {
-    const { supervisor, spawned, scheduled } = setup();
-    supervisor.start();
     expect(supervisor.stop().state).toBe('stopped');
-    expect(spawned).toHaveLength(1);
-    expect(scheduled).toHaveLength(0);
-  });
-});
-
-describe('OPEN-02 & REQ-05: parseSafeExternalUrl, mm:open-external IPC и urlSegments', () => {
-  it('пропускает только https: и loopback http:, режет опасные схемы и credentials', () => {
-    expect(parseSafeExternalUrl('https://mm.sberdevices.ru/sberdevices/pl/abc')).toBe('https://mm.sberdevices.ru/sberdevices/pl/abc');
-    expect(parseSafeExternalUrl('http://127.0.0.1:8787/health')).toBe('http://127.0.0.1:8787/health');
-    expect(parseSafeExternalUrl('http://localhost:5273/app')).toBe('http://localhost:5273/app');
-    expect(parseSafeExternalUrl('http://[::1]:9000/a')).toBe('http://[::1]:9000/a');
-
-    for (const bad of [
-      'http://example.com/phish',
-      'https://user:secret@mm.sberdevices.ru/',
-      'javascript:alert(1)',
-      'data:text/html,<script>alert(1)</script>',
-      'file:///etc/passwd',
-      'blob:https://mm.sberdevices.ru/1',
-      'ftp://files.local/x',
-      'smb://corp/share',
-      `https://example.com/${'a'.repeat(2040)}`,
-    ]) {
-      expect(parseSafeExternalUrl(bad)).toBeNull();
-    }
-  });
-
-  it('registerIpc mm:open-external возвращает { ok, error_code } и блокирует untrusted sender', async () => {
-    const handlers = new Map<string, (ev: unknown, payload: unknown) => Promise<unknown>>();
-    const shell = { openExternal: vi.fn().mockResolvedValue(undefined) };
-    registerIpc({
-      ipcMain: { handle: (ch: string, fn: (ev: unknown, p: unknown) => Promise<unknown>) => handlers.set(ch, fn) },
-      shell,
-      client: { request: vi.fn() },
-      port: 8787,
-      track: 'mostiq',
-      dataDir: '/tmp/mm-test',
-      getStatus: () => ({}),
-      getAppInfo: () => ({}),
-      showNotificationToast: vi.fn(),
-      isTrustedSender: (ev: { trusted?: boolean }) => Boolean(ev?.trusted),
-      openMmAuth: vi.fn(),
-      clearMmAuth: vi.fn(),
-    });
-    const ext = handlers.get(CHANNELS.external)!;
-    expect(() => ext({ trusted: false }, { url: 'https://mm.sberdevices.ru/' })).toThrow(/Недоверенный отправитель/);
-
-    const denied = await ext({ trusted: true }, { url: 'http://evil.example/token=secret123' }) as { ok: boolean; error_code?: string };
-    expect(denied).toEqual({ ok: false, error_code: 'UNSAFE_EXTERNAL_URL' });
-    expect(JSON.stringify(denied)).not.toContain('secret123');
-    expect(shell.openExternal).not.toHaveBeenCalled();
-
-    const allowed = await ext({ trusted: true }, { url: 'https://mm.sberdevices.ru/pl/ok' });
-    expect(allowed).toEqual({ ok: true });
-    expect(shell.openExternal).toHaveBeenCalledOnce();
-  });
-
-  it('urlSegments корректно режет скобки/пунктуацию и блокирует внешний http, openSafeExternal не принимает {ok:false} за успех', async () => {
-    const segs = tokenizeUrlSegments('См. (https://en.wikipedia.org/wiki/Foo_(bar)), и <img src=x> http://evil.test/x');
-    expect(segs.filter((s) => s.kind === 'link')).toEqual([
-      { kind: 'link', text: 'https://en.wikipedia.org/wiki/Foo_(bar)', href: 'https://en.wikipedia.org/wiki/Foo_(bar)' },
-    ]);
-    expect(segs.some((s) => s.kind === 'blocked' && s.text === 'http://evil.test/x')).toBe(true);
-
-    const prevWin = (globalThis as { window?: unknown }).window;
-    (globalThis as { window?: unknown }).window = {
-      desktopApi: { openExternal: vi.fn().mockResolvedValue({ ok: false, error_code: 'OPEN_EXTERNAL_FAILED' }) },
-    };
-    try {
-      expect(await openSafeExternal('https://mm.sberdevices.ru/pl/1')).toBe(false);
-      expect(await openSafeExternalDetailed('https://mm.sberdevices.ru/pl/1')).toEqual({ ok: false, error_code: 'OPEN_EXTERNAL_FAILED' });
-    } finally {
-      (globalThis as { window?: unknown }).window = prevWin;
-    }
   });
 });

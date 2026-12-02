@@ -13,12 +13,12 @@ import {
   resolveEffectiveReasoningEffort,
   isFastReasoningMode,
 } from './llm-reasoning.js';
-import { DEFAULT_LLM_BASE_URL } from './llm.js';
+import { clampSummaryPostsLimit, PASSPORT_SUMMARY_DEFAULT } from './passport.js';
 import { str, clampInt, fail } from './util.js';
 
 export const GIGAGATEWAY_BASE_URL = 'https://gigagateway.eye.salute.ru/litellm/v1';
-export const GIGAGATEWAY_DEFAULT_MODEL = 'web-access/deepseek/deepseek-v4.1-flash';
-const MAX_LLM_TIMEOUT_MS = DEFAULT_ENRICH_TIMEOUT_MS;
+export const GIGAGATEWAY_DEFAULT_MODEL = 'web-access/moonshotai/Kimi-K2.6';
+const MAX_LLM_TIMEOUT_MS = 180000;
 
 const memSecrets = new WeakMap();
 const hostKeyPath = () => path.join(os.homedir(), '.config', 'agy-isolated', 'gigagateway.key');
@@ -124,20 +124,26 @@ function validatePatchEffort(raw, { allowNull = false } = {}) {
   return mapped;
 }
 
+const nonEmpty = (value, fallback) => str(value).trim() || fallback;
+
 export function readLlmConfig(db, env = {}) {
   const raw = getAppSetting(db, 'llm_settings', {}) || {};
   const globalEffort = normalizeReasoningEffort(raw.reasoning_effort, { fallback: DEFAULT_GLOBAL_REASONING_EFFORT });
   const searchEffort = normalizeStoredSearchEffort(raw.search_reasoning_effort);
   const effectiveSearchEffort = resolveEffectiveReasoningEffort(globalEffort, searchEffort);
   return {
-    enabled: Boolean(raw.enabled), provider: str(raw.provider, 'local'),
-    base_url: str(raw.base_url, str(env.MM_LLM_BASE_URL, DEFAULT_LLM_BASE_URL)),
-    model: str(raw.model, str(env.MM_LLM_MODEL, 'qwen2.5:7b-instruct')),
+    enabled: Boolean(raw.enabled), provider: nonEmpty(raw.provider, 'gigagateway'),
+    base_url: nonEmpty(raw.base_url, nonEmpty(env.MM_LLM_BASE_URL, GIGAGATEWAY_BASE_URL)),
+    model: nonEmpty(raw.model, nonEmpty(env.MM_LLM_MODEL, GIGAGATEWAY_DEFAULT_MODEL)),
     timeout_ms: clampInt(raw.timeout_ms ?? DEFAULT_ENRICH_TIMEOUT_MS, 500, MAX_LLM_TIMEOUT_MS, DEFAULT_ENRICH_TIMEOUT_MS),
     reasoning_effort: globalEffort,
     search_reasoning_effort: searchEffort,
     effective_search_reasoning_effort: effectiveSearchEffort,
     llm_fast_mode: isFastReasoningMode(effectiveSearchEffort),
+    auto_enrich_enabled: Boolean(raw.auto_enrich_enabled),
+    auto_enrich_interval_min: clampInt(raw.auto_enrich_interval_min ?? 30, 1, 1440, 30),
+    search_assist_enabled: Boolean(raw.search_assist_enabled),
+    passport_summary_posts: clampSummaryPostsLimit(raw.passport_summary_posts, PASSPORT_SUMMARY_DEFAULT),
   };
 }
 
@@ -145,14 +151,23 @@ export async function buildLlmDto(deps = {}) {
   const cfg = readLlmConfig(deps.db, deps.env);
   const { token, source } = await readLlmTokenWithSource({ ...deps, baseUrl: cfg.base_url });
   const hasToken = Boolean(token);
-  return { settings: { ...cfg, has_token: hasToken, token_source: source }, has_token: hasToken };
+  // SSOT llm_available/reason/checked_at: снимок LlmHealthMonitor (ленивый импорт без цикла).
+  const snap = typeof deps.llmMonitor?.getSnapshot === 'function'
+    ? deps.llmMonitor.getSnapshot()
+    : (await import('./llm-status.js')).getLlmStatusSnapshot(deps);
+  const llmAvailable = Boolean(snap.llm_available);
+  const llmStatusReason = snap.llm_status_reason ?? (snap.reason || null);
+  const llmCheckedAt = snap.llm_checked_at ?? (snap.checked_at || null);
+  const ssot = { llm_available: llmAvailable, llm_status_reason: llmStatusReason, llm_checked_at: llmCheckedAt };
+  const settings = { ...cfg, has_token: hasToken, token_source: source, ...ssot };
+  return { settings, has_token: hasToken, token_source: source, ...ssot };
 }
 
 export async function updateLlmConfig(deps, body = {}) {
   const { db, env, now = Date.now, emit } = deps;
   const patch = body && typeof body === 'object' ? body : {};
   const cur = readLlmConfig(db, env);
-  const nextUrl = normalizeLlmBaseUrl(str(patch.base_url, cur.base_url));
+  const nextUrl = normalizeLlmBaseUrl(nonEmpty(patch.base_url, cur.base_url));
   const nextEffort = Object.hasOwn(patch, 'reasoning_effort')
     ? validatePatchEffort(patch.reasoning_effort, { allowNull: false })
     : cur.reasoning_effort;
@@ -161,19 +176,33 @@ export async function updateLlmConfig(deps, body = {}) {
     : cur.search_reasoning_effort;
   const next = {
     enabled: patch.enabled === undefined ? Boolean(cur.enabled || nextUrl.trim()) : Boolean(patch.enabled),
-    provider: str(patch.provider, cur.provider), base_url: nextUrl, model: str(patch.model, cur.model),
+    provider: nonEmpty(patch.provider, cur.provider), base_url: nextUrl, model: nonEmpty(patch.model, cur.model),
     timeout_ms: clampInt(patch.timeout_ms ?? cur.timeout_ms, 500, MAX_LLM_TIMEOUT_MS, cur.timeout_ms),
-    reasoning_effort: nextEffort,
-    search_reasoning_effort: nextSearchEffort,
+    reasoning_effort: nextEffort, search_reasoning_effort: nextSearchEffort,
+    auto_enrich_enabled: patch.auto_enrich_enabled === undefined ? cur.auto_enrich_enabled : Boolean(patch.auto_enrich_enabled),
+    auto_enrich_interval_min: clampInt(patch.auto_enrich_interval_min ?? cur.auto_enrich_interval_min, 1, 1440, cur.auto_enrich_interval_min),
+    search_assist_enabled: patch.search_assist_enabled === undefined ? cur.search_assist_enabled : Boolean(patch.search_assist_enabled),
+    passport_summary_posts: clampSummaryPostsLimit(patch.passport_summary_posts, cur.passport_summary_posts),
   };
-  if (Object.hasOwn(patch, 'token')) {
+  if (patch.token !== undefined) {
     if (patch.token !== null && typeof patch.token !== 'string') throw fail(400, 'BAD_TOKEN', 'token должен быть строкой или null');
     await writeLlmToken(deps, patch.token);
   }
+  // Смена пресета без явного token не стирает сохранённый токен.
   setAppSetting(db, 'llm_settings', next, typeof now === 'function' ? now() : now);
   const dto = await buildLlmDto(deps);
   if (typeof emit === 'function') emit('settings.updated', { scope: 'llm', ...dto.settings });
+  if (typeof deps.llmMonitor?.probe === 'function') void deps.llmMonitor.probe().catch(() => {});
   return dto;
+}
+
+async function extractAvailableModels(res) {
+  if (!res?.ok || typeof res.json !== 'function') return [];
+  try {
+    const bodyJson = await res.json();
+    const raw = Array.isArray(bodyJson?.data) ? bodyJson.data : (Array.isArray(bodyJson?.models) ? bodyJson.models : []);
+    return raw.map((m) => str(typeof m === 'string' ? m : m?.id).trim()).filter(Boolean).slice(0, 30);
+  } catch { return []; }
 }
 
 export async function testLlmConfig(deps, body = {}) {
@@ -182,8 +211,8 @@ export async function testLlmConfig(deps, body = {}) {
   const saved = readLlmConfig(db, env);
   const savedCanonical = normalizeOrNull(saved.base_url);
   const cfg = {
-    base_url: normalizeLlmBaseUrl(str(patch.base_url, saved.base_url)),
-    model: str(patch.model, saved.model),
+    base_url: normalizeLlmBaseUrl(nonEmpty(patch.base_url, saved.base_url)),
+    model: nonEmpty(patch.model, saved.model),
     timeout_ms: clampInt(patch.timeout_ms ?? saved.timeout_ms, 500, MAX_LLM_TIMEOUT_MS, saved.timeout_ms),
   };
   const draftToken = typeof patch.token === 'string' ? patch.token.trim() : '';
@@ -194,8 +223,7 @@ export async function testLlmConfig(deps, body = {}) {
   const base = { base_url: cfg.base_url, model: cfg.model, has_token: Boolean(token) };
   try {
     if (deps.hasCustomLlmClient && typeof deps.llmClient?.test === 'function') {
-      const out = await deps.llmClient.test(cfg);
-      return { ok: true, ...out, ...base, latency_ms: getTime() - t0 };
+      return { ok: true, ...(await deps.llmClient.test(cfg)), ...base, latency_ms: getTime() - t0 };
     }
     const headers = token ? { authorization: `Bearer ${token}` } : {};
     const url = `${cfg.base_url.replace(/[/]+$/, '')}/models`;
@@ -203,21 +231,11 @@ export async function testLlmConfig(deps, body = {}) {
     const res = deps.fetchImpl
       ? await deps.fetchImpl(url, { headers, signal: AbortSignal.timeout(timeoutMs) })
       : await safeLlmFetch(url, { method: 'GET', headers }, { timeoutMs });
-    let availableModels = [];
-    if (res.ok && typeof res.json === 'function') {
-      try {
-        const bodyJson = await res.json();
-        if (Array.isArray(bodyJson?.data)) {
-          availableModels = bodyJson.data.map((m) => str(m?.id)).filter(Boolean).slice(0, 30);
-        }
-      } catch { /* non-JSON models list */ }
-    }
+    const availableModels = await extractAvailableModels(res);
     const errMsg = res.ok ? undefined : `HTTP ${res.status}${res.status === 401 ? ' — проверьте API-токен' : ''}`;
     return {
-      ok: Boolean(res.ok), status: res.status, ...base,
-      available_models: availableModels,
-      ...(errMsg ? { error: errMsg } : {}),
-      latency_ms: getTime() - t0,
+      ok: Boolean(res.ok), status: res.status, ...base, available_models: availableModels,
+      ...(errMsg ? { error: errMsg } : {}), latency_ms: getTime() - t0,
     };
   } catch (err) {
     return { ok: false, error: err?.message || String(err), ...base, latency_ms: getTime() - t0 };

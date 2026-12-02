@@ -1,20 +1,17 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { api, getBridge, type ExplainResult, type MuteRule, type ReasoningMode, type ReplayResult } from '../api';
+import { api, getBridge, type ExplainResult, type MuteRule, type ReplayResult } from '../api';
 import { displayChannelLabel } from '../lib/displayLabel';
-import LlmEffortSelect from './settings/LlmEffortSelect';
+
+// LLM-поля вынесены в settings/LlmSettingsFields.tsx (W2-08); реэкспорт сохраняет прежние импорты.
+export { default as LlmSection } from './settings/LlmSettingsFields';
+export type { LlmConfig } from './settings/LlmSettingsFields';
 
 export interface ChannelSettings { channel_id: string; channel_name: string; notify_enabled: boolean; sound_enabled: boolean; is_alert: boolean; }
 export interface PolicySettings { silent_toasts: boolean; mention_override: boolean; mention_sound: boolean; alert_auto_detect: boolean; }
-export interface LlmConfig { base_url: string; model: string; has_token: boolean; token_source?: 'saved' | 'env' | 'gigagateway_key_file' | 'none'; auto_enrich_enabled: boolean; auto_enrich_interval_min: number; search_assist_enabled: boolean; reasoning_effort?: ReasoningMode; search_reasoning_effort?: ReasoningMode | null; }
 export interface MmSessionState { mm_url: string; has_session: boolean; status: string; user?: { username?: string } | null; last_sync_at?: number; }
 
 type ApiFn = (...args: unknown[]) => Promise<unknown>;
 type NoiseScope = 'thread' | 'user_in_channel' | 'user_global' | 'channel';
-const LLM_PRESETS = [
-  { label: 'GigaGateway (Сбер)', url: 'https://gigagateway.eye.salute.ru/litellm/v1', defaultModel: 'web-access/deepseek/deepseek-v4.1-flash' },
-  { label: 'Local 1234', url: 'http://127.0.0.1:1234/v1', defaultModel: 'local-model' },
-];
-const DEFAULT_GATEWAY_MODELS = ['web-access/deepseek/deepseek-v4.1-flash', 'web-access/deepseek/DeepSeek-V4-Pro', 'web-access/Qwen/Qwen3.6-35B-A3B', 'web-access/Qwen/Qwen3-Coder-Next', 'web-access/zai-org/GLM-5.1', 'web-access/moonshotai/Kimi-K2.6'];
 const SCOPES: { key: NoiseScope; label: string }[] = [
   { key: 'thread', label: 'Тред' }, { key: 'user_in_channel', label: 'Пользователь в канале' },
   { key: 'user_global', label: 'Пользователь глобально' }, { key: 'channel', label: 'Канал' },
@@ -62,29 +59,6 @@ export function PolicySection({ policy, onChange }: { policy: PolicySettings; on
     <section className="settings-section" data-testid="policy-settings" aria-labelledby="policy-settings-heading">
       <h3 id="policy-settings-heading" className="caption">Глобальная политика уведомлений</h3>
       {POLICY_FIELDS.map(([key, aria, text]) => <CheckField key={key} label={text} ariaLabel={aria} checked={policy[key]} onChange={(v) => onChange({ [key]: v })} />)}
-    </section>
-  );
-}
-
-export function LlmSection({ llm, tokenDraft, availableModels = [], testResult, onChange, onTokenChange, onSave, onTest }: { llm: LlmConfig; tokenDraft: string; availableModels?: string[]; testResult: string | null; onChange: (p: Partial<LlmConfig>) => void; onTokenChange: (v: string) => void; onSave: () => void; onTest: () => void }) {
-  const modelOptions = Array.from(new Set([...availableModels, ...DEFAULT_GATEWAY_MODELS]));
-  const tokenHint = llm.token_source === 'gigagateway_key_file' ? 'has_token: задан (gigagateway.key)' : llm.token_source === 'env' ? 'has_token: задан (env)' : (llm.has_token ? 'has_token: задан' : 'has_token: не задан');
-  return (
-    <section className="settings-section" data-testid="llm-settings" aria-labelledby="llm-settings-heading">
-      <h3 id="llm-settings-heading" className="caption">LLM (GigaGateway / OpenAI-compatible)</h3>
-      <div className="preset-row">
-        {LLM_PRESETS.map((p) => <button key={p.url} type="button" onClick={() => onChange({ base_url: p.url, ...(p.url.includes('gigagateway.eye.salute.ru') && (!llm.model || !llm.model.startsWith('web-access/')) ? { model: p.defaultModel } : {}) })}>{p.label}</button>)}
-      </div>
-      <TextField label="Base URL" ariaLabel="LLM Base URL" value={llm.base_url} onChange={(v) => onChange({ base_url: v })} />
-      <TextField label="Модель" ariaLabel="LLM Модель" list="mostiq-llm-models" value={llm.model} onChange={(v) => onChange({ model: v })}><datalist id="mostiq-llm-models">{modelOptions.map((m) => <option key={m} value={m} />)}</datalist></TextField>
-      <TextField label="API Token (write-only)" type="password" ariaLabel="LLM Токен" placeholder={llm.has_token ? 'Токен подключён (введите для замены)' : 'Введите API-токен GigaGateway'} value={tokenDraft} onChange={onTokenChange} />
-      <p className="muted-text" data-testid="llm-has-token">{tokenHint}</p>
-      <LlmEffortSelect reasoningEffort={llm.reasoning_effort ?? 'minimal'} searchReasoningEffort={llm.search_reasoning_effort ?? null} onChangeReasoning={(reasoning_effort) => onChange({ reasoning_effort })} onChangeSearchReasoning={(search_reasoning_effort) => onChange({ search_reasoning_effort })} />
-      <CheckField label="Автообогащение паспортов" ariaLabel="Автообогащение паспорта" checked={llm.auto_enrich_enabled} onChange={(v) => onChange({ auto_enrich_enabled: v })} />
-      <TextField label="Интервал автообогащения (мин)" type="number" min={1} ariaLabel="Интервал автообогащения" value={llm.auto_enrich_interval_min} onChange={(v) => onChange({ auto_enrich_interval_min: Number(v) || 1 })} />
-      <CheckField label="LLM-ассистент в поиске" ariaLabel="LLM-ассистент поиска в настройках" checked={llm.search_assist_enabled} onChange={(v) => onChange({ search_assist_enabled: v })} />
-      <div className="noise-actions"><button type="button" onClick={onSave}>Сохранить LLM</button><button type="button" onClick={onTest}>Проверить подключение</button></div>
-      {testResult && <p data-testid="llm-test-result">{testResult}</p>}
     </section>
   );
 }

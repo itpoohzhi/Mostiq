@@ -1,5 +1,6 @@
 import { type ReactNode } from 'react';
 import type { UiAppearance } from '../../api/types';
+import { SettingsAccordion } from './SettingsAccordion';
 import { StyleKnobs } from './StyleKnobs';
 import { ThemePresetGrid } from './ThemePresetGrid';
 
@@ -33,6 +34,12 @@ export function AppearanceSection({
 }: AppearanceSectionProps) {
   const degraded = degradedLegacyCore || degraded_legacy_core;
   const controlsDisabled = disabled || degraded;
+  // REQ-03: тонкая настройка темы свёрнута по умолчанию за аккордеоном.
+  const overridesContent = overridesSlot ? (
+    <SettingsAccordion title="Тонкая настройка темы" defaultOpen={false} testId="theme-overrides-accordion">
+      {overridesSlot}
+    </SettingsAccordion>
+  ) : null;
 
   return (
     <section className="settings-section" data-testid="appearance-settings" aria-labelledby="appearance-heading">
@@ -55,7 +62,7 @@ export function AppearanceSection({
             appearance={appearance}
             onChange={onAppearanceChange}
             disabled={controlsDisabled}
-            overridesSlot={overridesSlot}
+            overridesSlot={overridesContent}
           />
         ) : knobsSlot}
         {onResetToPreset && (

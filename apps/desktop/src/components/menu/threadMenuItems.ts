@@ -1,6 +1,7 @@
 // Пункты меню чата/треда: только реально существующие локальные действия ядра.
 // Ни одного write-пункта Mattermost (правки, удаления, реакций, пересылки, серверных пинов и read-отметок) — даже disabled.
 import type { MenuActionItem, MenuSeparatorItem } from './MenuSurface';
+import { formatLlmReason } from '../../lib/statusLabels';
 import { apiFetch } from '../../api/client';
 import { enrichThreadPassport, explainThread } from '../../api/threads';
 import {
@@ -18,6 +19,7 @@ export interface ThreadMenuContext {
   channelId?: string; userId?: string;
   pinned?: boolean; status?: string;
   channelNotifyEnabled?: boolean;
+  llmAvailable?: boolean; llmStatusReason?: string | null;
   quoteAuthor?: string; quoteText?: string;
   onReload?: () => void;
   onNotice?: (message: string) => void;
@@ -122,6 +124,8 @@ export function buildThreadMenuItems(ctx: ThreadMenuContext): ThreadMenuEntry[] 
     buildChannelNotifySubmenu(ctx),
     {
       id: 'ai-summary', label: 'AI-саммаризация треда',
+      disabled: ctx.llmAvailable === false, ariaDisabled: ctx.llmAvailable === false,
+      reason: ctx.llmAvailable === false ? formatLlmReason(ctx.llmStatusReason, 'LLM недоступен — саммаризация отключена') : undefined,
       onSelect: () => {
         void enrichThreadPassport(threadId)
           .then(() => { onReload?.(); onNotice?.('Саммаризация треда обновлена'); })

@@ -19,6 +19,7 @@ import { getUiSettings, getUiSettingsV2, updateUiSettings, updateUiSettingsV2 } 
 import { getWorkspaceSettings, updateWorkspaceSettings } from './workspace-settings.js';
 import { getMeta } from './db.js';
 import { str, num, clampInt, fail } from './util.js';
+import { registerRealtimeLlmRoutes, REALTIME_LLM_ROUTES } from './api-realtime-llm.js';
 
 export const ROUTES = [
   { method: 'GET', pattern: /^\/api\/v1\/health$/, name: 'health' },
@@ -60,6 +61,7 @@ export const ROUTES = [
   { method: 'POST', pattern: /^\/api\/v1\/mute-rules\/replay$/, name: 'replayRules' },
   { method: 'GET', pattern: /^\/api\/v1\/notifications$/, name: 'notifications' },
   { method: 'POST', pattern: /^\/api\/v1\/notifications\/([^/]+)\/action$/, name: 'notificationAction' },
+  ...REALTIME_LLM_ROUTES,
 ];
 
 export function matchRoute(pathname, method) {
@@ -191,7 +193,12 @@ export function createHandlers(deps) {
       const cfg = readLlmConfig(db, env);
       const token = await readLlmToken({ ...deps, baseUrl: cfg.base_url });
       const client = (deps.hasCustomLlmClient && deps.llmClient) ? deps.llmClient : createLlmClient({ baseUrl: cfg.base_url, model: cfg.model, apiKey: token || env?.MM_LLM_API_KEY, timeoutMs: cfg.timeout_ms, env });
-      const result = await enrichThread(db, params[0], { client, now: now(), force: body?.force !== false });
+      const result = await enrichThread(db, params[0], {
+        client,
+        now: now(),
+        force: body?.force !== false,
+        summary_posts_limit: body?.summary_posts_limit ?? body?.summaryPostsLimit,
+      });
       emit('passport.enriched', { thread_id: params[0], title_applied: result.title_applied, title_protected: result.title_protected });
       emit('passport.updated', { thread_id: params[0], title_source: result.passport?.title_source || 'llm', title_applied: result.title_applied });
       return ok(result);
@@ -286,5 +293,6 @@ export function createHandlers(deps) {
       emit('notification.action', { id: params[0], action: result.notification.action });
       return ok(result);
     },
+    ...registerRealtimeLlmRoutes(deps),
   };
 }

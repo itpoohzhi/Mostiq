@@ -103,9 +103,9 @@ async function pollHealth(attempt = 0) {
   if (attempt < 120) healthTimer = setTimeout(() => pollHealth(attempt + 1), 500);
 }
 
-function startCore() {
+function startCore(coreEnv) {
   fs.mkdirSync(dataDir, { recursive: true });
-  const env = buildCoreEnv({ dataDir, port, track, baseEnv: process.env, token: client.getToken() });
+  const env = coreEnv || buildCoreEnv({ dataDir, port, track, baseEnv: process.env, token: client.getToken() });
   supervisor = createCoreSupervisor({
     entry: coreEntry,
     env,
@@ -139,6 +139,8 @@ function bootstrap() {
     }
   }
   hardenSession(undefined, { allowedPorts });
+  // Единый эфемерный MM_SEND_IPC_SECRET разделяется между Main IPC и дочерним Core.
+  const coreEnv = buildCoreEnv({ dataDir, port, track, baseEnv: process.env, token: client.getToken() });
   registerIpc({
     ipcMain,
     shell,
@@ -150,6 +152,7 @@ function bootstrap() {
     getAppInfo,
     showNotificationToast,
     isTrustedSender,
+    sendIpcSecret: coreEnv.MM_SEND_IPC_SECRET,
     openMmAuth: (mmUrl) => openMmAuthWindow({
       mmUrl,
       BrowserWindow,
@@ -179,7 +182,7 @@ function bootstrap() {
     }),
     clearMmAuth: (mmUrl) => clearMmPartitionSession(session, mmUrl),
   });
-  startCore();
+  startCore(coreEnv);
   openMainWindow();
   app.on('activate', () => { if (!mainWindow) openMainWindow(); });
 }

@@ -1,5 +1,6 @@
 import type { RefObject } from 'react';
 import type { ExtendedPassport, MentionInteraction, ThreadDetail, ThreadSummary } from '../api';
+import type { MmSendResult } from '../api/realtimeTypes';
 import DraftComposer from './DraftComposer';
 import MessageFeed from './MessageFeed';
 import SearchWorkspace, { type SearchHitItem } from './SearchWorkspace';
@@ -54,6 +55,10 @@ interface Props {
   onNotice: (msg: string) => void;
   onUndoNotice: UndoNoticeFn;
   onConnectMm: () => void;
+  llmAvailable?: boolean;
+  llmStatusReason?: string | null;
+  mmConnected?: boolean;
+  onSent?: (result: MmSendResult) => void;
   /** AD-005: единый DTO интерактива @упоминаний; пробрасывается в MessageFeed. */
   mentionContext?: MentionInteraction;
 }
@@ -64,6 +69,7 @@ export default function CenterWorkspace(props: Props) {
       <main className="thread-pane center-workspace center-workspace--search" data-testid="center-workspace">
         <SearchWorkspace
           query={props.searchQuery} llmAssist={props.searchLlm} fastMode={props.searchFastMode}
+          llmAvailable={props.llmAvailable} llmStatusReason={props.llmStatusReason}
           latencyMs={props.searchLatencyMs} hits={props.searchHits} llmAnswer={props.searchLlmAnswer}
           visitedIds={props.visitedIds} loading={props.searchLoading} error={props.searchError}
           focusSignal={props.searchFocusSignal} inputRef={props.searchInputRef}
@@ -122,7 +128,9 @@ export default function CenterWorkspace(props: Props) {
           </button>
         </div>
       )}
-      {selectedId && <DraftComposer threadId={selectedId} mmUrl={props.mmUrl} />}
+      {selectedId && (
+        <DraftComposer threadId={selectedId} mmUrl={props.mmUrl} disabled={props.mmConnected === false} onSent={props.onSent} />
+      )}
     </main>
   );
 }

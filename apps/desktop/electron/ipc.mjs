@@ -3,11 +3,13 @@ import fs from 'node:fs';
 import {
   API_PREFIX,
   CORE_HOST,
+  SEND_CONSENT_HEADER,
   coreBaseUrl,
   isLoopbackUrl,
   parseSafeExternalUrl,
   readApiToken,
   sanitizeApiRequest,
+  signSendConsent,
 } from './security.mjs';
 
 export const CHANNELS = Object.freeze({
@@ -21,6 +23,7 @@ export const CHANNELS = Object.freeze({
   notifyTest: 'mm:notify-test',
   mmAuthLogin: 'mm:auth-login',
   mmAuthLogout: 'mm:auth-logout',
+  mmConfirmSend: 'mm:confirm-send',
 });
 
 function isConnRefused(err) {
@@ -146,8 +149,59 @@ export function createEventStream({ baseUrl, getToken, onEvent, onOpen, fetchImp
   };
 }
 
+// Только доверенные поля из prepare (SQLite ядра) — метки рендерера не показываются (AD-001).
+function sendPreviewDialogOptions(preview) {
+  const shaShort = preview.text_sha256 ? preview.text_sha256.slice(0, 12) : '—';
+  const lenLine = preview.text_truncated
+    ? `Показаны первые ${preview.text_preview.length} из ${preview.text_length} символов`
+    : `Длина: ${preview.text_length || preview.text_preview.length} символов`;
+  return {
+    type: 'question',
+    buttons: ['Отмена', 'Отправить'],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+    title: 'Отправка в Mattermost',
+    message: `Отправить сообщение в «${preview.channel_name}»?`,
+    detail: `Получатель: ${preview.recipient_label}\n${lenLine} · sha256: ${shaShort}\n\n${preview.text_preview}`,
+  };
+}
+
+function previewOf(raw) {
+  const fields = {};
+  for (const key of ['confirm_token', 'channel_id', 'root_id', 'channel_name', 'recipient_label', 'text_preview', 'text_sha256']) {
+    fields[key] = typeof raw?.[key] === 'string' ? raw[key] : '';
+  }
+  fields.text_length = Number.isFinite(Number(raw?.text_length)) ? Number(raw.text_length) : fields.text_preview.length;
+  fields.text_truncated = Boolean(raw?.text_truncated);
+  return fields;
+}
+
+// AD-001: prepare у core -> нативный диалог по доверенным полям -> HMAC только после «Отправить» -> send.
+// confirmSendDialog инъектируется юнит-тестами; по умолчанию Electron dialog.showMessageBox.
+async function confirmSendViaCore({ client, confirmSendDialog, sendIpcSecret, env }, payload) {
+  const threadId = String(payload.thread_id ?? '').trim();
+  const text = String(payload.text ?? '');
+  if (!threadId || !text.trim()) return { ok: false, error_code: 'MM_SEND_INVALID_PAYLOAD' };
+  const preview = previewOf(await client.request('/mm/send/prepare', { method: 'POST', body: { thread_id: threadId, text } }));
+  const decision = await confirmSendDialog(sendPreviewDialogOptions(preview));
+  const response = decision && typeof decision === 'object' ? decision.response : decision;
+  if (response !== 1) return { cancelled: true };
+  const secret = String((typeof sendIpcSecret === 'string' && sendIpcSecret.trim()) || env.MM_SEND_IPC_SECRET || '').trim();
+  if (!secret) return { ok: false, error_code: 'MM_SEND_IPC_REQUIRED' };
+  const consent = signSendConsent(secret, preview);
+  const sent = await client.request(`/threads/${encodeURIComponent(threadId)}/send`, {
+    method: 'POST',
+    headers: { [SEND_CONSENT_HEADER]: consent },
+    body: { confirm_token: preview.confirm_token, confirmed: true, text, root_id: preview.root_id },
+  });
+  return { ok: true, ...(sent && typeof sent === 'object' ? sent : {}) };
+}
+
 export function registerIpc({
   ipcMain, shell, client, port, track, dataDir, getStatus, getAppInfo, showNotificationToast, isTrustedSender, openMmAuth, clearMmAuth,
+  confirmSendDialog = (options) => import('electron').then(({ dialog }) => dialog.showMessageBox(options)),
+  sendIpcSecret = '', env = process.env,
 }) {
   const handle = (channel, fn) => ipcMain.handle(channel, (event, payload) => {
     if (!isTrustedSender(event)) throw new Error('Недоверенный отправитель IPC');
@@ -195,4 +249,5 @@ export function registerIpc({
     await clearMmAuth(payload.mmUrl || payload.url || '');
     return { ok: true };
   });
+  handle(CHANNELS.mmConfirmSend, (payload) => confirmSendViaCore({ client, confirmSendDialog, sendIpcSecret, env }, payload));
 }

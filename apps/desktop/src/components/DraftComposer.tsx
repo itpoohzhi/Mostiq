@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
+import type { MmSendResult } from '../api/realtimeTypes';
 import { ExternalLinkIcon } from './icons';
+import MmSendControls from './MmSendControls';
 
 export interface DraftComposerProps {
   threadId: string | null;
   mmUrl?: string;
   disabled?: boolean;
+  onSent?: (result: MmSendResult) => void;
 }
 
 const DRAFT_KEY_PREFIX = 'mostiq_draft_';
@@ -69,25 +72,20 @@ async function copyTextSafe(text: string): Promise<void> {
 function openThreadInMm(mmOrigin: string, threadId: string): void {
   if (!mmOrigin || typeof window === 'undefined') return;
   const targetUrl = `${mmOrigin}/_redirect/pl/${encodeURIComponent(threadId)}`;
-  const bridge = (window as unknown as { mostiq?: { openExternalSafe?: (url: string) => Promise<unknown> } }).mostiq;
-  if (bridge?.openExternalSafe) void Promise.resolve(bridge.openExternalSafe(targetUrl)).catch(() => {});
+  const openSafe = window.mostiq?.openExternalSafe;
+  if (openSafe) void Promise.resolve(openSafe(targetUrl)).catch(() => {});
 }
 
-/** Local-only draft composer with clipboard copy and Mattermost deep-link launch. */
-export function DraftComposer({ threadId, mmUrl = '', disabled = false }: DraftComposerProps) {
+/** Локальный черновик ответа с копированием в MM и подтверждённой отправкой через Electron Main IPC. */
+export function DraftComposer({ threadId, mmUrl = '', disabled = false, onSent }: DraftComposerProps) {
   const [draft, setDraft] = useState<string>(() => readDraft(threadId));
   const [status, setStatus] = useState<string>('');
   const isDisabled = !threadId || disabled;
 
-  useEffect(() => {
-    setDraft(readDraft(threadId));
-    setStatus('');
-  }, [threadId]);
-
-  const handleChange = (nextValue: string) => {
-    setDraft(nextValue);
-    writeDraft(threadId, nextValue);
-  };
+  useEffect(() => { setDraft(readDraft(threadId)); setStatus(''); }, [threadId]);
+  const handleChange = (nextValue: string) => { setDraft(nextValue); writeDraft(threadId, nextValue); };
+  const handleClear = () => { setDraft(''); writeDraft(threadId, ''); setStatus(''); };
+  const handleSent = (result: MmSendResult) => { handleClear(); onSent?.(result); };
 
   const handleCopyAndOpen = async () => {
     if (!threadId || disabled) return;
@@ -97,27 +95,17 @@ export function DraftComposer({ threadId, mmUrl = '', disabled = false }: DraftC
     setStatus(mmOrigin ? STATUS_COPIED_OPEN : STATUS_COPIED_NO_MM);
   };
 
-  const handleClear = () => {
-    setDraft('');
-    writeDraft(threadId, '');
-    setStatus('');
-  };
-
   return (
     <section className="draft-composer" data-testid="draft-composer" aria-label="Локальный черновик ответа">
       <textarea
-        className="draft-composer__input"
-        data-testid="draft-composer-input"
-        aria-label="Локальный черновик ответа"
-        placeholder="Подготовьте текст ответа локально…"
-        rows={3}
-        disabled={isDisabled}
-        value={draft}
+        className="draft-composer__input" data-testid="draft-composer-input" aria-label="Локальный черновик ответа"
+        placeholder="Подготовьте текст ответа локально…" rows={3} disabled={isDisabled} value={draft}
         onChange={(e) => handleChange(e.target.value)}
       />
-      <p className="draft-composer__caption">Черновик сохраняется локально. Mostiq не отправляет сообщения в Mattermost</p>
+      <p className="draft-composer__caption">Черновик сохраняется локально. Отправка в Mattermost выполняется только после подтверждения.</p>
       <div className="draft-composer__actions">
-        <button type="button" className="btn-primary" data-testid="draft-copy-open-btn" disabled={isDisabled} onClick={() => void handleCopyAndOpen()}>
+        <MmSendControls key={threadId ?? 'none'} threadId={threadId} text={draft} disabled={isDisabled} onSent={handleSent} />
+        <button type="button" className="btn-secondary" data-testid="draft-copy-open-btn" disabled={isDisabled} onClick={() => void handleCopyAndOpen()}>
           <ExternalLinkIcon size={14} />
           <span>Скопировать и открыть в MM</span>
         </button>

@@ -1,13 +1,32 @@
-// Единственная точка обращения к корпоративному Mattermost: только GET/HEAD. Write-маршрутов нет.
+// Точка контроля обращений к корпоративному Mattermost: чтение GET/HEAD и подтверждённая запись POST /api/v4/posts.
 import { str, fail } from './util.js';
 
 export const MM_BASE_URL = 'https://mm.sberdevices.ru';
 export const ALLOWED_MM_METHODS = new Set(['GET', 'HEAD']);
+export const ALLOWED_MM_WRITE_PATH = '/api/v4/posts';
+const ALLOWED_WRITE_VERB = 'POST';
+
+function parseAllowedOrigin(rawOrigin) {
+  let allowed;
+  try {
+    allowed = new URL(str(rawOrigin || MM_BASE_URL));
+  } catch {
+    throw fail(400, 'MM_BAD_URL', `Некорректный разрешённый origin MM: ${rawOrigin}`);
+  }
+  if (allowed.username || allowed.password) {
+    throw fail(400, 'MM_UNSAFE_URL', 'URL Mattermost не должен содержать credentials');
+  }
+  const isLoopback = allowed.hostname === '127.0.0.1' || allowed.hostname === 'localhost';
+  if (allowed.protocol !== 'https:' && !(allowed.protocol === 'http:' && isLoopback)) {
+    throw fail(400, 'MM_BAD_PROTOCOL', 'Разрешён только HTTPS (или loopback HTTP для тестов)');
+  }
+  return allowed;
+}
 
 export function assertReadOnlyMm(url, method = 'GET') {
   const verb = str(method, 'GET').toUpperCase();
   if (!ALLOWED_MM_METHODS.has(verb)) {
-    throw fail(400, 'MM_WRITE_FORBIDDEN', `Mattermost строго read-only, метод ${verb} запрещён`);
+    throw fail(400, 'MM_WRITE_FORBIDDEN', `Mattermost read-only guard: метод ${verb} запрещён`);
   }
   let parsed;
   try {
@@ -18,6 +37,35 @@ export function assertReadOnlyMm(url, method = 'GET') {
   const allowedHost = new URL(MM_BASE_URL).hostname;
   if (parsed.hostname !== allowedHost) {
     throw fail(400, 'MM_HOST_FORBIDDEN', `Разрешён только ${allowedHost}, получен ${parsed.hostname}`);
+  }
+  return parsed;
+}
+
+// Проверка подтверждённой записи: только POST /api/v4/posts при confirmed === true и разрешённом origin.
+// Проверка одноразового confirm_token и HMAC X-Mostiq-Send-Consent выполняется в mm-send.js.
+export function assertConfirmedMmWrite(url, { method, confirmed = false, allowedOrigin, baseUrl = MM_BASE_URL } = {}) {
+  if (confirmed !== true) {
+    throw fail(400, 'MM_SEND_CONFIRMATION_REQUIRED', 'Отправка в Mattermost требует явного подтверждения (confirmed === true)');
+  }
+  const verb = str(method === undefined ? ALLOWED_WRITE_VERB : method).toUpperCase();
+  if (verb !== ALLOWED_WRITE_VERB) {
+    throw fail(403, 'MM_WRITE_FORBIDDEN', `Для записи в Mattermost разрешён только ${ALLOWED_WRITE_VERB}, получен ${verb || 'пустой метод'}`);
+  }
+  let parsed;
+  try {
+    parsed = new URL(str(url));
+  } catch {
+    throw fail(400, 'MM_BAD_URL', `Некорректный URL MM: ${url}`);
+  }
+  if (parsed.username || parsed.password) {
+    throw fail(400, 'MM_UNSAFE_URL', 'URL Mattermost не должен содержать credentials');
+  }
+  const allowed = parseAllowedOrigin(allowedOrigin || baseUrl || MM_BASE_URL);
+  if (parsed.origin !== allowed.origin) {
+    throw fail(400, 'MM_HOST_FORBIDDEN', `Разрешён только origin ${allowed.origin}, получен ${parsed.origin}`);
+  }
+  if (parsed.pathname !== ALLOWED_MM_WRITE_PATH) {
+    throw fail(403, 'MM_WRITE_PATH_FORBIDDEN', `Для записи в Mattermost разрешён только путь ${ALLOWED_MM_WRITE_PATH}, получен ${parsed.pathname}`);
   }
   return parsed;
 }

@@ -50,3 +50,15 @@ export function formatCoreStatusLabel(state?: string | null): CoreStatusMeta {
   }
   return { label: 'Ядро: подключается…', tone: 'neutral' };
 }
+
+const LLM_REASON_LABELS: Readonly<Record<string, string>> = {
+  LLM_DISABLED: 'LLM отключён в настройках',
+  LLM_NOT_CHECKED: 'Доступность LLM ещё проверяется',
+  LLM_BASE_URL_EMPTY: 'Не указан адрес LLM (Base URL)',
+};
+
+export function formatLlmReason(reason?: string | null, fallback = 'LLM недоступен'): string {
+  const trimmed = typeof reason === 'string' ? reason.trim() : '';
+  if (!trimmed) return fallback;
+  return LLM_REASON_LABELS[trimmed] ?? trimmed;
+}
