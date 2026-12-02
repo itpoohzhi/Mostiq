@@ -1,6 +1,7 @@
 // LlmHealthMonitor: SSOT доступности LLM (AD-003), живой каталог /models и SSE-событие llm.status.
 import { safeLlmFetch } from './egress-policy.js';
 import { redactSecrets } from './llm-reasoning.js';
+import { getAppSetting } from './notification-settings.js';
 import {
   readLlmConfig,
   readLlmToken,
@@ -109,6 +110,31 @@ export class LlmHealthMonitor {
   }
 
   async listModels(opts = {}) {
+    const cfg = this.#readConfig(opts);
+    const savedRaw = this.#deps.db ? getAppSetting(this.#deps.db, 'llm_settings', null) : null;
+    if (savedRaw && savedRaw.enabled === false) {
+      try {
+        const models = await this.#fetchModels(cfg, opts);
+        return {
+          ok: true,
+          models,
+          available_models: models,
+          default_model: pickDefaultModel(models, cfg.model),
+          recommended_model: pickDefaultModel(models, cfg.model) || null,
+          base_url: cfg.base_url,
+          llm_available: false,
+          llm_status_reason: 'LLM_DISABLED',
+          llm_checked_at: this.#state.llm_checked_at,
+        };
+      } catch (err) {
+        const reason = redactSecrets(str(err?.message) || String(err)).slice(0, 200) || 'LLM_UNAVAILABLE';
+        return {
+          ok: false, models: [], available_models: [], default_model: '', recommended_model: null,
+          base_url: cfg.base_url, llm_available: false, llm_status_reason: reason, reason, error: reason,
+          llm_checked_at: this.#state.llm_checked_at,
+        };
+      }
+    }
     const snap = await this.probe(opts);
     return {
       ok: snap.llm_available,
@@ -129,6 +155,18 @@ export class LlmHealthMonitor {
     const cfg = this.#readConfig(opts);
     const now = typeof deps.now === 'function' ? deps.now : Date.now;
     const t0 = now();
+    const savedRaw = deps.db ? getAppSetting(deps.db, 'llm_settings', null) : null;
+    if (savedRaw && savedRaw.enabled === false && !opts.baseUrl && !opts.base_url && opts.token === undefined) {
+      const at = now();
+      this.#state = {
+        llm_available: false, reason: 'LLM_DISABLED', llm_status_reason: 'LLM_DISABLED',
+        models: [], default_model: '', base_url: cfg.base_url, model: cfg.model,
+        checked_at: at, llm_checked_at: at, latency_ms: 0,
+      };
+      const snap = this.getSnapshot();
+      if (typeof deps.emit === 'function') deps.emit('llm.status', snap);
+      return snap;
+    }
     try {
       const models = await this.#fetchModels(cfg, opts);
       const at = now();

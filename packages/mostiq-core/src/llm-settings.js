@@ -18,7 +18,7 @@ import { str, clampInt, fail } from './util.js';
 
 export const GIGAGATEWAY_BASE_URL = 'https://gigagateway.eye.salute.ru/litellm/v1';
 export const GIGAGATEWAY_DEFAULT_MODEL = 'web-access/moonshotai/Kimi-K2.6';
-const MAX_LLM_TIMEOUT_MS = DEFAULT_ENRICH_TIMEOUT_MS;
+const MAX_LLM_TIMEOUT_MS = 180000;
 
 const memSecrets = new WeakMap();
 const hostKeyPath = () => path.join(os.homedir(), '.config', 'agy-isolated', 'gigagateway.key');

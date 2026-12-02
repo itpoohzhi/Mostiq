@@ -160,6 +160,11 @@ export function createLlmClient({
         const content = str(msg?.content) || str(msg?.reasoning_content);
         if (!content) throw fail(502, 'LLM_EMPTY_RESPONSE', 'Пустой ответ LLM');
         return { content, model: str(data.model, resolvedModel), raw: data, reasoning_effort: effectiveEffort };
+      } catch (err) {
+        if ((err?.name === 'AbortError' || err?.code === 'ABORT_ERR') && budget.signal.aborted && !signal?.aborted) {
+          throw fail(504, 'LLM_TIMEOUT', `Превышено время ожидания ответа LLM (${reqTimeout ?? defaultTimeout} мс)`);
+        }
+        throw err;
       } finally {
         budget.cleanup();
       }

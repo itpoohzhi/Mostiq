@@ -105,3 +105,31 @@ test('enrichThread передаёт в промпт начало треда и �
   assert.equal(p.overview, 'Обзор треда');
   assert.equal(p.summary_posts_limit, 25);
 });
+
+test('POST /threads/:id/passport/enrich пробрасывает summary_posts_limit (20..50), а enabled=false даёт LLM_DISABLED без поломки /models', async (t) => {
+  const ctx = seededDb();
+  const { startServer } = await import('../src/server.js');
+  const srv = await startServer({
+    db: ctx.db, dataDir: ctx.dir, port: 0, token: 't-dis',
+    llmModelsFetch: async () => new Response(JSON.stringify({ data: [{ id: 'web-access/moonshotai/Kimi-K2.6' }] }), { status: 200 }),
+    llmClient: { baseUrl: 'https://gigagateway.eye.salute.ru/litellm/v1', model: 'm1', async chat() { return { content: JSON.stringify({ overview: 'Описание', gist: 'Суть' }), model: 'm1' }; } },
+  });
+  t.after(async () => { await srv.close(); ctx.close(); });
+  const hdr = { authorization: `Bearer ${srv.token}`, 'content-type': 'application/json' };
+  await fetch(`${srv.url}/api/v1/settings/llm`, { method: 'PATCH', headers: hdr, body: JSON.stringify({ enabled: false }) });
+  const disRes = await fetch(`${srv.url}/api/v1/llm/status?refresh=1`, { headers: hdr });
+  const disJson = await disRes.json();
+  assert.equal(disJson.llm_available, false);
+  assert.equal(disJson.llm_status_reason, 'LLM_DISABLED');
+  const modRes = await fetch(`${srv.url}/api/v1/settings/llm/models`, { headers: hdr });
+  const modJson = await modRes.json();
+  assert.equal(modJson.ok, true);
+  assert.deepEqual(modJson.models, ['web-access/moonshotai/Kimi-K2.6']);
+  const enrRes = await fetch(`${srv.url}/api/v1/threads/p1/passport/enrich`, {
+    method: 'POST', headers: hdr, body: JSON.stringify({ summary_posts_limit: 42 }),
+  });
+  const enrJson = await enrRes.json();
+  assert.equal(enrRes.status, 200);
+  assert.equal(enrJson.summary_posts_limit, 42);
+  assert.equal(enrJson.passport.summary_posts_limit, 42);
+});
