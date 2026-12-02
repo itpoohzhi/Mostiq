@@ -4,6 +4,7 @@ import type { UseUiSettingsResult } from '../hooks/useUiSettings';
 import type { UiTheme, UiThemeInput } from '../theme';
 import PassportPanel from './PassportPanel';
 import SettingsPanel, { type ChannelSettings } from './SettingsPanel';
+import ThreadChatPanel from './ThreadChatPanel';
 
 export type SidePanelTab = 'passport' | 'settings';
 
@@ -15,6 +16,7 @@ export interface SidePanelProps {
   onSavePassport: (patch: Record<string, unknown>) => void;
   onEnrichPassport: () => void;
   onNotice?: (message: string) => void;
+  onOpenThread?: (threadId: string) => void;
   threadId: string | null;
   onChannelUpdated?: (settings: ChannelSettings) => void;
   theme: UiThemeInput;
@@ -40,6 +42,8 @@ export default function SidePanel(props: SidePanelProps) {
   const resolvedLlmReason = llmAvailable !== undefined
     ? (llmStatusReason ?? null)
     : (llmStatusReason !== undefined ? llmStatusReason : fallbackLlm.llmStatusReason);
+  const scopeKind = passport?.is_dm && passport?.channel_id ? 'dm' : 'thread';
+  const scopeId = scopeKind === 'dm' ? (passport?.channel_id ?? threadId) : threadId;
 
   return (
     <aside className="side-panel" data-testid="side-panel" data-llm-available={resolvedLlmAvailable} aria-label="Боковая панель">
@@ -59,15 +63,26 @@ export default function SidePanel(props: SidePanelProps) {
       </div>
       <div className="side-panel-body">
         {activeTab === 'passport' && (
-          <PassportPanel
-            passport={passport}
-            busy={props.enriching}
-            llmAvailable={resolvedLlmAvailable}
-            llmStatusReason={resolvedLlmReason}
-            onSave={props.onSavePassport}
-            onEnrich={props.onEnrichPassport}
-            onNotice={props.onNotice}
-          />
+          <>
+            <PassportPanel
+              passport={passport}
+              busy={props.enriching}
+              llmAvailable={resolvedLlmAvailable}
+              llmStatusReason={resolvedLlmReason}
+              onSave={props.onSavePassport}
+              onEnrich={props.onEnrichPassport}
+              onNotice={props.onNotice}
+            />
+            <ThreadChatPanel
+              scopeKind={scopeKind}
+              scopeId={scopeId}
+              channelId={passport?.channel_id ?? null}
+              llmAvailable={resolvedLlmAvailable}
+              llmStatusReason={resolvedLlmReason}
+              onSelectThread={props.onOpenThread}
+              onNotice={props.onNotice}
+            />
+          </>
         )}
         {activeTab === 'settings' && (
           <SettingsPanel
