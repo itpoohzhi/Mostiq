@@ -123,3 +123,29 @@ export function listChannelPosts(db, channelId, { limit = 50, before = 0, after 
     me_user_id: meId || null,
   };
 }
+
+export function resolvePostContext(db, postId) {
+  const id = str(postId).trim();
+  if (!id) throw fail(400, 'POST_ID_REQUIRED', 'Обязателен post_id');
+  const row = db.prepare(`
+    SELECT p.id, p.thread_id, p.channel_id, p.props_json,
+           c.type AS channel_type, c.name AS channel_name,
+           c.display_name AS channel_display_name, c.resolved_display_name
+    FROM posts p
+    LEFT JOIN channels c ON c.id = p.channel_id
+    WHERE p.id = ?
+  `).get(id);
+  if (!row) throw fail(404, 'POST_NOT_FOUND', `Сообщение ${id} не найдено`);
+  let rootId = '';
+  try { rootId = str(JSON.parse(row.props_json || '{}').root_id); } catch { /* ignore */ }
+  const threadId = str(row.thread_id) || rootId || str(row.id);
+  return {
+    ok: true,
+    post_id: str(row.id),
+    thread_id: threadId,
+    root_id: rootId || threadId,
+    channel_id: str(row.channel_id),
+    channel_type: str(row.channel_type),
+    channel_name: cleanLabel(row.resolved_display_name) || cleanLabel(row.channel_display_name) || str(row.channel_name),
+  };
+}

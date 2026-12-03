@@ -22,6 +22,7 @@ export interface PostMenuContext {
   onUndoNotice?: UndoNoticeFn;
   onReplyToPost?: (message: ThreadMessage) => void;
   onOpenReactionPicker?: (message: ThreadMessage) => void;
+  onOpenThread?: (threadId: string) => void;
 }
 
 const NO_MM_REASON = 'URL Mattermost не настроен или небезопасен';
@@ -121,6 +122,7 @@ export function buildPostMenuItems(ctx: PostMenuContext): PostMenuEntry[] {
   }];
   return [
     buildQuoteItem(ctx),
+    ...(ctx.onOpenThread && ctx.threadId ? [{ id: 'open-post-thread', label: 'Открыть тред', onSelect: () => ctx.onOpenThread?.(ctx.threadId) }] : []),
     ...reactItem,
     { kind: 'separator', id: 'sep-post-triage' },
     ...buildThreadTriageItems(ctx),

@@ -43,3 +43,17 @@ export function patchChannelNotifications(channelId: string, patch: ChannelNotif
 export function patchThreadNotifications(threadId: string, patch: ThreadNotifyPatch): Promise<Record<string, unknown>> {
   return apiFetch(`/threads/${encodeURIComponent(threadId)}/notifications`, { method: 'PATCH', body: patch });
 }
+
+export interface PostContextInfo {
+  ok: boolean;
+  post_id: string;
+  thread_id: string;
+  root_id: string;
+  channel_id: string;
+  channel_type: string;
+  channel_name: string;
+}
+
+export function resolvePostContext(postId: string): Promise<PostContextInfo> {
+  return apiFetch<PostContextInfo>(`/posts/${encodeURIComponent(postId)}/context`);
+}

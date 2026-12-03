@@ -29,8 +29,8 @@
   --sidebar-pad-y: 6px;
   --sidebar-preview-lines: 0;
   --bubble-max-w: min(74%, 680px);
-  --bubble-pad-x: 12px;
-  --bubble-pad-y: 8px;
+  --bubble-pad-x: 9px;
+  --bubble-pad-y: 5px;
   --feed-gap: 8px;
   --bubble-tail-size: 8px;
   --bubble-radius: 8px;
@@ -56,6 +56,7 @@
   --feed-avatar-size: 32px;
   --feed-line-height: 1.45;
   --message-author-size: 13px;
+  --message-font-size: 15px;
 }
 
 :root[data-contrast="high"] {
@@ -66,9 +67,9 @@
 :root[data-sidebar="compact"] { --sidebar-w: 220px; --sidebar-row-h: 44px; --sidebar-pad-x: 10px; --sidebar-pad-y: 6px; --sidebar-preview-lines: 0; }
 :root[data-sidebar="normal"] { --sidebar-w: 272px; --sidebar-row-h: 64px; --sidebar-pad-x: 12px; --sidebar-pad-y: 8px; --sidebar-preview-lines: 1; }
 :root[data-sidebar="wide"] { --sidebar-w: 336px; --sidebar-row-h: 88px; --sidebar-pad-x: 12px; --sidebar-pad-y: 6px; --sidebar-preview-lines: 2; }
-:root[data-density="compact"] { --bubble-pad-x: 8px; --bubble-pad-y: 4px; --feed-gap: 10px; --group-gap: 2px; --feed-avatar-size: 24px; --feed-line-height: 1.35; --message-author-size: 12px; }
-:root[data-density="cozy"] { --bubble-pad-x: 12px; --bubble-pad-y: 8px; --feed-gap: 18px; --group-gap: 4px; --feed-avatar-size: 32px; --feed-line-height: 1.45; --message-author-size: 13px; }
-:root[data-density="roomy"] { --bubble-pad-x: 16px; --bubble-pad-y: 14px; --feed-gap: 30px; --group-gap: 8px; --feed-avatar-size: 36px; --feed-line-height: 1.55; --message-author-size: 14px; }
+:root[data-density="compact"] { --bubble-pad-x: 7px; --bubble-pad-y: 3px; --feed-gap: 10px; --group-gap: 2px; --feed-avatar-size: 24px; --feed-line-height: 1.35; --message-author-size: 12px; --message-font-size: 14px; }
+:root[data-density="cozy"] { --bubble-pad-x: 9px; --bubble-pad-y: 5px; --feed-gap: 18px; --group-gap: 4px; --feed-avatar-size: 32px; --feed-line-height: 1.45; --message-author-size: 13px; --message-font-size: 15px; }
+:root[data-density="roomy"] { --bubble-pad-x: 12px; --bubble-pad-y: 8px; --feed-gap: 30px; --group-gap: 8px; --feed-avatar-size: 36px; --feed-line-height: 1.55; --message-author-size: 14px; --message-font-size: 16px; }
 :root[data-bubble-radius="sharp"] { --bubble-radius: 4px; }
 :root[data-bubble-radius="soft"] { --bubble-radius: 8px; }
 :root[data-bubble-radius="round"] { --bubble-radius: 12px; }

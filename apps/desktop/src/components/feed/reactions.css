@@ -29,18 +29,3 @@
 .reaction-pill[aria-busy="true"] { opacity: 0.6; }
 .reaction-pill__emoji { font-size: 14px; line-height: 1; }
 .reaction-pill__count { font-size: 12px; font-variant-numeric: tabular-nums; }
-.reaction-add-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  min-height: 22px;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-}
-.reaction-add-btn:hover { background: var(--surface-hover); color: var(--text-primary); }

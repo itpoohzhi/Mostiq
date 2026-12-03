@@ -41,7 +41,7 @@ export function ComposerShell({
 
   const effectiveThreadId = replyTarget?.threadId || threadId || null;
   const ipcAvailable = typeof window !== 'undefined' && typeof window.mostiq?.mmConfirmSend === 'function';
-  const { sending, canSend, sendError, sendNotice, sendNow } = useMmSend({
+  const { sending, sendError, sendNotice, sendNow } = useMmSend({
     threadId: effectiveThreadId, channelId: effectiveThreadId ? null : channelId,
     rootId: replyTarget?.threadId ?? null, text: value, disabled, sendDisabled, onSent,
   });
@@ -101,13 +101,7 @@ export function ComposerShell({
         onClosePopovers={() => { setLinkOpen(false); setEmojiOpen(false); }}
       />
       <div className="composer-bottom-row">
-        <span className="composer-hint">Enter — отправить · Shift+Enter — перенос</span>
-        <div className="composer-actions-right">
-          {!ipcAvailable && (
-            <span className="muted-text" data-testid="mm-send-ipc-hint">
-              Требуется Electron IPC (`MM_SEND_IPC_REQUIRED`)
-            </span>
-          )}
+        <div className="composer-actions-left">
           <DotMenu
             items={[
               ...(onCopyAndOpen ? [{ id: 'copy-open', label: 'Скопировать и открыть в MM', disabled, onSelect: onCopyAndOpen }] : []),
@@ -117,16 +111,13 @@ export function ComposerShell({
             testId="composer-menu"
             menuTestId="composer-menu-surface"
           />
-          <button
-            type="button"
-            className="btn-primary"
-            data-testid="mm-send-btn"
-            disabled={!canSend || !ipcAvailable}
-            onClick={() => void sendNow()}
-          >
-            {sending ? 'Отправка…' : 'Отправить в MM'}
-          </button>
+          {!ipcAvailable && (
+            <span className="muted-text" data-testid="mm-send-ipc-hint">
+              Требуется Electron IPC (`MM_SEND_IPC_REQUIRED`)
+            </span>
+          )}
         </div>
+        <span className="composer-hint" data-testid="composer-enter-hint">Enter — отправить · Shift+Enter — перенос</span>
       </div>
       <p className="draft-composer__status" role="status" aria-live="polite" data-testid="mm-send-status">
         {statusMsg}

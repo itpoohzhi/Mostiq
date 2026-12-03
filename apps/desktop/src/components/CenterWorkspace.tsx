@@ -30,6 +30,7 @@ interface Props {
   selectedId: string | null;
   selectedChannel?: ChannelSummary | null;
   onSelectThread?: (id: string) => void;
+  onOpenChannel?: (channelId: string) => void;
   selectedThread?: ThreadSummary;
   detail: ThreadDetail | null;
   passport: ExtendedPassport | null;
@@ -109,7 +110,7 @@ export default function CenterWorkspace(props: Props) {
         rightPanelOpen={props.rightPanelOpen} postsCount={detail?.total_posts} lastIsMe={props.lastIsMe}
         needsReplyReason={detail?.needs_reply_reason ?? selectedThread?.needs_reply_reason} onTriage={props.onTriage}
         onSummarize={props.onSummarize} onOpenPassport={props.onOpenPassport}
-        onSavePassport={props.onSavePassport} onExplain={props.onExplain} mmUrl={props.mmUrl}
+        onSavePassport={props.onSavePassport} onExplain={props.onExplain} onOpenChannel={props.onOpenChannel} mmUrl={props.mmUrl}
         postId={selectedId ?? undefined} channelId={props.channelKey || undefined} userId={lastMsg?.user_id}
         pinned={selectedThread?.pinned} channelNotifyEnabled={props.channelNotifyEnabled}
         quoteAuthor={lastMsg?.author} quoteText={lastMsg?.text}

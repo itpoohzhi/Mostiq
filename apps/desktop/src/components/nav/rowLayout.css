@@ -1,5 +1,5 @@
-/* Grid-наложение иконок уведомлений и звука поверх строки (zero nested <button>) */
-.rail-row-grid {
+/* Grid-наложение иконок уведомлений/звука под текстом и триггера меню (zero nested <button>) */
+.rail-row.rail-row-grid {
   display: grid;
   grid-template-columns: 1fr;
   align-items: stretch;
@@ -7,11 +7,61 @@
   width: 100%;
   border-radius: var(--radius-card);
 }
-.rail-row-grid > .rail-row__open {
+.rail-row.rail-row-grid > .rail-row__open {
   grid-area: 1 / 1;
-  padding-right: 54px;
+  width: 100%;
 }
-.rail-row-grid > .rail-row__actions {
+.rail-row.rail-row-grid > .rail-row__open:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.rail-row.rail-row-grid:has(> .rail-row__open:focus-visible) {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
+  box-shadow: var(--shadow-focus);
+}
+
+/* Карточки тредов и топиков: колокольчик/динамик органически слева в нижней мета-строке, ⋯ сверху справа */
+.thread-item.rail-row-grid > .rail-row__open {
+  padding: var(--sidebar-pad-y, 6px) var(--sidebar-pad-x, 10px);
+}
+.thread-item.rail-row-grid .thread-title {
+  padding-right: 24px;
+}
+.rail-row__meta-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+  width: 100%;
+  min-width: 0;
+  min-height: 20px;
+  padding-left: 42px;
+  box-sizing: border-box;
+}
+.thread-item.rail-row-grid > .rail-row__actions {
+  display: contents;
+}
+.thread-item.rail-row-grid > .rail-row__actions > .row-notify-toggles {
+  grid-area: 1 / 1;
+  align-self: end;
+  justify-self: start;
+  z-index: 1;
+  margin: 0 0 5px var(--sidebar-pad-x, 10px);
+}
+.thread-item.rail-row-grid > .rail-row__actions > :not(.row-notify-toggles) {
+  grid-area: 1 / 1;
+  align-self: start;
+  justify-self: end;
+  z-index: 1;
+  margin: 4px 4px 0 0;
+}
+
+/* Однострочные строки каналов: компактный правый оверлей без съедания фокуса */
+.channel-item.rail-row-grid > .rail-row__open {
+  padding-right: 68px;
+}
+.channel-item.rail-row-grid > .rail-row__actions {
   grid-area: 1 / 1;
   z-index: 1;
   justify-self: end;
@@ -21,13 +71,14 @@
   gap: 2px;
   padding-right: var(--space-1);
 }
+
 .row-notify-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
-  min-height: 24px;
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
   padding: 0;
   border: 0;
   border-radius: var(--radius-control);

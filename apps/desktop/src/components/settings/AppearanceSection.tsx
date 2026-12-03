@@ -1,6 +1,7 @@
 import { type ReactNode } from 'react';
 import type { UiAppearance } from '../../api/types';
 import { DotMenu } from '../menu/DotMenu';
+import { FontSizeKnob } from './FontSizeKnob';
 import { SettingsAccordion } from './SettingsAccordion';
 import { SpacingKnobs } from './SpacingKnobs';
 import { StyleKnobs } from './StyleKnobs';
@@ -82,12 +83,20 @@ export function AppearanceSection({
           />
         ) : knobsSlot}
         {appearance && onSetOverride && overridesEnabled && (
-          <SpacingKnobs
-            density={appearance.density}
-            overrides={appearance.overrides}
-            disabled={controlsDisabled}
-            onSetOverride={onSetOverride}
-          />
+          <>
+            <SpacingKnobs
+              density={appearance.density}
+              overrides={appearance.overrides}
+              disabled={controlsDisabled}
+              onSetOverride={onSetOverride}
+            />
+            <FontSizeKnob
+              density={appearance.density}
+              overrides={appearance.overrides}
+              disabled={controlsDisabled}
+              onSetOverride={onSetOverride}
+            />
+          </>
         )}
       </div>
       <p className="settings-status" role="status" aria-live="polite" data-testid="theme-status">{statusText ?? ''}</p>

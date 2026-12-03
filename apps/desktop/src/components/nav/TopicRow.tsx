@@ -4,8 +4,6 @@ import { memo, type CSSProperties, type ReactNode } from 'react';
 import { type SidebarMode, type ThreadSummary } from '../../api';
 import { displayThreadTitle, isRawTechnicalId } from '../../lib/displayLabel';
 import { formatTopicTimestamp } from '../../lib/formatTopicTime';
-import { BellIcon, BellOffIcon } from '../icons';
-import { VolumeIcon, VolumeOffIcon } from '../SoundIcons';
 import { SIDEBAR_ROW_SPEC } from './ThreadRow';
 import { RowNotifyToggles } from './RowNotifyToggles';
 import { useRowNotify } from './useRowNotify';
@@ -54,20 +52,16 @@ export const TopicRowItem = memo(function TopicRowItem({ topic, selected, onSele
   const previewLines: 1 | 2 = spec.previewLines >= 2 ? 2 : 1;
   const topicHeight = Math.max(spec.height, previewLines === 2 ? 96 : 76);
   return (
-    <div className={selected ? 'rail-row rail-row-grid thread-item thread-item-active' : 'rail-row rail-row-grid thread-item'} data-row-key={`topic-${topic.id}`} data-sidebar-mode={mode} style={{ height: `${topicHeight}px` }}>
+    <div className={selected ? 'rail-row rail-row-grid thread-item thread-item-active' : 'rail-row rail-row-grid thread-item'} data-row-key={`topic-${topic.id}`} data-sidebar-mode={mode} style={{ height: `${topicHeight}px`, minHeight: `${topicHeight}px` }}>
       <button type="button" data-testid={`channel-topic-${topic.id}`} className="rail-row__open topic-row__open" aria-current={selected} title={title} onClick={() => onSelect(topic.id)}>
         <span className="thread-title">{title}</span>
-        <span className="thread-meta-row">
+        {preview ? <span className="thread-preview topic-preview" data-preview-lines={previewLines} style={PREVIEW_STYLE[previewLines]}>{preview}</span> : null}
+        <span className="thread-meta-row rail-row__meta-footer">
           <span className="thread-meta">
-            <span className="topic-status-icons" aria-hidden="true">
-              {rowNotify.notifyEnabled ? <BellIcon size={11} /> : <BellOffIcon size={11} />}
-              {rowNotify.soundEnabled ? <VolumeIcon size={11} /> : <VolumeOffIcon size={11} />}
-            </span>
             {unread > 0 ? <>непрочитано: <span className="tabular-nums">{unread}</span></> : null}
           </span>
           {timeLabel && dateTime ? <time className="topic-time tabular-nums" dateTime={dateTime} title="Последнее сообщение">{timeLabel}</time> : null}
         </span>
-        {preview ? <span className="thread-preview topic-preview" data-preview-lines={previewLines} style={PREVIEW_STYLE[previewLines]}>{preview}</span> : null}
       </button>
       <div className="rail-row__actions">
         <RowNotifyToggles rowKey={`topic-${topic.id}`} notifyEnabled={rowNotify.notifyEnabled} soundEnabled={rowNotify.soundEnabled} onToggleNotify={rowNotify.toggleNotify} onToggleSound={rowNotify.toggleSound} />

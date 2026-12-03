@@ -1,5 +1,6 @@
-import type { ExtendedPassport } from '../api';
+import type { ExtendedPassport, MentionInteraction } from '../api';
 import { formatThreadStatusLabel } from '../lib/statusLabels';
+import { AuthorChip } from './feed/AuthorChip';
 import { CopyIcon } from './icons';
 import PassportLinksText from './PassportLinksText';
 
@@ -40,39 +41,49 @@ export function PassportEditFields(props: EditFieldsProps) {
 }
 
 export function PassportOverviewSection({
-  overview, gist, summaryWindow, onNotice,
-}: { overview: string; gist: string; summaryWindow: number; onNotice?: (message: string) => void }) {
+  overview, gist, summaryWindow, onNotice, mentionContext,
+}: { overview: string; gist: string; summaryWindow: number; onNotice?: (message: string) => void; mentionContext?: MentionInteraction }) {
   return (
     <>
       <div className="passport-block" data-testid="passport-overview">
         <h4 className="caption">Общее описание</h4>
-        <p>{overview ? <PassportLinksText text={overview} onNotice={onNotice} /> : 'Общее описание формируется по началу треда'}</p>
+        <p>{overview ? <PassportLinksText text={overview} onNotice={onNotice} mentionContext={mentionContext} /> : 'Общее описание формируется по началу треда'}</p>
       </div>
       <div className="passport-block" data-testid="passport-gist">
         <h4 className="caption">{`Суть (последние ${summaryWindow} сообщений)`}</h4>
-        <p>{gist ? <PassportLinksText text={gist} onNotice={onNotice} /> : 'Автоматически формируется по сообщениям треда'}</p>
+        <p>{gist ? <PassportLinksText text={gist} onNotice={onNotice} mentionContext={mentionContext} /> : 'Автоматически формируется по сообщениям треда'}</p>
       </div>
     </>
   );
 }
 
 export function PassportSummaryMeta({
-  passport, nextStep, owner, onNotice,
-}: { passport: ExtendedPassport; nextStep: string; owner: string; onNotice?: (message: string) => void }) {
-  const participants = passport.participants?.length ? passport.participants.join(', ') : '';
+  passport, nextStep, owner, onNotice, mentionContext,
+}: { passport: ExtendedPassport; nextStep: string; owner: string; onNotice?: (message: string) => void; mentionContext?: MentionInteraction }) {
+  const participantsList = passport.participants?.filter(Boolean) ?? [];
   return (
     <>
       <div className="passport-block">
         <h4 className="caption">Следующий шаг</h4>
-        <p>{nextStep ? <PassportLinksText text={nextStep} onNotice={onNotice} /> : '—'}</p>
+        <p>{nextStep ? <PassportLinksText text={nextStep} onNotice={onNotice} mentionContext={mentionContext} /> : '—'}</p>
       </div>
-      {Boolean(owner || participants) && (
+      {Boolean(owner || participantsList.length > 0) && (
         <div className="passport-block">
           <h4 className="caption">Ответственный и участники</h4>
           <p>
-            {owner && <>Ответственный: <PassportLinksText text={owner} onNotice={onNotice} /></>}
-            {owner && participants && ' · '}
-            {participants && <>Участники: {participants}</>}
+            {owner && <>Ответственный: <AuthorChip label={owner} className="msg-inline-link" mentionContext={mentionContext} onNotice={onNotice} /></>}
+            {owner && participantsList.length > 0 && ' · '}
+            {participantsList.length > 0 && (
+              <>
+                Участники:{' '}
+                {participantsList.map((name, i) => (
+                  <span key={`${i}-${name}`}>
+                    {i > 0 && ', '}
+                    <AuthorChip label={name} className="msg-inline-link" mentionContext={mentionContext} onNotice={onNotice} />
+                  </span>
+                ))}
+              </>
+            )}
           </p>
         </div>
       )}

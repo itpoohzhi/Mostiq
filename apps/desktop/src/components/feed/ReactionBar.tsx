@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { SmilePlusIcon } from '../iconsExtra';
+import { useEffect, useState } from 'react';
 import { EmojiPicker } from '../emoji/EmojiPicker';
 import { QuickReactionRow } from '../emoji/QuickReactionRow';
 import type { PostReactionSummary } from '../../api/types';
@@ -12,29 +11,38 @@ export interface ReactionBarProps {
   postId: string;
   reactions: readonly PostReactionSummary[];
   pendingKeys?: ReadonlySet<string>;
+  pickerOpen?: boolean;
+  onClosePicker?: () => void;
   onToggle: (postId: string, emojiName: string) => void;
-  onOpenQuickAdd?: (postId: string) => void;
 }
 
 export function ReactionBar({
   postId,
   reactions,
   pendingKeys,
+  pickerOpen = false,
+  onClosePicker,
   onToggle,
-  onOpenQuickAdd,
 }: ReactionBarProps) {
   const [expanded, setExpanded] = useState(false);
-  const [pickerMode, setPickerMode] = useState<'closed' | 'quick' | 'full'>('closed');
+  const [pickerMode, setPickerMode] = useState<'closed' | 'quick' | 'full'>(() => (pickerOpen ? 'quick' : 'closed'));
+
+  useEffect(() => {
+    if (pickerOpen) setPickerMode((prev) => (prev === 'full' ? 'full' : 'quick'));
+    else setPickerMode('closed');
+  }, [pickerOpen]);
+
+  const closePicker = () => {
+    setPickerMode('closed');
+    onClosePicker?.();
+  };
+
+  if (reactions.length === 0 && pickerMode === 'closed') return null;
 
   const visible = expanded || reactions.length <= OVERFLOW_LIMIT
     ? reactions
     : reactions.slice(0, OVERFLOW_LIMIT);
   const hiddenCount = reactions.length - visible.length;
-
-  const handleOpenAdd = () => {
-    if (onOpenQuickAdd) { onOpenQuickAdd(postId); return; }
-    setPickerMode((m) => (m === 'closed' ? 'quick' : 'closed'));
-  };
 
   return (
     <div className="reaction-bar" data-testid={`reaction-bar-${postId}`}>
@@ -56,27 +64,16 @@ export function ReactionBar({
           +{hiddenCount}
         </button>
       )}
-      <button
-        type="button"
-        className="reaction-add-btn"
-        data-testid={`post-react-add-${postId}`}
-        aria-label="Добавить реакцию"
-        aria-expanded={pickerMode !== 'closed'}
-        title="Добавить реакцию"
-        onClick={handleOpenAdd}
-      >
-        <SmilePlusIcon size={14} aria-hidden />
-      </button>
       {pickerMode === 'quick' && (
         <QuickReactionRow
-          onPick={(name) => { setPickerMode('closed'); onToggle(postId, name); }}
+          onPick={(name) => { closePicker(); onToggle(postId, name); }}
           onOpenFullPicker={() => setPickerMode('full')}
         />
       )}
       {pickerMode === 'full' && (
         <EmojiPicker
-          onSelect={(rec) => { setPickerMode('closed'); onToggle(postId, rec.id); }}
-          onClose={() => setPickerMode('closed')}
+          onSelect={(rec) => { closePicker(); onToggle(postId, rec.id); }}
+          onClose={closePicker}
         />
       )}
     </div>

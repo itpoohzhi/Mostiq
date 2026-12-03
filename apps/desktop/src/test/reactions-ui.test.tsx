@@ -1,18 +1,34 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { CoreEvent, MmBridge } from '../api';
+import MessageFeed from '../components/MessageFeed';
 import { MessageBubble } from '../components/feed/MessageBubble';
 import { ReactionsContext, useReactions } from '../components/feed/useReactions';
 
-function Harness() {
+function FeedHarness() {
+  const ctx = useReactions();
+  return (
+    <ReactionsContext.Provider value={ctx}>
+      <MessageFeed
+        threadId="th-1"
+        messages={[
+          {
+            id: 'p-1', author: 'Аня', text: 'Проверьте PR', ts: 1700000000000,
+            reactions: [{ emoji_name: '+1', count: 2, me: true }, { emoji_name: 'fire', count: 1, me: false }],
+          },
+          { id: 'p-2', author: 'Аня', text: 'Без реакций', ts: 1700000060000, reactions: [] },
+        ]}
+      />
+    </ReactionsContext.Provider>
+  );
+}
+
+function BareBubbleHarness() {
   const ctx = useReactions();
   return (
     <ReactionsContext.Provider value={ctx}>
       <MessageBubble
-        message={{
-          id: 'p-1', author: 'Аня', text: 'Проверьте PR', ts: 1700000000000,
-          reactions: [{ emoji_name: '+1', count: 2, me: true }, { emoji_name: 'fire', count: 1, me: false }],
-        }}
+        message={{ id: 'p-empty', author: 'Аня', text: 'Пусто', ts: 1700000000000, reactions: [] }}
         self={false}
       />
     </ReactionsContext.Provider>
@@ -21,8 +37,13 @@ function Harness() {
 
 afterEach(() => { cleanup(); delete window.mmApi; delete window.mostiq; vi.restoreAllMocks(); });
 
-describe('W3-D: Reactions UI & SSE reaction.updated (REQ-07)', () => {
-  it('renders reaction pills, invokes window.mostiq.mmReaction, opens QuickReactionRow, and updates on SSE', async () => {
+describe('UX v4 (#4): Reactions via DotMenu & SSE reaction.updated (no empty emoji row)', () => {
+  it('hides ReactionBar when empty, toggles pills, opens QuickReactionRow from DotMenu, and updates on SSE', async () => {
+    const bare = render(<BareBubbleHarness />);
+    expect(bare.container.querySelector('[data-testid="reaction-bar-p-empty"]')).toBeNull();
+    expect(bare.container.querySelector('[data-testid="post-react-add-p-empty"]')).toBeNull();
+    bare.unmount();
+
     const listeners: ((ev: CoreEvent) => void)[] = [];
     const bridge: MmBridge = {
       async request<T>() { return {} as T; },
@@ -36,15 +57,17 @@ describe('W3-D: Reactions UI & SSE reaction.updated (REQ-07)', () => {
     });
     window.mostiq = { mmReaction };
 
-    render(<Harness />);
+    render(<FeedHarness />);
+    expect(screen.queryByTestId('reaction-bar-p-2')).toBeNull();
     const plusOne = screen.getByTestId('reaction-pill-+1');
     expect(plusOne.getAttribute('aria-pressed')).toBe('true');
 
     fireEvent.click(plusOne);
     await waitFor(() => expect(mmReaction).toHaveBeenCalledWith({ postId: 'p-1', emojiName: '+1', action: 'remove' }));
 
-    fireEvent.click(screen.getByTestId('post-react-add-p-1'));
-    expect(screen.getByTestId('quick-reaction-row')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('msg-dot-menu-p-1'));
+    fireEvent.click(await screen.findByTestId('menu-item-post-react-menu'));
+    expect(await screen.findByTestId('quick-reaction-row')).toBeTruthy();
 
     act(() => {
       listeners.forEach((fn) => fn({

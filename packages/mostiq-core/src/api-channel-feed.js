@@ -1,5 +1,5 @@
 // HTTP-обработчики ленты канала (REQ-11), настроек уведомлений треда (REQ-01) и реакций (REQ-07).
-import { listChannelPosts } from './channel-feed.js';
+import { listChannelPosts, resolvePostContext } from './channel-feed.js';
 import { readMeUserId } from './identity.js';
 import { prepareMmReaction, executeMmReaction } from './mm-reactions.js';
 import { getMmSendConsentStore, sendMmMessage } from './mm-send.js';
@@ -11,6 +11,7 @@ export const CHANNEL_FEED_ROUTES = [
   { method: 'GET', pattern: /^\/api\/v1\/channels\/([^/]+)\/posts$/, name: 'channelPosts' },
   { method: 'POST', pattern: /^\/api\/v1\/channels\/([^/]+)\/send$/, name: 'channelSend' },
   { method: 'PATCH', pattern: /^\/api\/v1\/threads\/([^/]+)\/notifications$/, name: 'threadNotifications' },
+  { method: 'GET', pattern: /^\/api\/v1\/posts\/([^/]+)\/context$/, name: 'postContext' },
   { method: 'GET', pattern: /^\/api\/v1\/posts\/([^/]+)\/reactions$/, name: 'postReactions' },
   { method: 'POST', pattern: /^\/api\/v1\/mm\/reactions\/prepare$/, name: 'mmReactionPrepare' },
   { method: 'POST', pattern: /^\/api\/v1\/mm\/reactions\/execute$/, name: 'mmReactionExecute' },
@@ -59,6 +60,8 @@ export function registerChannelFeedRoutes(deps = {}) {
       }
       return ok(result);
     },
+
+    postContext: ({ params }) => ok(resolvePostContext(db, decodeSeg(params[0]))),
 
     postReactions: ({ params }) => {
       const postId = decodeSeg(params[0]);

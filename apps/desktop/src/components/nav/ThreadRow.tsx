@@ -1,8 +1,8 @@
 import { memo, useMemo, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { type SidebarMode, type ThreadSummary } from '../../api';
-import { displayChannelLabel, displayThreadTitle, isRawTechnicalId } from '../../lib/displayLabel';
+import { displayThreadTitle, formatPlaceBadge, isRawTechnicalId } from '../../lib/displayLabel';
 import { formatThreadStatusLabel, type ThreadStatusTone } from '../../lib/statusLabels';
-import { AlertTriangleIcon, BellOffIcon, CheckIcon, HashIcon, MessageSquareIcon, PinIcon } from '../icons';
+import { AlertTriangleIcon, BellOffIcon, CheckIcon, MessageSquareIcon, PinIcon } from '../icons';
 import { DotMenu } from '../menu/DotMenu';
 import { buildThreadMenuItems } from '../menu/threadMenuItems';
 import type { UndoNoticeFn } from '../menu/menuActions';
@@ -116,19 +116,21 @@ export const ThreadRowItem = memo(function ThreadRowItem(props: ThreadRowProps) 
     initialSound: (thread.sound_enabled ?? thread.channel_sound_enabled) === 1,
     onReload, onNotice,
   });
+  const showPill = Boolean(pill && !(thread.is_dm && pill.icon === 'message' && pill.text === 'ЛС'));
+  const placeLabel = formatPlaceBadge({ ...thread, kind: thread.channel_type });
   return (
     <div className={`rail-row rail-row-grid thread-item rail-row--${mode}${selected ? ' thread-item-active' : ''}`} data-row-key={thread.id} data-sidebar-mode={mode} data-has-focus={thread.focus_post_id ? 'true' : undefined} style={{ minHeight: hasRowOverride ? 'var(--sidebar-row-h)' : `${spec.height}px` }}>
       <button type="button" className="rail-row__open" aria-current={selected} onClick={() => onSelect(thread.id)}>
         <span className="thread-title">{title}</span>
-        <span className="thread-meta-row">
-          <span className="thread-meta">
-            {thread.is_dm ? <><MessageSquareIcon size={12} aria-hidden /><span>ЛС</span><span aria-hidden="true"> · </span><span>{displayChannelLabel(thread)}</span></> : <><HashIcon size={12} aria-hidden /><span>{displayChannelLabel(thread)}</span></>}
-            {timestamp && <><span aria-hidden="true"> · </span><time className="tabular-nums" dateTime={timestamp.dateTime} title={timestamp.dateTime}>{timestamp.label}</time></>}
-          </span>
-          {pill && <span className={pill.cls} title={pill.title}><span className={`status-dot status-dot--${pill.tone}`} aria-hidden="true" /><PillIconView icon={pill.icon} /><span>{pill.text}</span></span>}
-        </span>
         {spec.previewLines > 0 && cleanPreview ? <span className="thread-preview" data-preview-lines={spec.previewLines} style={spec.previewLines === 2 ? PREVIEW_STYLE[2] : PREVIEW_STYLE[1]}>{thread.last_is_me && !cleanPreview.startsWith('Вы:') ? `Вы: ${cleanPreview}` : cleanPreview}</span> : null}
-        {unread > 0 ? <span className="badge tabular-nums">{unread}</span> : null}
+        <span className="thread-meta-row rail-row__meta-footer">
+          <span className="thread-meta">
+            <span className="thread-place-chip" data-testid={`thread-row-place-${thread.id}`}>{placeLabel}</span>
+            {timestamp && <><span aria-hidden="true"> · </span><time className="tabular-nums" dateTime={timestamp.dateTime} title={timestamp.dateTime}>{timestamp.label}</time></>}
+            {unread > 0 ? <span className="badge tabular-nums">{unread}</span> : null}
+          </span>
+          {showPill && pill && <span className={pill.cls} title={pill.title}><span className={`status-dot status-dot--${pill.tone}`} aria-hidden="true" /><PillIconView icon={pill.icon} /><span>{pill.text}</span></span>}
+        </span>
       </button>
       <div className="rail-row__actions">
         <RowNotifyToggles rowKey={thread.id} notifyEnabled={rowNotify.notifyEnabled} soundEnabled={rowNotify.soundEnabled} onToggleNotify={rowNotify.toggleNotify} onToggleSound={rowNotify.toggleSound} />
