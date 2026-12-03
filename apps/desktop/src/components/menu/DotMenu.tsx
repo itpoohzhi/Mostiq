@@ -11,7 +11,7 @@ export interface DotMenuProps {
   postId?: string | null; rowKey?: string | null; rowRef?: RefObject<HTMLElement | null>;
   ownerScrollRef?: RefObject<HTMLElement | null>; bindRowContextMenu?: boolean; disabled?: boolean;
   className?: string; menuClassName?: string; testId?: string; menuTestId?: string;
-  triggerContent?: ReactNode; headerSlot?: ReactNode;
+  triggerContent?: ReactNode; headerSlot?: ReactNode | ((ctx: { close: () => void }) => ReactNode);
   onOpenChange?: (open: boolean, reason?: PopoverCloseReason) => void;
 }
 
@@ -113,7 +113,7 @@ export function DotMenu(props: DotMenuProps) {
       <button ref={triggerRef} type="button" className={className ? `dot-trigger ${className}` : 'dot-trigger'} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined} aria-label={label} title={label} disabled={disabled} data-testid={testId} onClick={handleTriggerClick} onKeyDown={handleTriggerKeyDown} onContextMenu={handleTriggerContextMenu}>
         {triggerContent ?? <DotsIcon />}
       </button>
-      <MenuSurface id={menuId} open={open} items={items} label={label} triggerRef={triggerRef} anchorRect={pointRect} anchorMode={anchorMode} placement={anchorMode === 'point' ? undefined : placement} postId={postId} rowKey={rowKey} ownerScrollRef={ownerScrollRef} initialFocus={initialFocus} className={menuClassName} testId={menuTestId} headerSlot={headerSlot} onClose={handleClose} />
+      <MenuSurface id={menuId} open={open} items={items} label={label} triggerRef={triggerRef} anchorRect={pointRect} anchorMode={anchorMode} placement={anchorMode === 'point' ? undefined : placement} postId={postId} rowKey={rowKey} ownerScrollRef={ownerScrollRef} initialFocus={initialFocus} className={menuClassName} testId={menuTestId} headerSlot={typeof headerSlot === 'function' ? headerSlot({ close: closeFromTrigger }) : headerSlot} onClose={handleClose} />
     </>
   );
 }

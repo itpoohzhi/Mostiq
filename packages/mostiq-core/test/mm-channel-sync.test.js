@@ -65,3 +65,19 @@ test('splitChannels and pickPreloadChannels retain direct channels after regular
   assert.deepEqual(ids(pickPreloadChannels(channels, 3)), ['open', 'private', 'dm']);
   assert.deepEqual(pickPreloadChannels(channels, 0), []);
 });
+
+test('pickPreloadChannels reserves slots for direct channels sorted by last_post_at DESC even with >=10 regular channels', () => {
+  const regular = Array.from({ length: 12 }, (_, i) => ({
+    id: `reg-${i + 1}`,
+    type: i % 2 === 0 ? 'O' : 'P',
+    last_post_at: 1000 + i,
+  }));
+  const direct = [
+    { id: 'dm-old', type: 'D', last_post_at: 500 },
+    { id: 'dm-new', type: 'D', last_post_at: 9000 },
+    { id: 'gm-mid', type: 'G', last_post_at: 5000 },
+  ];
+  const picked = pickPreloadChannels([...regular, ...direct], 10);
+  assert.equal(picked.length, 10);
+  assert.deepEqual(ids(picked.filter((c) => c.type === 'D' || c.type === 'G')), ['dm-new', 'gm-mid', 'dm-old']);
+});

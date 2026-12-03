@@ -176,7 +176,8 @@ function readSnapshotSlice(db, snapshotId, afterPos, pageLimit) {
       COALESCE(tr.status, 'inbox') AS triage_status,
       COALESCE(tr.pinned, 0) AS pinned,
       SUBSTR(TRIM(COALESCE(rp.message, '')), 1, 160) AS first_preview,
-      s.activity_at AS last_ts
+      COALESCE(NULLIF(t.last_post_at, 0), NULLIF(c.last_post_at, 0), s.activity_at) AS last_post_at,
+      COALESCE(NULLIF(t.last_post_at, 0), NULLIF(c.last_post_at, 0), s.activity_at) AS last_ts
     FROM crt_page_snapshot s
     JOIN mm_crt_threads c ON c.thread_id = s.thread_id
     LEFT JOIN threads t ON t.id = c.thread_id
@@ -197,7 +198,7 @@ function readSnapshotSlice(db, snapshotId, afterPos, pageLimit) {
 function buildCrtSnapshot(db, { filterUnread, teamId, queryHash, now }) {
   const snapshotId = newId('crt');
   const expiresAt = now + CRT_SNAPSHOT_TTL_MS;
-  const conds = ['mm_crt_threads.is_following = 1', 'mm_crt_threads.reply_count > 0'];
+  const conds = ['mm_crt_threads.is_following = 1'];
   const args = [];
   if (filterUnread) conds.push('mm_crt_threads.unread > 0');
   if (teamId) { conds.push('mm_crt_threads.team_id = ?'); args.push(teamId); }

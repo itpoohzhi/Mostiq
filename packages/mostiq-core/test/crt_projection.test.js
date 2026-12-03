@@ -101,12 +101,12 @@ test('fetchAndSyncMmCrtThreads: allowlist GET, extended upsert, D/G, unread, COA
   assert.equal(all.crt_source, 'mm_crt');
   assert.equal(all.stale_or_empty, false);
   assert.equal(all.fallback_all_threads, false);
-  // Canonical last_post_at DESC: 5000, 3000, 2000.
-  assert.deepEqual(all.items.map((r) => r.thread_id), ['t_dm_1', 't_gm_a', 't_gm_z']);
+  // Canonical last_post_at DESC: 9999 (reply_count=0 включён), 5000, 3000, 2000.
+  assert.deepEqual(all.items.map((r) => r.thread_id), ['t_zero_replies', 't_dm_1', 't_gm_a', 't_gm_z']);
   assert.equal(all.items.find((r) => r.thread_id === 't_dm_1').unread, 3);
 
   const unreadOnly = queryCrtThreadsPage(ctx.db, { filterUnread: true, now: T0 + 100 });
-  assert.deepEqual(unreadOnly.items.map((r) => r.thread_id), ['t_dm_1', 't_gm_z']);
+  assert.deepEqual(unreadOnly.items.map((r) => r.thread_id), ['t_zero_replies', 't_dm_1', 't_gm_z']);
 });
 
 test('CRT orders by last_post_at DESC then thread_id DESC, ignoring later replies', (t) => {

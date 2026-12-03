@@ -64,8 +64,17 @@ export const PostRowMenu = memo(function PostRowMenu({
       testId={`msg-dot-menu-${message.id}`}
       menuTestId={`msg-dot-menu-surface-${message.id}`}
       className="msg-dot-menu"
-      headerSlot={canReact ? (
-        <MenuQuickReactions activeNames={activeNames} pickerExpanded={pickerExpanded} onPickerExpandedChange={setPickerExpanded} onPick={pick} />
+      onOpenChange={(open) => { if (!open) setPickerExpanded(false); }}
+      headerSlot={canReact ? ({ close }) => (
+        <MenuQuickReactions
+          activeNames={activeNames}
+          pickerExpanded={pickerExpanded}
+          onPickerExpandedChange={setPickerExpanded}
+          onPick={(name) => {
+            pick(name);
+            close();
+          }}
+        />
       ) : undefined}
     />
   );

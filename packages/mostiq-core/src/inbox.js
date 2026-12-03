@@ -162,8 +162,8 @@ function collectThreadsRows(db, rules, opts, need) {
   const picked = [], tj = teamThreadJoin(db, opts.teamId, 't');
   let cursor = null;
   const tail = ' ORDER BY t.last_post_at DESC, t.id DESC LIMIT ?';
-  const head = db.prepare(`SELECT t.* FROM threads t${tj.joinSql} WHERE t.reply_count > 0${tj.whereSql}${tail}`);
-  const keyset = db.prepare(`SELECT t.* FROM threads t${tj.joinSql} WHERE t.reply_count > 0${tj.whereSql} AND (t.last_post_at < ? OR (t.last_post_at = ? AND t.id < ?))${tail}`);
+  const head = db.prepare(`SELECT t.* FROM threads t${tj.joinSql} WHERE 1 = 1${tj.whereSql}${tail}`);
+  const keyset = db.prepare(`SELECT t.* FROM threads t${tj.joinSql} WHERE 1 = 1${tj.whereSql} AND (t.last_post_at < ? OR (t.last_post_at = ? AND t.id < ?))${tail}`);
   for (;;) {
     const batch = cursor ? keyset.all(...tj.args, cursor.ts, cursor.ts, cursor.id, 200) : head.all(...tj.args, 200);
     if (!batch.length) break;
@@ -180,21 +180,21 @@ function collectThreadsRows(db, rules, opts, need) {
   return picked;
 }
 
-// REQ-11: CRT или локальный fallback/all_threads (только reply_count > 0, сортировка по последнему комментарию).
+// REQ-11: CRT или локальный fallback/all_threads (включая сообщения без ответов, сортировка по последнему сообщению).
 function buildThreadsInbox(db, { tab = 'threads', now, max, offset, includeHidden, includeDone, meId, meUsername, includeBursts, notifySettings, teamId = '' }) {
   const rules = listMuteRules(db), tj = teamThreadJoin(db, teamId, 't');
   const hasCrt = tab === 'threads' && Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mm_crt_threads'").get()) && Boolean(db.prepare('SELECT 1 FROM mm_crt_threads LIMIT 1').get());
   const filtered = !includeHidden || !includeDone;
   let total, page, hasMore;
   if (hasCrt) {
-    const allCrt = db.prepare(`SELECT t.* FROM mm_crt_threads c JOIN threads t ON t.id = c.thread_id${tj.joinSql} WHERE c.is_following = 1 AND c.reply_count > 0${tj.whereSql} ORDER BY t.last_post_at DESC, t.id DESC`).all(...tj.args);
+    const allCrt = db.prepare(`SELECT t.* FROM mm_crt_threads c JOIN threads t ON t.id = c.thread_id${tj.joinSql} WHERE c.is_following = 1${tj.whereSql} ORDER BY t.last_post_at DESC, t.id DESC`).all(...tj.args);
     total = allCrt.length;
     const mapped = allCrt.map((t) => ({ t, decision: decideRow(rules, t, now), triage: getTriage(db, t.id) })).filter((r) => !filtered || threadVisible(r.decision, r.triage, { includeHidden, includeDone, now }));
     page = mapped.slice(offset, offset + max);
     hasMore = offset + page.length < mapped.length;
   } else {
-    total = num(db.prepare(`SELECT COUNT(*) AS c FROM threads t${tj.joinSql} WHERE t.reply_count > 0${tj.whereSql}`).get(...tj.args)?.c);
-    const picked = filtered ? collectThreadsRows(db, rules, { now, includeHidden, includeDone, teamId }, offset + max + 1) : db.prepare(`SELECT t.* FROM threads t${tj.joinSql} WHERE t.reply_count > 0${tj.whereSql} ORDER BY t.last_post_at DESC, t.id DESC LIMIT ? OFFSET ?`).all(...tj.args, max, offset).map((t) => ({ t, decision: decideRow(rules, t, now), triage: getTriage(db, t.id) }));
+    total = num(db.prepare(`SELECT COUNT(*) AS c FROM threads t${tj.joinSql} WHERE 1 = 1${tj.whereSql}`).get(...tj.args)?.c);
+    const picked = filtered ? collectThreadsRows(db, rules, { now, includeHidden, includeDone, teamId }, offset + max + 1) : db.prepare(`SELECT t.* FROM threads t${tj.joinSql} WHERE 1 = 1${tj.whereSql} ORDER BY t.last_post_at DESC, t.id DESC LIMIT ? OFFSET ?`).all(...tj.args, max, offset).map((t) => ({ t, decision: decideRow(rules, t, now), triage: getTriage(db, t.id) }));
     page = filtered ? picked.slice(offset, offset + max) : picked;
     hasMore = filtered ? picked.length > offset + page.length : offset + page.length < total;
   }

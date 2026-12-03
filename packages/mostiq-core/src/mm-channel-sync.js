@@ -42,5 +42,15 @@ export function splitChannels(channels) {
 export function pickPreloadChannels(channels, limit) {
   const { regular, direct } = splitChannels(channels);
   const count = Math.max(0, Math.trunc(Number(limit) || 0));
-  return [...regular, ...direct].slice(0, count);
+  if (count === 0) return [];
+  const sortedDirect = [...direct].sort((a, b) => (Number(b?.last_post_at) || 0) - (Number(a?.last_post_at) || 0));
+  // Резервируем до половины лимита под личные/групповые чаты, чтобы >=10 обычных каналов не вытесняли ЛС.
+  const directReserve = Math.min(sortedDirect.length, Math.floor(count / 2));
+  const regularTake = Math.min(regular.length, count - directReserve);
+  const directTake = Math.min(sortedDirect.length, count - regularTake);
+  const extraRegular = Math.min(regular.length - regularTake, count - regularTake - directTake);
+  return [
+    ...regular.slice(0, regularTake + extraRegular),
+    ...sortedDirect.slice(0, directTake),
+  ];
 }
