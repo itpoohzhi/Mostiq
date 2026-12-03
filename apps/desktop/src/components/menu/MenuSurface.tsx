@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ensureMenuLayer, popoverManager, type PopoverCloseReason, type PopoverRole } from './popoverManager';
 import { useAnchoredMenu, type MenuPlacement, type RectLike } from './useAnchoredMenu';
+import { useMenuKeyboard } from './useMenuKeyboard';
 
 export interface MenuSeparatorItem { kind: 'separator'; id: string; }
 export interface MenuActionItem {
@@ -12,10 +13,11 @@ export interface MenuActionItem {
 export type MenuItem = MenuActionItem | MenuSeparatorItem;
 export interface MenuSurfaceProps {
   open: boolean; items: readonly MenuItem[]; onClose: (reason: PopoverCloseReason) => void; label: string;
-  triggerRef?: RefObject<HTMLElement | null>; anchorRect?: RectLike | null; placement?: MenuPlacement;
-  parentId?: string | null; rootMenuId?: string; role?: PopoverRole; postId?: string | null; rowKey?: string | null;
-  ownerScrollRef?: RefObject<HTMLElement | null>; initialFocus?: 'first' | 'last'; autoFocus?: boolean;
-  id?: string; className?: string; testId?: string;
+  triggerRef?: RefObject<HTMLElement | null>; anchorRect?: RectLike | null; anchorMode?: 'trigger' | 'point';
+  placement?: MenuPlacement; parentId?: string | null; rootMenuId?: string; role?: PopoverRole;
+  postId?: string | null; rowKey?: string | null; ownerScrollRef?: RefObject<HTMLElement | null>;
+  initialFocus?: 'first' | 'last'; autoFocus?: boolean; id?: string; className?: string; testId?: string;
+  headerSlot?: ReactNode;
 }
 
 export const ensureMenuRoot = (doc: Document = document): HTMLElement => ensureMenuLayer(doc);
@@ -29,20 +31,12 @@ function formatHint(item: MenuActionItem): string | null {
   return item.hint?.trim() || null;
 }
 
-function findTypeaheadIndex(items: readonly MenuActionItem[], fromIdx: number, char: string): number {
-  const needle = char.toLocaleLowerCase();
-  for (let step = 1; step <= items.length; step += 1) {
-    const idx = (fromIdx + step) % items.length;
-    if (items[idx].label.trim().toLocaleLowerCase().startsWith(needle)) return idx;
-  }
-  return -1;
-}
-
 export function MenuSurface(props: MenuSurfaceProps) {
-  const { open, items, onClose, label, triggerRef, anchorRect, placement, parentId = null, rootMenuId, role, postId, rowKey, ownerScrollRef, initialFocus = 'first', autoFocus = true, className, testId } = props;
+  const { open, items, onClose, label, triggerRef, anchorRect, anchorMode = 'trigger', placement, parentId = null, rootMenuId, role, postId, rowKey, ownerScrollRef, initialFocus = 'first', autoFocus = true, className, testId, headerSlot } = props;
   const isSubmenu = role === 'submenu' || Boolean(parentId);
   const { id, portalTarget, menuRef, position, style } = useAnchoredMenu({
-    open, onClose, triggerRef, anchorRect, placement: placement ?? (isSubmenu ? 'right-start' : 'bottom-end'),
+    open, onClose, triggerRef, anchorRect, anchorMode,
+    placement: anchorMode === 'point' ? placement : placement ?? (isSubmenu ? 'right-start' : 'bottom-end'),
     parentId, role: role ?? (isSubmenu ? 'submenu' : 'menu'), postId, rowKey, ownerScrollRef, id: props.id,
   });
   const rootId = rootMenuId ?? id;
@@ -78,32 +72,10 @@ export function MenuSurface(props: MenuSurfaceProps) {
     if (item.children?.length) { openSubmenu(item, itemRefs.current[idx] ?? event.currentTarget, true); return; }
     activateItem(item);
   };
-
-  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const { key } = event;
-    if (key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (!popoverManager.close(id, 'escape', { restoreFocus: true })) onClose('escape'); return; }
-    if (key === 'Tab') { popoverManager.close(rootId, 'blur', { restoreFocus: false }); return; }
-    if (key === 'ArrowLeft' && isSubmenu) { event.preventDefault(); event.stopPropagation(); if (!popoverManager.close(id, 'programmatic', { restoreFocus: true })) onClose('programmatic'); return; }
-    if (actionItems.length === 0) return;
-    if (key === 'ArrowDown' || key === 'ArrowUp' || key === 'Home' || key === 'End') {
-      event.preventDefault(); setSubState(null);
-      const n = actionItems.length;
-      focusIndex(key === 'Home' ? 0 : key === 'End' ? n - 1 : key === 'ArrowDown' ? (activeIdx + 1) % n : (activeIdx - 1 + n) % n);
-      return;
-    }
-    if (key === 'ArrowRight') { const cur = actionItems[activeIdx]; if (cur && !cur.disabled && cur.children?.length) { event.preventDefault(); openSubmenu(cur, itemRefs.current[activeIdx], true); } return; }
-    if (key === 'Enter' || key === ' ') {
-      event.preventDefault(); event.stopPropagation();
-      const cur = actionItems[activeIdx];
-      if (!cur || cur.disabled) return;
-      if (cur.children?.length) openSubmenu(cur, itemRefs.current[activeIdx], true); else activateItem(cur);
-      return;
-    }
-    if (key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      const hit = findTypeaheadIndex(actionItems, activeIdx, key);
-      if (hit >= 0) { event.preventDefault(); setSubState(null); focusIndex(hit); }
-    }
-  };
+  const handleKeyDown = useMenuKeyboard({
+    id, rootId, isSubmenu, activeIdx, actionItems, itemRefs, onClose, focusIndex, openSubmenu, activateItem,
+    clearSubmenu: () => setSubState(null),
+  });
 
   if (!open) return null;
   const portalRoot = portalTarget ?? (typeof document !== 'undefined' ? ensureMenuRoot(document) : null);
@@ -116,7 +88,8 @@ export function MenuSurface(props: MenuSurfaceProps) {
   return (
     <>
       {createPortal(
-        <div id={id} ref={menuRef} role="menu" aria-label={label} className={surfaceClass} style={style} data-placement={position.placement} data-submenu={isSubmenu ? 'true' : undefined} data-testid={testId ?? (isSubmenu ? 'dot-submenu' : 'dot-menu')} onKeyDown={handleKeyDown}>
+        <div id={id} ref={menuRef} role="menu" aria-label={label} className={surfaceClass} style={style} data-anchor={anchorMode} data-placement={position.placement} data-submenu={isSubmenu ? 'true' : undefined} data-testid={testId ?? (isSubmenu ? 'dot-submenu' : 'dot-menu')} onKeyDown={handleKeyDown}>
+          {headerSlot != null ? <div className="dot-menu__header" data-testid="menu-header-slot" data-menu-header="true">{headerSlot}<div className="dot-menu__separator" role="separator" /></div> : null}
           <ul className="dot-menu__list" role="none">
             {items.map((entry) => {
               if (isSeparator(entry)) return <li key={entry.id} role="separator" className="dot-menu__separator" />;
@@ -134,8 +107,7 @@ export function MenuSurface(props: MenuSurfaceProps) {
               );
             })}
           </ul>
-        </div>,
-        portalRoot,
+        </div>, portalRoot,
       )}
       {activeSub && subState ? <MenuSurface key={activeSub.id} open items={activeSub.children!} label={activeSub.label} triggerRef={subTriggerRef} parentId={id} rootMenuId={rootId} role="submenu" placement="right-start" postId={postId} rowKey={rowKey} ownerScrollRef={ownerScrollRef} autoFocus={subState.focusOnOpen} onClose={() => setSubState(null)} /> : null}
     </>

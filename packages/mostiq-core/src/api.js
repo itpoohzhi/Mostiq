@@ -20,8 +20,10 @@ import { registerRealtimeLlmRoutes, REALTIME_LLM_ROUTES } from './api-realtime-l
 import { BATCH2_ROUTES, registerBatch2Routes } from './api-batch2-router.js';
 import { CHANNEL_FEED_ROUTES, registerChannelFeedRoutes } from './api-channel-feed.js';
 import { UX_V6_ROUTES, registerUxV6Routes } from './ux-v6-routes.js';
+import { UX_V7_ROUTES, registerUxV7Routes } from './api-extra-routes.js';
 import { listRepliedChannelThreads } from './channel-feed.js';
 import { queryCrtThreadsPage } from './crt-projection.js';
+import { PRESENCE_ROUTES, registerPresenceRoutes } from './api-presence.js';
 
 export const ROUTES = [
   { method: 'GET', pattern: /^\/api\/v1\/health$/, name: 'health' },
@@ -67,6 +69,8 @@ export const ROUTES = [
   ...BATCH2_ROUTES,
   ...CHANNEL_FEED_ROUTES,
   ...UX_V6_ROUTES,
+  ...UX_V7_ROUTES,
+  ...PRESENCE_ROUTES,
 ];
 
 export function matchRoute(pathname, method) {
@@ -255,7 +259,7 @@ export function createHandlers(deps) {
     getMmSession: () => ok(getMmSession(db, deps.dataDir)),
     saveMmSession: async ({ body }) => ok(await saveMmSession(db, deps.dataDir, body, { fetchImpl: deps.fetchImpl })),
     clearMmSession: () => ok(clearMmSession(db, deps.dataDir)),
-    syncMm: async ({ body }) => ok(await syncMmReadOnly(db, deps.dataDir, { ...body, fetchImpl: deps.fetchImpl })),
+    syncMm: async ({ body }) => ok(await syncMmReadOnly(db, deps.dataDir, { maxTeams: body?.maxTeams, maxChannels: body?.maxChannels, perPage: body?.perPage, team_id: body?.team_id, fetchImpl: deps.fetchImpl })),
     listRules: ({ query }) => ok({ rules: listMuteRules(db, { activeOnly: !flag(query, 'include_inactive') }), scopes_order: ['thread', 'user_in_channel', 'user_global', 'channel'] }),
     createRule: ({ body }) => {
       const result = createMuteRule(db, body, { now: now(), actor: str(body.actor, 'user') });
@@ -288,5 +292,7 @@ export function createHandlers(deps) {
     ...registerBatch2Routes(deps),
     ...registerChannelFeedRoutes(deps),
     ...registerUxV6Routes(deps),
+    ...registerUxV7Routes(deps),
+    ...registerPresenceRoutes(deps),
   };
 }

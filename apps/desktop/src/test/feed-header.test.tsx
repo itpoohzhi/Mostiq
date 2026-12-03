@@ -108,12 +108,12 @@ describe('T-GUI REQ-U02..REQ-U07: ThreadHeader, MessageBubble и CSS токен�
 
     const ident = container.querySelector('.message-ident') as HTMLElement;
     expect(ident).toBeTruthy();
-    expect(ident.textContent?.trim().length).toBeGreaterThan(0);
-    expect(ident.querySelector('[data-testid="msg-continuation-author"]')).toBeTruthy();
+    expect(ident.textContent?.trim()).toBe('');
+    expect(ident.querySelector('[data-testid="msg-continuation-author"]')).toBeNull();
 
     const metaRight = container.querySelector('.message-meta-right') as HTMLElement;
-    expect(metaRight.querySelector('time')).toBeTruthy();
     expect(metaRight.querySelector('[data-testid="msg-action-btn"]')).toBeTruthy();
+    expect(container.querySelector('[data-testid="message-footer"] time')).toBeTruthy();
     expect(container.querySelector('.message-body-wrap--quoted')).toBeTruthy();
   });
 

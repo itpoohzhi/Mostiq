@@ -31,6 +31,9 @@ export const EMOJI_SHORTCODE_ALIASES: Readonly<Record<string, string>> = Object.
   lol: 'joy',
   '100': '100',
   hundred: '100',
+  salute: 'salute',
+  saluting_face: 'salute',
+  '146': '146',
   x: 'x',
   no: 'x',
 });
@@ -39,9 +42,11 @@ export const QUICK_REACTION_NAMES: readonly string[] = Object.freeze([
   '+1',
   'heart',
   'fire',
-  'rocket',
-  'eyes',
-  'white_check_mark',
+  'tada',
+  'clap',
+  'salute',
+  '100',
+  '146',
 ]);
 
 export function canonicalEmojiName(raw: string): string {
@@ -65,5 +70,8 @@ export const BUILTIN_EMOJI_UNICODE: Readonly<Record<string, string>> = Object.fr
   thinking_face: '🤔',
   joy: '😂',
   '100': '💯',
+  salute: '🫡',
+  // Корпоративный бейдж: emojiResolve отдаёт его как badge, а не как Unicode-глиф.
+  '146': '146%',
   x: '❌',
 });

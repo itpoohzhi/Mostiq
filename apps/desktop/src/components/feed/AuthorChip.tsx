@@ -3,6 +3,9 @@ import { useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { DirectoryUser, MentionInteraction } from '../../api/types';
 import { MenuSurface, type MenuActionItem } from '../menu/MenuSurface';
 import { copyToClipboardSafe } from '../menu/menuActions';
+import { Avatar, type AvatarSize } from '../avatar/Avatar';
+import { CustomStatusEmoji } from '../status/CustomStatusEmoji';
+import type { CustomStatusDto, PresenceStatus } from '../../api/types-presence';
 
 export interface AuthorChipProps {
   label: string;
@@ -11,6 +14,9 @@ export interface AuthorChipProps {
   style?: CSSProperties;
   testId?: string;
   isStrong?: boolean;
+  avatarSize?: AvatarSize;
+  customStatus?: CustomStatusDto | null;
+  presenceStatus?: PresenceStatus;
   mentionContext?: MentionInteraction;
   onNotice?: (message: string) => void;
 }
@@ -25,7 +31,7 @@ function findAuthorCandidate(users: readonly DirectoryUser[], userId: string | u
   return users.find((u) => (u.display_name ?? '').trim().toLowerCase() === norm || u.username.toLowerCase() === norm) ?? null;
 }
 
-export function AuthorChip({ label, userId, className, style, testId, isStrong = false, mentionContext, onNotice }: AuthorChipProps) {
+export function AuthorChip({ label, userId, className, style, testId, isStrong = false, avatarSize, customStatus, presenceStatus, mentionContext, onNotice }: AuthorChipProps) {
   const [open, setOpen] = useState(false);
   const [resolved, setResolved] = useState<DirectoryUser | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -63,10 +69,17 @@ export function AuthorChip({ label, userId, className, style, testId, isStrong =
     ];
   }, [user, userId, label, mentionContext, onNotice]);
 
+  const avatarUserId = userId || user?.id;
+  const content = <>
+    {avatarSize && avatarUserId && <Avatar userId={avatarUserId} name={label} size={avatarSize} status={presenceStatus} />}
+    {label}
+    <CustomStatusEmoji customStatus={customStatus} />
+  </>;
+
   if (!mentionContext) {
     return isStrong
-      ? <strong className={className} style={style} data-testid={testId}>{label}</strong>
-      : <span className={className} style={style} data-testid={testId}>{label}</span>;
+      ? <strong className={className} style={style} data-testid={testId}>{content}</strong>
+      : <span className={className} style={style} data-testid={testId}>{content}</span>;
   }
 
   const handleClick = () => {
@@ -92,7 +105,7 @@ export function AuthorChip({ label, userId, className, style, testId, isStrong =
         aria-expanded={open}
         onClick={handleClick}
       >
-        {label}
+        {content}
       </button>
       <MenuSurface
         open={open}

@@ -14,6 +14,7 @@ const CH = Object.freeze({
   mmAuthLogout: 'mm:auth-logout',
   mmConfirmSend: 'mm:confirm-send',
   mmReaction: 'mm:reaction',
+  setMyStatus: 'mostiq:set-status',
 });
 
 function normalizeInit(init) {
@@ -91,6 +92,9 @@ contextBridge.exposeInMainWorld('mostiq', {
   },
   mmReaction(payload) {
     return ipcRenderer.invoke(CH.mmReaction, reactionPayload(payload));
+  },
+  setMyStatus(status) {
+    return ipcRenderer.invoke(CH.setMyStatus, { status });
   },
   onCoreEvent: subscribe,
 });

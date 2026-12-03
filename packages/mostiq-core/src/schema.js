@@ -66,6 +66,8 @@ CREATE TABLE IF NOT EXISTS threads (
   unread_count INTEGER NOT NULL DEFAULT 0,
   mentions_count INTEGER NOT NULL DEFAULT 0,
   is_following INTEGER NOT NULL DEFAULT 0,
+  explicit_follow INTEGER NOT NULL DEFAULT 0,
+  explicit_unfollow INTEGER NOT NULL DEFAULT 0,
   raw_json TEXT NOT NULL DEFAULT '{}',
   updated_at INTEGER NOT NULL DEFAULT 0
 );
@@ -173,5 +175,12 @@ export function migrate(db) {
   db.exec(SCHEMA_SQL);
   migrateV1ToV2(db, SCHEMA_VERSION);
   applySchemaV3(db);
+  const threadColumns = new Set(db.prepare('PRAGMA table_info(threads)').all().map((column) => column.name));
+  if (!threadColumns.has('explicit_follow')) {
+    db.exec('ALTER TABLE threads ADD COLUMN explicit_follow INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!threadColumns.has('explicit_unfollow')) {
+    db.exec('ALTER TABLE threads ADD COLUMN explicit_unfollow INTEGER NOT NULL DEFAULT 0');
+  }
   return SCHEMA_VERSION;
 }

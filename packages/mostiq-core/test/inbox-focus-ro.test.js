@@ -162,11 +162,12 @@ function assertConsentedMmReaction(file, src) {
   assert.ok(/\bassertConfirmedMmWrite\b/.test(clean), `${file} must guard write with assertConfirmedMmWrite`);
 }
 
-test('RO invariant (OPEN-01/AD-001): non-GET /api/v4/ calls are forbidden except consented mm-send.js and mm-reactions.js', () => {
+test('RO invariant (OPEN-01/AD-001): non-GET /api/v4/ calls require explicit send/reaction/presence allowlist', () => {
   const root = resolve(import.meta.dirname, '../../..');
   const coreSrcDir = join(root, 'packages/mostiq-core/src');
   const mmSendFile = join(coreSrcDir, 'mm-send.js');
   const mmReactionsFile = join(coreSrcDir, 'mm-reactions.js');
+  const mmPresenceFile = join(coreSrcDir, 'mm-presence.js');
   const nonGetRe = /\bmethod\s*[:=]\s*['"`](POST|PUT|PATCH|DELETE)['"`]/i;
   const mmWriteCall = /\/api\/v4\/[^\n]{0,160}\bmethod\s*[:=]\s*['"`](POST|PUT|PATCH|DELETE)['"`]/i;
   const files = [
@@ -176,7 +177,19 @@ test('RO invariant (OPEN-01/AD-001): non-GET /api/v4/ calls are forbidden except
   ];
   let checkedMmSend = false;
   for (const file of files) {
-    const src = readFileSync(file, 'utf8');
+    let src = readFileSync(file, 'utf8');
+    if (file === join(coreSrcDir, 'mm-allowlist.js')) {
+      // Декларации маршрутов не являются сетевыми вызовами; фактический fetch остаётся под общим запретом.
+      src = src.replace(/\{ id: 'users_status_ids', method: 'POST', segments: \['api', 'v4', 'users', 'status', 'ids'\], query: \{\} \},/, '')
+        .replace(/\{ id: 'users_me_status', method: 'PUT', segments: \['api', 'v4', 'users', 'me', 'status'\], query: \{\} \},/, '');
+    }
+    if (file === join(coreSrcDir, 'api-presence.js')) {
+      const clean = stripComments(src);
+      assert.equal(/\bfetch(?:Impl)?\s*\(/.test(clean), false, 'HTTP presence делегирует запросы сервису');
+      assert.ok(/assertConfirmedMmWrite\(/.test(clean));
+      assert.ok(/scope: 'presence'/.test(clean));
+      continue;
+    }
     if (file === mmSendFile) {
       assertConsentedMmSend(file, src);
       checkedMmSend = true;
@@ -184,6 +197,22 @@ test('RO invariant (OPEN-01/AD-001): non-GET /api/v4/ calls are forbidden except
     }
     if (file === mmReactionsFile) {
       assertConsentedMmReaction(file, src);
+      continue;
+    }
+    if (file === mmPresenceFile) {
+      const clean = stripComments(src);
+      assert.equal(/\bfetch\s*\(|node:http|node:https/.test(clean), false, 'mm-presence.js не должен обходить mmRequest');
+      const calls = [...clean.matchAll(/mmRequest\([^,]+,\s*'([^']+)',\s*'([^']+)'/g)]
+        .map((match) => `${match[1]} ${match[2]}`);
+      assert.deepEqual(calls, [
+        'POST /api/v4/users/status/ids', 'POST /api/v4/users/ids',
+        'PUT /api/v4/users/me/status', 'DELETE /api/v4/users/me/status/custom',
+        'PUT /api/v4/users/me/status/custom',
+      ], 'Presence имеет только явные операции чтения и обновления своего статуса');
+      const presenceApi = readFileSync(join(coreSrcDir, 'api-presence.js'), 'utf8');
+      assert.ok(/assertConfirmedMmWrite\(/.test(presenceApi));
+      assert.ok(/scope: 'presence'/.test(presenceApi));
+      assert.ok(presenceApi.indexOf('assertConfirmedMmWrite(') < presenceApi.indexOf('presence.setMyStatus('));
       continue;
     }
     if (file.endsWith('mm-ro.js') || file.endsWith('mm-thread-backfill.js') || file.endsWith('mm-session.js')) {

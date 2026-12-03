@@ -8,6 +8,9 @@ import { clearThreadUnreadInList } from '../lib/threadView';
 import { formatChannelName } from './nav/ChannelRows';
 import { ChannelBrowserStates } from './nav/ChannelBrowserStates';
 import { ChannelCrumbHeader } from './nav/ChannelCrumbHeader';
+import { ChannelSyncBanner } from './nav/ChannelSyncBanner';
+import { deriveChannelSyncState } from './nav/channelSyncState';
+import { useTeamChannelSync } from './nav/useTeamChannelSync';
 import ChannelTree from './nav/ChannelTree';
 import { RailSearchField } from './nav/RailSearchField';
 import { TopicListSection } from './nav/TopicListSection';
@@ -16,12 +19,9 @@ export interface ChannelBrowserProps {
   selectedThreadId: string | null;
   onSelectThread: (id: string) => void;
   onSelectChannel?: (channel: ChannelSummary) => void;
-  mmUrl?: string;
-  renderChannelMenu?: (channel: ChannelSummary) => ReactNode;
-  renderTopicMenu?: (topic: ThreadSummary) => ReactNode;
-  onReload?: () => void;
-  onNotice?: (message: string) => void;
-  onShowTechDetails?: (channel: ChannelSummary) => void;
+  mmUrl?: string; onReload?: () => void;
+  renderChannelMenu?: (channel: ChannelSummary) => ReactNode; renderTopicMenu?: (topic: ThreadSummary) => ReactNode;
+  onNotice?: (message: string) => void; onShowTechDetails?: (channel: ChannelSummary) => void;
   openDmRequest?: { channelId: string; nonce: number } | null;
 }
 
@@ -31,12 +31,10 @@ const readCollapsed = (): Record<string, boolean> => {
 };
 
 function useChannelBrowserData(activeChannel: ChannelSummary | null, activeTeamId: string, reloadNonce: number) {
-  const [channels, setChannels] = useState<ChannelSummary[]>([]);
-  const [channelsLoaded, setChannelsLoaded] = useState(false);
+  const [channels, setChannels] = useState<ChannelSummary[]>([]); const [channelsLoaded, setChannelsLoaded] = useState(false);
   const [categories, setCategories] = useState<ChannelCategory[]>([]);
   const [topicsState, setTopicsState] = useState<{ channelId: string | null; items: ThreadSummary[] }>({ channelId: null, items: [] });
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false); const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -68,7 +66,6 @@ function useChannelBrowserData(activeChannel: ChannelSummary | null, activeTeamI
   return { channels, channelsLoaded, categories, topics, topicsReady, clearTopicUnread, loading, error };
 }
 
-/** Дерево каналов с быстрым фильтром уровня (REQ-03), пространствами (REQ-05) и топиками. */
 export default function ChannelBrowser({ selectedThreadId, onSelectThread, onSelectChannel, mmUrl, renderChannelMenu, renderTopicMenu, onReload, onNotice, onShowTechDetails, openDmRequest }: ChannelBrowserProps) {
   const activeTeamId = useSyncExternalStore(subscribeActiveTeam, getActiveTeamIdSnapshot, () => '');
   const [activeChannel, setActiveChannel] = useState<ChannelSummary | null>(null);
@@ -78,8 +75,10 @@ export default function ChannelBrowser({ selectedThreadId, onSelectThread, onSel
   const filter = useRailFilter();
   const { channels, channelsLoaded, categories, topics, topicsReady, clearTopicUnread, loading, error } = useChannelBrowserData(activeChannel, activeTeamId, reloadNonce);
   const handleRowReload = useCallback(() => { setReloadNonce((n) => n + 1); onReload?.(); }, [onReload]);
-  const handledDmNonceRef = useRef<number | null>(null);
-  const pendingDmChannelRef = useRef<string | null>(null);
+  const channelSyncState = deriveChannelSyncState({ activeTeamId, channels, channelsLoaded, error });
+  const sync = useTeamChannelSync({ activeTeamId, state: channelSyncState, onReloadChannels: handleRowReload });
+  const bannerSyncState = deriveChannelSyncState({ activeTeamId, channels, channelsLoaded, error, truncated: sync.truncated, teamSynced: sync.teamSynced });
+  const handledDmNonceRef = useRef<number | null>(null); const pendingDmChannelRef = useRef<string | null>(null);
 
   useEffect(() => { setActiveChannel(null); filter.clear(); }, [activeTeamId]);
 
@@ -135,6 +134,10 @@ export default function ChannelBrowser({ selectedThreadId, onSelectThread, onSel
         onClear={filter.clear}
         onKeyDown={filter.onKeyDown}
       />
+      {!activeChannel && (
+        <ChannelSyncBanner state={bannerSyncState} count={channels.length} total={Math.max(channels.length, sync.total ?? 0)}
+          syncing={sync.syncing} error={sync.syncError} onSync={sync.triggerSync} />
+      )}
       <ChannelBrowserStates error={error} loading={loading} hasActiveChannel={Boolean(activeChannel)} channelsCount={filteredTree.channels.length} topicsCount={filteredTopics.length} filterQuery={filter.query} />
       {!activeChannel && filteredTree.channels.length > 0 && (
         <ChannelTree channels={filteredTree.channels} categories={filteredTree.categories} collapsedMap={effectiveCollapsed} draftIds={draftIds} mmUrl={mmUrl}

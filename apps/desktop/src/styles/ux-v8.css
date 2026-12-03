@@ -1,0 +1,56 @@
+/* UX v8: размеры аватаров и цвета присутствия заданы контрактом компонентов. */
+:root {
+  --presence-online: #3db887;
+  --presence-away: #ffbc1f;
+  --presence-dnd: #d24b4e;
+  --presence-offline: #9aa3b2;
+  --presence-ring-bg: var(--surface-primary);
+  --avatar-fallback-bg: var(--accent-primary);
+  --avatar-fallback-fg: var(--text-inverse);
+  --presence-glyph-fg: var(--text-inverse);
+}
+
+.avatar { position: relative; display: inline-flex; width: 32px; height: 32px; flex: 0 0 32px; border-radius: 50%; vertical-align: middle; }
+.avatar--24 { width: 24px; height: 24px; flex-basis: 24px; }
+.avatar__img, .avatar img { display: block; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.avatar__initials { display: inline-flex; align-items: center; justify-content: center; width: 100%; height: 100%; border-radius: 50%; background: var(--avatar-fallback-bg); color: var(--avatar-fallback-fg); font-weight: 600; line-height: 1; }
+.avatar__presence { position: absolute; right: -1px; bottom: -1px; }
+.presence-badge { display: inline-flex; flex-shrink: 0; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--presence-ring-bg); line-height: 0; }
+.presence-dot { display: inline-block; width: var(--space-2); height: var(--space-2); flex: 0 0 var(--space-2); border-radius: 50%; background: var(--presence-offline); }
+.presence-dot--online { background: var(--presence-online); }
+.presence-dot--away { background: var(--presence-away); }
+.presence-dot--dnd { background: var(--presence-dnd); }
+.presence-dot--offline { background: var(--presence-offline); }
+
+/* Геометрию меню задаёт общий topbar-team-*; статус выравниваем справа. */
+.topbar-status-details { position: relative; flex-shrink: 0; }
+.topbar-status-summary { display: inline-flex; align-items: center; gap: var(--space-2); }
+.topbar-status-menu { left: auto; right: 0; }
+.topbar-status-details[aria-disabled="true"] .topbar-status-summary { opacity: 0.5; cursor: default; }
+.custom-status-emoji { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; vertical-align: middle; line-height: 1; }
+.custom-status-emoji img { display: block; width: 1em; height: 1em; object-fit: contain; }
+
+/* Селекторы data-testid поддерживают текущую разметку без изменения TSX. */
+.thread-filter-tabs, [data-testid="thread-filter-tabs"] { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: var(--space-2); flex-shrink: 0; border-bottom: 1px solid var(--border-subtle); }
+.thread-filter-tab, [data-testid="thread-filter-tabs"] > button { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-2); border: 1px solid var(--border-subtle); border-radius: var(--radius-pill); background: transparent; color: var(--text-secondary); font: inherit; }
+.thread-filter-tab--active, [data-testid="thread-filter-tabs"] > button[aria-pressed="true"], [data-testid="thread-filter-tabs"] > button[aria-selected="true"] { background: var(--surface-active); color: var(--accent-text); border-color: var(--accent-bar); }
+.thread-filter-tab:hover:not(:disabled), [data-testid="thread-filter-tabs"] > button:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--border-default); }
+.thread-filter-tab:focus-visible, [data-testid="thread-filter-tabs"] > button:focus-visible, .topbar-status-summary:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+
+/* Базовое позиционирование поиска остаётся в rail-search.css. */
+.rail-search-wrap { min-width: 0; }
+.rail-search-box { width: 100%; }
+.rail-search-icon { flex-shrink: 0; }
+.rail-search-input { min-width: 0; }
+.rail-search-clear { flex-shrink: 0; }
+.rail-search-meta { gap: var(--space-2); flex-wrap: wrap; }
+
+/* Пустая левая часть продолжения не должна сдвигать меню и время. */
+.message-header .message-meta-right { margin-left: auto; flex-shrink: 0; }
+.message-header--continuation { min-height: 0; gap: var(--space-1); }
+.message-header--continuation + .message-body-wrap { margin-top: 0; padding-top: 0; }
+.message-header:has(> .message-ident:empty) { min-height: 0; }
+.message-header:has(> .message-ident:empty) + .message-body-wrap { margin-top: 0; padding-top: 0; }
+.message-header:has(> .message-ident:empty):has(> .message-meta-right:empty) { display: none; }
+.message .message-footer { display: flex; justify-content: flex-end; margin-left: auto; }
+.thread-header-place-btn:hover:not(:disabled) { background: var(--surface-hover); color: var(--accent-text); border-color: var(--border-default); }

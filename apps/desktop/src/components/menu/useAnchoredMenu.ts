@@ -17,6 +17,7 @@ export interface ComputeAnchoredPositionInput {
 export interface UseAnchoredMenuOptions {
   open: boolean; onClose: (reason: PopoverCloseReason) => void;
   triggerRef?: RefObject<HTMLElement | null>; anchorRect?: RectLike | null;
+  anchorMode?: 'trigger' | 'point';
   placement?: MenuPlacement; offset?: number; viewportPadding?: number; maxHeightRatio?: number;
   parentId?: string | null; role?: PopoverRole; postId?: string | null; rowKey?: string | null;
   ownerScrollRef?: RefObject<HTMLElement | null>; closeOnResize?: boolean; id?: string;
@@ -37,6 +38,16 @@ const measureMenu = (el: HTMLElement | null): SizeLike => {
   const r = el.getBoundingClientRect();
   return { width: r.width || el.offsetWidth || DEFAULT_SIZE.width, height: r.height || el.offsetHeight || DEFAULT_SIZE.height };
 };
+
+function readPointConstraints(el: HTMLElement | null): { viewportPadding: number; maxHeightRatio: number } {
+  if (typeof document === 'undefined') return { viewportPadding: 8, maxHeightRatio: 0.7 };
+  const css = window.getComputedStyle(el ?? document.documentElement);
+  const read = (name: string, fallback: number) => {
+    const value = Number.parseFloat(css.getPropertyValue(name));
+    return Number.isFinite(value) ? value : fallback;
+  };
+  return { viewportPadding: read('--menu-viewport-pad', 8), maxHeightRatio: read('--menu-max-h-ratio', 0.7) };
+}
 
 function computeVertical(t: RectLike, m: SizeLike, v: SizeLike, placement: 'bottom-end' | 'bottom-start' | 'top-end' | 'top-start', offset: number, pad: number, ratioCap: number): AnchoredPosition {
   const [prefY, prefAlign] = placement.split('-') as ['bottom' | 'top', 'start' | 'end'];
@@ -104,16 +115,21 @@ export function useAnchoredMenu(options: UseAnchoredMenuOptions): UseAnchoredMen
 
   const reposition = useCallback(() => {
     if (!options.open || typeof window === 'undefined') return;
+    const point = options.anchorMode === 'point';
     const triggerEl = options.triggerRef?.current ?? null;
-    if (options.triggerRef && triggerEl && !triggerEl.isConnected) { popoverManager.close(id, 'detach', { restoreFocus: true }); return; }
-    const rect = triggerEl?.getBoundingClientRect() ?? options.anchorRect;
+    if (!point && options.triggerRef && triggerEl && !triggerEl.isConnected) { popoverManager.close(id, 'detach', { restoreFocus: true }); return; }
+    const rect = point && options.anchorRect ? options.anchorRect : triggerEl?.getBoundingClientRect() ?? options.anchorRect;
     if (!rect) return;
+    const constraints = point ? readPointConstraints(menuElRef.current) : null;
     const next = computeAnchoredPosition({
       triggerRect: rect, menuSize: measureMenu(menuElRef.current), viewport: readViewport(),
-      placement: options.placement, offset: options.offset, viewportPadding: options.viewportPadding, maxHeightRatio: options.maxHeightRatio,
+      placement: point ? options.placement ?? 'bottom-start' : options.placement,
+      offset: options.offset,
+      viewportPadding: options.viewportPadding ?? constraints?.viewportPadding,
+      maxHeightRatio: options.maxHeightRatio ?? constraints?.maxHeightRatio,
     });
     setPosition((prev) => (samePos(prev, next) ? prev : next));
-  }, [id, options.open, options.triggerRef, options.anchorRect, options.placement, options.offset, options.viewportPadding, options.maxHeightRatio]);
+  }, [id, options.open, options.anchorMode, options.triggerRef, options.anchorRect, options.placement, options.offset, options.viewportPadding, options.maxHeightRatio]);
 
   const menuRef = useCallback((node: HTMLElement | null) => {
     menuElRef.current = node;
@@ -130,6 +146,15 @@ export function useAnchoredMenu(options: UseAnchoredMenuOptions): UseAnchoredMen
       postId: options.postId, rowKey: options.rowKey, onClose: (reason) => onCloseRef.current(reason),
     });
   }, [id, options.open, options.parentId, options.role, options.triggerRef, options.ownerScrollRef, options.postId, options.rowKey]);
+
+  useEffect(() => {
+    if (!options.open || options.anchorMode !== 'point' || typeof window === 'undefined') return;
+    const owner = options.ownerScrollRef?.current ?? null;
+    const close = () => { popoverManager.close(id, 'scroll'); };
+    owner?.addEventListener('scroll', close);
+    window.addEventListener('scroll', close);
+    return () => { owner?.removeEventListener('scroll', close); window.removeEventListener('scroll', close); };
+  }, [id, options.open, options.anchorMode, options.ownerScrollRef]);
 
   useEffect(() => {
     if (!options.open || typeof window === 'undefined') return;

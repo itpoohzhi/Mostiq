@@ -1,5 +1,6 @@
 // Проекция Mattermost Collapsed Reply Threads (CRT): синхронизация и ключевой снапшот (REQ-06).
 import { createHash } from 'node:crypto';
+import { isCrtEligible } from './crt-eligibility.js';
 import { getMeta, setMeta, withTransaction } from './db.js';
 import { mmAllowlistedGetJson } from './mm-allowlist.js';
 import { upsertMmPostsBatch } from './mm-post-upsert.js';
@@ -22,7 +23,7 @@ ON CONFLICT(thread_id) DO UPDATE SET
   is_following = excluded.is_following,
   last_reply_at = excluded.last_reply_at,
   last_post_at = excluded.last_post_at,
-  activity_at = COALESCE(NULLIF(excluded.last_reply_at, 0), excluded.last_post_at),
+  activity_at = excluded.last_post_at,
   unread = excluded.unread_replies + excluded.unread_mentions,
   unread_replies = excluded.unread_replies,
   unread_mentions = excluded.unread_mentions,
@@ -41,7 +42,7 @@ export function normalizeCrtThread(raw, teamId = '') {
   const isFollowing = boolInt(raw.is_following);
   const lastReplyAt = Math.max(0, Math.trunc(num(raw.last_reply_at, 0)));
   const lastPostAt = Math.max(0, Math.trunc(num(raw.last_post_at ?? raw.post?.create_at, 0)));
-  const activityAt = lastReplyAt !== 0 ? lastReplyAt : lastPostAt;
+  const activityAt = lastPostAt;
   const unreadReplies = Math.max(0, Math.trunc(num(raw.unread_replies, 0)));
   const unreadMentions = Math.max(0, Math.trunc(num(raw.unread_mentions, 0)));
   return {
@@ -143,9 +144,9 @@ export async function fetchAndSyncMmCrtThreads(db, { mmUrl, token, teamId, fetch
   }
 }
 
-function computeQueryHash({ filterUnread, teamId }) {
+function computeQueryHash({ filterUnread, teamId, tab }) {
   return createHash('sha256')
-    .update(JSON.stringify({ filterUnread: Boolean(filterUnread), teamId: str(teamId).trim() }))
+    .update(JSON.stringify({ filterUnread: Boolean(filterUnread), teamId: str(teamId).trim(), tab }))
     .digest('hex')
     .slice(0, 16);
 }
@@ -176,7 +177,8 @@ function readSnapshotSlice(db, snapshotId, afterPos, pageLimit) {
       COALESCE(tr.status, 'inbox') AS triage_status,
       COALESCE(tr.pinned, 0) AS pinned,
       SUBSTR(TRIM(COALESCE(rp.message, '')), 1, 160) AS first_preview,
-      s.activity_at AS last_ts
+      COALESCE(NULLIF(t.last_post_at, 0), NULLIF(c.last_post_at, 0), s.activity_at) AS last_post_at,
+      COALESCE(NULLIF(t.last_post_at, 0), NULLIF(c.last_post_at, 0), s.activity_at) AS last_ts
     FROM crt_page_snapshot s
     JOIN mm_crt_threads c ON c.thread_id = s.thread_id
     LEFT JOIN threads t ON t.id = c.thread_id
@@ -194,23 +196,35 @@ function readSnapshotSlice(db, snapshotId, afterPos, pageLimit) {
   return { items, hasMore, nextCursor };
 }
 
-function buildCrtSnapshot(db, { filterUnread, teamId, queryHash, now }) {
+export function queryCrtThreadRows(db, { filterUnread = false, teamId = '', tab = 'all' } = {}) {
+  return db.prepare(`
+    SELECT t.*, c.*, c.thread_id AS id,
+      CASE
+        WHEN COALESCE(t.explicit_unfollow, 0) = 1 THEN 0
+        WHEN COALESCE(t.explicit_follow, 0) = 1 THEN 1
+        ELSE MAX(COALESCE(c.is_following, 0), COALESCE(t.is_following, 0))
+      END AS is_following,
+      MAX(COALESCE(t.reply_count, 0), COALESCE(c.reply_count, 0)) AS reply_count,
+      COALESCE(t.explicit_follow, 0) AS explicit_follow,
+      COALESCE(t.explicit_unfollow, 0) AS explicit_unfollow, COALESCE(tr.pinned, 0) AS pinned
+    FROM mm_crt_threads c LEFT JOIN threads t ON t.id = c.thread_id
+    LEFT JOIN triage_state tr ON tr.thread_id = c.thread_id
+    WHERE (? = '' OR c.team_id = ?)
+      AND (? = 0 OR c.unread > 0 OR c.unread_replies > 0)
+      AND (? <> 'favorites' OR tr.pinned = 1 OR EXISTS (
+        SELECT 1 FROM channel_categories cat, json_each(cat.channel_ids_json) ch
+        WHERE cat.type = 'favorites' AND ch.value = c.channel_id))
+    ORDER BY COALESCE(tr.pinned, 0) DESC,
+      COALESCE(NULLIF(c.last_reply_at, 0), c.activity_at) DESC, c.thread_id DESC
+  `).all(teamId, teamId, Number(filterUnread || tab === 'unreads'), tab).filter(isCrtEligible);
+}
+
+function buildCrtSnapshot(db, { filterUnread, teamId, tab, queryHash, now }) {
   const snapshotId = newId('crt');
   const expiresAt = now + CRT_SNAPSHOT_TTL_MS;
-  const conds = ['is_following = 1', 'reply_count > 0'];
-  const args = [];
-  if (filterUnread) conds.push('unread > 0');
-  if (teamId) { conds.push('team_id = ?'); args.push(teamId); }
-  const sql = `
-    SELECT thread_id, COALESCE(NULLIF(last_reply_at, 0), last_post_at) AS activity_at
-    FROM mm_crt_threads
-    WHERE ${conds.join(' AND ')}
-    ORDER BY activity_at DESC, thread_id DESC
-    LIMIT ?
-  `;
   const total = withTransaction(db, () => {
     db.prepare('DELETE FROM crt_page_snapshot WHERE expires_at < ?').run(now);
-    const candidates = db.prepare(sql).all(...args, MAX_CRT_ENTRIES);
+    const candidates = queryCrtThreadRows(db, { filterUnread, teamId, tab }).slice(0, MAX_CRT_ENTRIES);
     const ins = db.prepare(`
       INSERT INTO crt_page_snapshot(snapshot_id, pos, query_hash, thread_id, activity_at, expires_at)
       VALUES(?, ?, ?, ?, ?, ?)
@@ -225,12 +239,12 @@ function buildCrtSnapshot(db, { filterUnread, teamId, queryHash, now }) {
 }
 
 export function queryCrtThreadsPage(db, {
-  limit = 200, cursor = null, filterUnread = false, refresh = false, now = Date.now(), teamId = '',
+  limit = 200, cursor = null, filterUnread = false, refresh = false, now = Date.now(), teamId = '', tab = 'all',
 } = {}) {
   const pageLimit = clampInt(limit, 1, 200, 200);
   const at = Math.trunc(num(now, Date.now()));
   const tid = str(teamId).trim();
-  const queryHash = computeQueryHash({ filterUnread, teamId: tid });
+  const queryHash = computeQueryHash({ filterUnread, teamId: tid, tab });
 
   if (cursor && !refresh) {
     const parsed = decodeCursor(cursor);
@@ -256,7 +270,7 @@ export function queryCrtThreadsPage(db, {
       crt_source: 'uninitialized', stale_or_empty: true, fallback_all_threads: false,
     };
   }
-  const snap = buildCrtSnapshot(db, { filterUnread, teamId: tid, queryHash, now: at });
+  const snap = buildCrtSnapshot(db, { filterUnread, teamId: tid, tab, queryHash, now: at });
   const slice = readSnapshotSlice(db, snap.snapshotId, 0, pageLimit);
   return {
     items: slice.items, next_cursor: slice.nextCursor, has_more: slice.hasMore,
@@ -267,9 +281,18 @@ export function queryCrtThreadsPage(db, {
 
 export function markCrtThreadViewed(db, threadId) {
   const id = str(threadId).trim();
-  if (!id) return false;
-  const hasCrt = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mm_crt_threads'").get());
-  if (!hasCrt) return false;
-  const res = db.prepare('UPDATE mm_crt_threads SET unread = 0, unread_replies = 0, unread_mentions = 0 WHERE thread_id = ? AND (unread <> 0 OR unread_replies <> 0 OR unread_mentions <> 0)').run(id);
-  return num(res?.changes, 0) > 0;
+  if (!id || !db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mm_crt_threads'").get()) return false;
+  return num(db.prepare('UPDATE mm_crt_threads SET unread = 0, unread_replies = 0, unread_mentions = 0 WHERE thread_id = ? AND (unread <> 0 OR unread_replies <> 0 OR unread_mentions <> 0)').run(id)?.changes, 0) > 0;
+}
+
+export function syncCrtFollow(db, threadId, flag, now) {
+  try {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mm_crt_threads'").get()) return;
+    const upd = db.prepare('UPDATE mm_crt_threads SET is_following = ?, updated_at = MAX(updated_at, ?) WHERE thread_id = ?').run(flag, now, threadId);
+    if (upd.changes > 0 || flag !== 1) return;
+    const t = db.prepare('SELECT channel_id, reply_count, last_post_at, last_reply_at FROM threads WHERE id = ?').get(threadId);
+    if (!t) return;
+    const teamId = str(db.prepare('SELECT team_id FROM channels WHERE id = ?').get(t.channel_id)?.team_id, '');
+    db.prepare(`INSERT OR IGNORE INTO mm_crt_threads(thread_id, team_id, channel_id, root_post_id, reply_count, is_following, last_reply_at, last_post_at, activity_at, unread, unread_replies, unread_mentions, projection_seq, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, 0, 0, 0, 0, ?)`).run(threadId, teamId, str(t.channel_id), threadId, num(t.reply_count, 0), num(t.last_reply_at, 0), num(t.last_post_at, 0), Math.max(num(t.last_reply_at, 0), num(t.last_post_at, 0)), now);
+  } catch {}
 }

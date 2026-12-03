@@ -1,5 +1,6 @@
 // Авто-построение базового паспорта треда и человекочитаемого имени DM-канала без ожидания ручного ввода.
 import { userDisplayName } from './normalize.js';
+import { formatThreadSubject } from './thread-subject.js';
 import { num, preview, str } from './util.js';
 
 const RAW_DM_RE = /^\S+__\S+$/;
@@ -113,12 +114,16 @@ export function buildAutoPassport(db, thread, channel, posts, {
   const base = existing || {};
   const existingPoints = Array.isArray(base.points) && base.points.length ? base.points : (Array.isArray(base.pain_points) ? base.pain_points : []);
   const isDm = str(channel?.type) === 'D';
+  const titleLocked = num(base.title_locked, 0);
+  const finalTitle = str(base.title) || (titleLocked === 1 ? '' : formatThreadSubject(str(thread?.title) || str(firstPost?.message), { maxLen: 96, fallback: 'Тред без темы' }));
   const cleanPlace = channelDisplay || resolveChannelDisplay(db, channel, meId, threadAuthorLabel);
   return {
     ...base,
     thread_id: str(base.thread_id || thread?.id),
-    title: str(base.title) || (!isRawId(str(thread?.title)) ? str(thread?.title) : '') || preview(firstPost?.message, 80) || 'Тред без темы',
-    title_locked: num(base.title_locked, 0),
+    title: finalTitle,
+    subject: formatThreadSubject(finalTitle, { maxLen: 96, fallback: isDm ? 'Личный диалог' : 'Тред без темы' }),
+    last_post_at: Math.max(num(thread?.last_post_at, 0), num(lastPost?.create_at, 0)),
+    title_locked: titleLocked,
     title_source: str(base.title_source, 'auto'),
     gist: str(base.gist) || autoGist,
     next_step: str(base.next_step) || autoNext,

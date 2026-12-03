@@ -1,6 +1,7 @@
 // Чистый идемпотентный upsert/delete постов Mattermost в SQLite (posts, threads, posts_fts).
 import { syncPostReactionsSnapshot } from './reactions-store.js';
 import { str, num, lower, jsonText, preview } from './util.js';
+import { computeActivityAt } from './crt-eligibility.js';
 
 function parseRawPost(rawPost) {
   if (!rawPost) return null;
@@ -73,7 +74,7 @@ function syncPostFts(db, postId, threadId, messageLower) {
   } catch { /* FTS5 опциональна в урезанных тестовых БД */ }
 }
 
-function upsertThreadOnNewPost(db, post, { unreadDelta, now }) {
+function upsertThreadOnNewPost(db, post, { unreadDelta, now, meId }) {
   const title = preview(post.message, 120) || post.thread_id;
   const ts = post.create_at || now;
   const replyTs = post.thread_id && post.id !== post.thread_id ? ts : 0;
@@ -111,6 +112,79 @@ function upsertThreadOnNewPost(db, post, { unreadDelta, now }) {
     post.thread_id, post.channel_id, post.thread_id, post.user_id, title, post.reply_count,
     ts, ts, replyTs, unreadDelta, now, post.id, post.id,
   );
+  syncCrtThreadOnNewPost(db, post, { ts, replyTs, unreadDelta, now, meId });
+}
+
+function readCrtIntent(db, threadId) {
+  try {
+    return db.prepare('SELECT author_id, reply_count, is_following, explicit_follow, explicit_unfollow FROM threads WHERE id = ?').get(threadId) || {};
+  } catch { return {}; }
+}
+
+function isMeInvolved(db, post, intent, meId) {
+  if (!meId) return false;
+  if (intent.author_id === meId || post.user_id === meId) return true;
+  const me = db.prepare('SELECT username FROM users WHERE id = ?').get(meId);
+  const name = str(me?.username).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (name && new RegExp(`(^|[^\\w.-])@${name}(?![\\w.-])`, 'i').test(post.message)) return true;
+  return Boolean(db.prepare('SELECT 1 FROM posts WHERE thread_id = ? AND user_id = ? LIMIT 1').get(post.thread_id, meId));
+}
+
+// Подписка CRT: корень без ответов сам не подписывается; ответ подписывает автора/участника/упомянутого;
+// явная отписка сильнее автоподписки; explicit_follow/explicit_unfollow здесь никогда не пишутся.
+function shouldFollowCrt(db, post, isReply, meId) {
+  const intent = readCrtIntent(db, post.thread_id);
+  if (Number(intent.explicit_unfollow) === 1) return false;
+  if (Number(intent.explicit_follow) === 1) return true;
+  if (Math.max(num(intent.reply_count, 0), post.reply_count, isReply) < 1) return false;
+  return Number(intent.is_following) === 1 || isMeInvolved(db, post, intent, meId);
+}
+
+function syncCrtThreadOnNewPost(db, post, { ts, replyTs, unreadDelta, now, meId }) {
+  try {
+    const hasCrtTable = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mm_crt_threads'").get();
+    if (!hasCrtTable) return;
+    const isReply = replyTs > 0 ? 1 : 0;
+    const intent = readCrtIntent(db, post.thread_id);
+    const explicitUnfollow = Number(intent.explicit_unfollow) === 1;
+    const follow = shouldFollowCrt(db, post, isReply, meId) ? 1 : 0;
+    const effectiveUnreadDelta = explicitUnfollow ? 0 : unreadDelta;
+    const replyCount = Math.max(num(intent.reply_count, 0), post.reply_count, isReply);
+    const activityAt = computeActivityAt({ last_reply_at: replyTs, create_at: ts });
+    if (follow) db.prepare('UPDATE threads SET is_following = 1 WHERE id = ? AND explicit_unfollow = 0').run(post.thread_id);
+    const upd = db.prepare(`
+      UPDATE mm_crt_threads
+      SET
+        is_following = CASE WHEN ? = 1 THEN 0 WHEN ? = 1 THEN 1 ELSE is_following END,
+        last_post_at = MAX(last_post_at, ?),
+        last_reply_at = MAX(last_reply_at, ?),
+        activity_at = MAX(activity_at, ?),
+        reply_count = MAX(reply_count + ?, ?, MAX(0, (SELECT COUNT(*) - 1 FROM posts WHERE thread_id = mm_crt_threads.thread_id))),
+        unread_replies = unread_replies + ?,
+        unread = unread_replies + ? + unread_mentions,
+        updated_at = MAX(updated_at, ?)
+      WHERE thread_id = ?
+    `).run(
+      explicitUnfollow ? 1 : 0, follow, ts, replyTs, activityAt,
+      isReply, replyCount, effectiveUnreadDelta, effectiveUnreadDelta, now, post.thread_id,
+    );
+    if (upd.changes === 0 && follow) {
+      db.prepare(`
+        INSERT OR IGNORE INTO mm_crt_threads(
+          thread_id, team_id, channel_id, root_post_id, reply_count,
+          is_following, last_reply_at, last_post_at, activity_at,
+          unread, unread_replies, unread_mentions, projection_seq, updated_at
+        )
+        VALUES(?, COALESCE((SELECT team_id FROM channels WHERE id = ?), ''), ?, ?, ?, 1, ?, ?, ?, ?, ?, 0, 0, ?)
+      `).run(
+        post.thread_id, post.channel_id, post.channel_id, post.thread_id, replyCount,
+        replyTs, ts, activityAt, effectiveUnreadDelta, effectiveUnreadDelta, now,
+      );
+    }
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='crt_page_snapshot'").get()) {
+      db.prepare('UPDATE crt_page_snapshot SET activity_at = MAX(activity_at, ?) WHERE thread_id = ?').run(activityAt, post.thread_id);
+    }
+  } catch { /* опциональная таблица CRT в урезанных тестовых БД */ }
 }
 
 function updateExistingPost(db, existing, post, now) {
@@ -149,7 +223,7 @@ function upsertNormalizedPost(db, post, { incrementUnread = true, meId = '', now
       post.message, post.message_lower, post.type, post.props_json, post.file_ids_json,
     );
     const unreadDelta = incrementUnread && (!meId || post.user_id !== meId) ? 1 : 0;
-    upsertThreadOnNewPost(db, post, { unreadDelta, now });
+    upsertThreadOnNewPost(db, post, { unreadDelta, now, meId });
     syncPostFts(db, post.id, post.thread_id, post.message_lower);
     return { inserted: true, updated: false, deduplicated: false, post_id: post.id, thread_id: post.thread_id, channel_id: post.channel_id, seq: num(res.lastInsertRowid, 0) };
   });

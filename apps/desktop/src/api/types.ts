@@ -294,3 +294,4 @@ declare global {
 }
 
 export * from './realtimeTypes';
+export type { PresenceStatus, CustomStatusDto, UserPresenceDto, CrtTab } from './types-presence';

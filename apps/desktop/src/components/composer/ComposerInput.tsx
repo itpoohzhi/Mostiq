@@ -1,6 +1,7 @@
 import type { RefObject } from 'react';
 import type { MarkdownFormatAction } from './markdownActions';
 import { useComposerKeys } from './useComposerKeys';
+import { useAutoGrow } from './useAutoGrow';
 
 export interface ComposerInputProps {
   textareaRef: RefObject<HTMLTextAreaElement | null>;
@@ -33,6 +34,7 @@ export function ComposerInput({
   onClearReplyTarget,
   onClosePopovers,
 }: ComposerInputProps) {
+  useAutoGrow(textareaRef, value);
   const keys = useComposerKeys({
     text: value,
     disabled,
@@ -53,7 +55,7 @@ export function ComposerInput({
       data-testid="draft-composer-input"
       aria-label="Локальный черновик ответа"
       placeholder={placeholder}
-      rows={3}
+      rows={5}
       disabled={disabled}
       value={value}
       onChange={(e) => onChange(e.target.value)}

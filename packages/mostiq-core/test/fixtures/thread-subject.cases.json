@@ -1,0 +1,93 @@
+{
+  "subjects": [
+    {
+      "name": "strips greeting and vocative, then capitalizes",
+      "raw": "Привет, Лёха, секретный проект запускаем завтра",
+      "subject": "Секретный проект запускаем завтра",
+      "full": "Секретный проект запускаем завтра",
+      "truncated": false
+    },
+    {
+      "name": "strips punctuation without consuming sentence",
+      "raw": "Привет. Надо pr показать? Или ты просто поделился?))",
+      "subject": "Надо pr показать? Или ты просто поделился?))",
+      "full": "Надо pr показать? Или ты просто поделился?))",
+      "truncated": false
+    },
+    {
+      "name": "keeps standalone greeting",
+      "raw": "Привет",
+      "subject": "Привет",
+      "full": "Привет",
+      "truncated": false
+    },
+    {
+      "name": "collapses whitespace and strips collective vocative",
+      "raw": "  Доброе   утро,\nколлеги!   обсудим   план релиза  ",
+      "subject": "Обсудим план релиза",
+      "full": "Обсудим план релиза",
+      "truncated": false
+    },
+    {
+      "name": "keeps greeting with short remainder",
+      "raw": "Привет, как дела?",
+      "subject": "Привет, как дела?",
+      "full": "Привет, как дела?",
+      "truncated": false
+    },
+    {
+      "name": "ignores Mattermost identifier",
+      "raw": "abcdefghijklmnopqrstuvwxyz",
+      "subject": "",
+      "full": "",
+      "truncated": false
+    },
+    {
+      "name": "ignores direct-message pair identifier",
+      "raw": "user-one__user-two",
+      "subject": "",
+      "full": "",
+      "truncated": false
+    },
+    {
+      "name": "removes trailing ellipsis",
+      "raw": "Релиз состоится завтра...",
+      "subject": "Релиз состоится завтра",
+      "full": "Релиз состоится завтра",
+      "truncated": false
+    },
+    {
+      "name": "does not capitalize unstripped lowercase source",
+      "raw": "план на завтра без приветствия",
+      "subject": "план на завтра без приветствия",
+      "full": "план на завтра без приветствия",
+      "truncated": false
+    }
+  ],
+  "clamps": [
+    {
+      "name": "truncates at word boundary",
+      "raw": "alpha beta gamma delta epsilon",
+      "maxLen": 16,
+      "text": "alpha beta…",
+      "full": "alpha beta gamma delta epsilon",
+      "truncated": true
+    },
+    {
+      "name": "hard truncates single long word",
+      "raw": "abcdefghijklmnopqrstuvwxyz",
+      "maxLen": 10,
+      "text": "abcdefghi…",
+      "full": "abcdefghijklmnopqrstuvwxyz",
+      "truncated": true
+    },
+    {
+      "name": "normalizes repeated Unicode ellipses",
+      "raw": "Окончание……",
+      "maxLen": 64,
+      "text": "Окончание",
+      "full": "Окончание",
+      "truncated": false
+    }
+  ]
+}
