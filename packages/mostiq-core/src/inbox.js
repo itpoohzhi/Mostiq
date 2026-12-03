@@ -1,7 +1,7 @@
 // Inbox / просмотр треда / explain / visited-история / профиль me.
 import { decide, listMuteRules, replay } from './anti-noise.js';
 import { burstSummaries } from './bursts.js';
-import { filterInboxByTeam, listChannelsWithTree, matchChannelTeam } from './channel-tree.js';
+import { listChannelsWithTree, matchChannelTeam, teamThreadJoin } from './channel-tree.js';
 import { queryRepliedThreadRows } from './channel-feed.js';
 import { getReactionsByPostIds } from './reactions-store.js';
 import { mergeThreadEffectiveNotify } from './thread-notify-overrides.js';
@@ -156,14 +156,14 @@ const threadVisible = (decision, triage, { includeHidden, includeDone, now }) =>
 
 // REQ-07: keyset-курсор (last_post_at, id) без потолка scanLimit=max*4; батчи до заполнения max+offset.
 function collectThreadsRows(db, rules, opts, need) {
-  const picked = [];
+  const picked = [], tj = teamThreadJoin(db, opts.teamId, 't');
   let cursor = null;
-  const sortExpr = 'COALESCE(NULLIF(last_reply_at, 0), last_post_at)';
-  const tail = ` ORDER BY ${sortExpr} DESC, id DESC LIMIT ?`;
-  const head = db.prepare(`SELECT * FROM threads WHERE reply_count > 0${tail}`);
-  const keyset = db.prepare(`SELECT * FROM threads WHERE reply_count > 0 AND ((${sortExpr} < ?) OR (${sortExpr} = ? AND id < ?))${tail}`);
+  const sortExpr = 'COALESCE(NULLIF(t.last_reply_at, 0), t.last_post_at)';
+  const tail = ` ORDER BY ${sortExpr} DESC, t.id DESC LIMIT ?`;
+  const head = db.prepare(`SELECT t.* FROM threads t${tj.joinSql} WHERE t.reply_count > 0${tj.whereSql}${tail}`);
+  const keyset = db.prepare(`SELECT t.* FROM threads t${tj.joinSql} WHERE t.reply_count > 0${tj.whereSql} AND ((${sortExpr} < ?) OR (${sortExpr} = ? AND t.id < ?))${tail}`);
   for (;;) {
-    const batch = cursor ? keyset.all(cursor.ts, cursor.ts, cursor.id, 200) : head.all(200);
+    const batch = cursor ? keyset.all(...tj.args, cursor.ts, cursor.ts, cursor.id, 200) : head.all(...tj.args, 200);
     if (!batch.length) break;
     for (const t of batch) {
       const decision = decideRow(rules, t, opts.now);
@@ -179,20 +179,20 @@ function collectThreadsRows(db, rules, opts, need) {
 }
 
 // REQ-11: CRT или локальный fallback/all_threads (только reply_count > 0, сортировка по последнему комментарию).
-function buildThreadsInbox(db, { tab = 'threads', now, max, offset, includeHidden, includeDone, meId, meUsername, includeBursts, notifySettings }) {
-  const rules = listMuteRules(db);
+function buildThreadsInbox(db, { tab = 'threads', now, max, offset, includeHidden, includeDone, meId, meUsername, includeBursts, notifySettings, teamId = '' }) {
+  const rules = listMuteRules(db), tj = teamThreadJoin(db, teamId, 't');
   const hasCrt = tab === 'threads' && Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mm_crt_threads'").get()) && Boolean(db.prepare('SELECT 1 FROM mm_crt_threads LIMIT 1').get());
   const filtered = !includeHidden || !includeDone;
   let total, page, hasMore;
   if (hasCrt) {
-    const allCrt = db.prepare('SELECT t.* FROM mm_crt_threads c JOIN threads t ON t.id = c.thread_id WHERE c.is_following = 1 AND c.reply_count > 0 ORDER BY COALESCE(NULLIF(c.last_reply_at,0), c.last_post_at) DESC, c.thread_id DESC').all();
+    const allCrt = db.prepare(`SELECT t.* FROM mm_crt_threads c JOIN threads t ON t.id = c.thread_id${tj.joinSql} WHERE c.is_following = 1 AND c.reply_count > 0${tj.whereSql} ORDER BY COALESCE(NULLIF(c.last_reply_at,0), c.last_post_at) DESC, c.thread_id DESC`).all(...tj.args);
     total = allCrt.length;
     const mapped = allCrt.map((t) => ({ t, decision: decideRow(rules, t, now), triage: getTriage(db, t.id) })).filter((r) => !filtered || threadVisible(r.decision, r.triage, { includeHidden, includeDone, now }));
     page = mapped.slice(offset, offset + max);
     hasMore = offset + page.length < mapped.length;
   } else {
-    total = num(db.prepare('SELECT COUNT(*) AS c FROM threads WHERE reply_count > 0').get()?.c);
-    const picked = filtered ? collectThreadsRows(db, rules, { now, includeHidden, includeDone }, offset + max + 1) : db.prepare('SELECT * FROM threads WHERE reply_count > 0 ORDER BY COALESCE(NULLIF(last_reply_at, 0), last_post_at) DESC, id DESC LIMIT ? OFFSET ?').all(max, offset).map((t) => ({ t, decision: decideRow(rules, t, now), triage: getTriage(db, t.id) }));
+    total = num(db.prepare(`SELECT COUNT(*) AS c FROM threads t${tj.joinSql} WHERE t.reply_count > 0${tj.whereSql}`).get(...tj.args)?.c);
+    const picked = filtered ? collectThreadsRows(db, rules, { now, includeHidden, includeDone, teamId }, offset + max + 1) : db.prepare(`SELECT t.* FROM threads t${tj.joinSql} WHERE t.reply_count > 0${tj.whereSql} ORDER BY COALESCE(NULLIF(t.last_reply_at, 0), t.last_post_at) DESC, t.id DESC LIMIT ? OFFSET ?`).all(...tj.args, max, offset).map((t) => ({ t, decision: decideRow(rules, t, now), triage: getTriage(db, t.id) }));
     page = filtered ? picked.slice(offset, offset + max) : picked;
     hasMore = filtered ? picked.length > offset + page.length : offset + page.length < total;
   }
@@ -206,7 +206,7 @@ export function buildInbox(db, { now = Date.now(), includeHidden = false, includ
   const max = clampInt(limit, 1, 500, 50), notifySettings = getNotificationSettings(db), tf = str(teamId).trim();
   const meInfo = getMeInfo(db); const meId = str(meInfo.me_id); const meUsername = str(meInfo.user?.username);
   const includeBursts = num(db.prepare('SELECT COUNT(*) AS c FROM threads').get()?.c) <= 500;
-  if (tab === 'threads' || tab === 'all_threads') return filterInboxByTeam(db, buildThreadsInbox(db, { tab, now, max, offset: clampInt(offset, 0, Number.MAX_SAFE_INTEGER, 0), meId, meUsername, includeHidden: includeHidden !== false, includeDone: includeDone !== false, includeBursts, notifySettings }), tf);
+  if (tab === 'threads' || tab === 'all_threads') return buildThreadsInbox(db, { tab, now, max, offset: clampInt(offset, 0, Number.MAX_SAFE_INTEGER, 0), meId, meUsername, includeHidden: includeHidden !== false, includeDone: includeDone !== false, includeBursts, notifySettings, teamId: tf });
   const rows = queryTabCandidates(db, tab, meId, meUsername, tf ? max * 8 : max * 4), rules = listMuteRules(db);
   const items = [], counters = { hidden: 0, snoozed: 0, done: 0 };
   for (const t of rows) {

@@ -28,4 +28,47 @@ describe('channel-tree & inbox team_id filter (REQ-05)', () => {
     assert.deepEqual(inboxT1.items.map((i) => i.thread_id).sort(), ['th1', 'thdm']);
     db.close();
   });
+
+  it('paginates threads inbox at SQL level with accurate total, offset and has_more per teamId', () => {
+    const db = openMemoryDatabase();
+    db.prepare("INSERT INTO channels(id,team_id,type,name,display_name) VALUES('c1','t1','O','gen','Gen')").run();
+    db.prepare("INSERT INTO channels(id,team_id,type,name,display_name) VALUES('c2','t2','O','dev','Dev')").run();
+    db.prepare("INSERT INTO channels(id,team_id,type,name,display_name) VALUES('cdm','','D','dm1','Личка')").run();
+    db.prepare("INSERT INTO threads(id,channel_id,unread_count,reply_count,last_reply_at,last_post_at) VALUES('t1a','c1',1,2,100,100)").run();
+    db.prepare("INSERT INTO threads(id,channel_id,unread_count,reply_count,last_reply_at,last_post_at) VALUES('t2a','c2',1,2,200,200)").run();
+    db.prepare("INSERT INTO threads(id,channel_id,unread_count,reply_count,last_reply_at,last_post_at) VALUES('t1b','c1',1,2,300,300)").run();
+    db.prepare("INSERT INTO threads(id,channel_id,unread_count,reply_count,last_reply_at,last_post_at) VALUES('t2b','c2',1,2,400,400)").run();
+    db.prepare("INSERT INTO threads(id,channel_id,unread_count,reply_count,last_reply_at,last_post_at) VALUES('tdm','cdm',1,2,500,500)").run();
+
+    const p1 = buildInbox(db, { tab: 'threads', teamId: 't1', limit: 2, offset: 0 });
+    assert.equal(p1.total, 3);
+    assert.equal(p1.has_more, true);
+    assert.deepEqual(p1.items.map((i) => i.thread_id), ['tdm', 't1b']);
+
+    const p2 = buildInbox(db, { tab: 'threads', teamId: 't1', limit: 2, offset: 2 });
+    assert.equal(p2.total, 3);
+    assert.equal(p2.has_more, false);
+    assert.deepEqual(p2.items.map((i) => i.thread_id), ['t1a']);
+
+    const filtered = buildInbox(db, { tab: 'threads', teamId: 't1', limit: 2, offset: 0, includeHidden: false });
+    assert.equal(filtered.total, 3);
+    assert.equal(filtered.has_more, true);
+    assert.deepEqual(filtered.items.map((i) => i.thread_id), ['tdm', 't1b']);
+
+    db.prepare("INSERT INTO mm_crt_threads(thread_id,team_id,channel_id,root_post_id,reply_count,is_following,last_reply_at,last_post_at,activity_at) VALUES('t1a','t1','c1','t1a',2,1,100,100,100)").run();
+    db.prepare("INSERT INTO mm_crt_threads(thread_id,team_id,channel_id,root_post_id,reply_count,is_following,last_reply_at,last_post_at,activity_at) VALUES('t2a','t2','c2','t2a',2,1,200,200,200)").run();
+    db.prepare("INSERT INTO mm_crt_threads(thread_id,team_id,channel_id,root_post_id,reply_count,is_following,last_reply_at,last_post_at,activity_at) VALUES('tdm','','cdm','tdm',2,1,500,500,500)").run();
+
+    const crt = buildInbox(db, { tab: 'threads', teamId: 't1', limit: 1, offset: 0 });
+    assert.equal(crt.crt_source, 'mm_crt_threads');
+    assert.equal(crt.total, 2);
+    assert.equal(crt.has_more, true);
+    assert.deepEqual(crt.items.map((i) => i.thread_id), ['tdm']);
+
+    const crtP2 = buildInbox(db, { tab: 'threads', teamId: 't1', limit: 1, offset: 1 });
+    assert.equal(crtP2.total, 2);
+    assert.equal(crtP2.has_more, false);
+    assert.deepEqual(crtP2.items.map((i) => i.thread_id), ['t1a']);
+    db.close();
+  });
 });

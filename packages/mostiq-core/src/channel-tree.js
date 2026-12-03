@@ -143,9 +143,12 @@ export function matchChannelTeam(db, channelId, teamId) {
   return typ === 'D' || typ === 'G' || str(ch.team_id) === tf;
 }
 
-export function filterInboxByTeam(db, res, teamId) {
+export function teamThreadJoin(db, teamId, alias = 't') {
   const tf = str(teamId).trim();
-  if (!tf) return res;
-  const items = (res.items || []).filter((i) => matchChannelTeam(db, i.channel_id, tf));
-  return { ...res, items, total: items.length };
+  if (!tf || !hasColumn(db, 'channels', 'team_id')) return { joinSql: '', whereSql: '', args: [] };
+  return {
+    joinSql: ` JOIN channels __tch ON __tch.id = ${alias}.channel_id`,
+    whereSql: " AND (__tch.team_id = ? OR UPPER(COALESCE(__tch.type, 'O')) IN ('D', 'G'))",
+    args: [tf],
+  };
 }
