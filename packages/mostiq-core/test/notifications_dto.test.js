@@ -81,7 +81,7 @@ describe('W07 notification/v1 DTO & Notifications Engine', () => {
     assert.equal(Buffer.from(dto1.body, 'utf8').toString('utf8'), dto1.body);
 
     const badClick = buildNotificationDto({ team_id: 'https://evil.test/x', channel_id: 'ch/1', thread_id: 'th-1' });
-    assert.deepEqual(badClick.click, { kind: 'thread', team_id: '', channel_id: '', thread_id: 'th-1' });
+    assert.deepEqual(badClick.click, { kind: 'thread', team_id: '', channel_id: '', thread_id: 'th-1', post_id: '' });
 
     const hugeAttachments = Array.from({ length: 200 }, (_, i) => ({ name: `file-${i}-${'x'.repeat(120)}.bin` }));
     const dtoBig = buildNotificationDto({
@@ -121,7 +121,7 @@ describe('W07 notification/v1 DTO & Notifications Engine', () => {
     assert.equal(first.event.author_name, 'bobby');
     assert.equal(first.event.title, 'bobby · Engineering');
     assert.match(first.event.body, /^Смотри логи в аттаче/);
-    assert.deepEqual(first.event.click, { kind: 'thread', team_id: 'team-1', channel_id: 'ch-eng', thread_id: 'th-1' });
+    assert.deepEqual(first.event.click, { kind: 'thread', team_id: 'team-1', channel_id: 'ch-eng', thread_id: 'th-1', post_id: 'p-1' });
     assert.equal(first.event.payload.schema_version, 'notification/v1');
 
     const dup = emitNotification(db, { threadId: 'th-1', channelId: 'ch-eng', postId: 'p-1', userId: 'u-bob' }, { now: 9000 });

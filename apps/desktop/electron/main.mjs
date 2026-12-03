@@ -64,6 +64,7 @@ export function handleToastNavigate(target, win = mainWindow) {
     type: 'ui.navigate_thread',
     thread_id: target.thread_id,
     channel_id: channelId,
+    ...(isSafeNavId(target.post_id) ? { post_id: target.post_id } : {}),
   });
   return true;
 }

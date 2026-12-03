@@ -6,6 +6,7 @@ import { AlertTriangleIcon, BellOffIcon, CheckIcon, MessageSquareIcon, PinIcon }
 import { DotMenu } from '../menu/DotMenu';
 import { buildThreadMenuItems } from '../menu/threadMenuItems';
 import type { UndoNoticeFn } from '../menu/menuActions';
+import { RowMetaFooter } from './RowMetaFooter';
 import { RowNotifyToggles } from './RowNotifyToggles';
 import { useRowNotify } from './useRowNotify';
 
@@ -123,14 +124,9 @@ export const ThreadRowItem = memo(function ThreadRowItem(props: ThreadRowProps) 
       <button type="button" className="rail-row__open" aria-current={selected} onClick={() => onSelect(thread.id)}>
         <span className="thread-title">{title}</span>
         {spec.previewLines > 0 && cleanPreview ? <span className="thread-preview" data-preview-lines={spec.previewLines} style={spec.previewLines === 2 ? PREVIEW_STYLE[2] : PREVIEW_STYLE[1]}>{thread.last_is_me && !cleanPreview.startsWith('Вы:') ? `Вы: ${cleanPreview}` : cleanPreview}</span> : null}
-        <span className="thread-meta-row rail-row__meta-footer">
-          <span className="thread-meta">
-            <span className="thread-place-chip" data-testid={`thread-row-place-${thread.id}`}>{placeLabel}</span>
-            {timestamp && <><span aria-hidden="true"> · </span><time className="tabular-nums" dateTime={timestamp.dateTime} title={timestamp.dateTime}>{timestamp.label}</time></>}
-            {unread > 0 ? <span className="badge tabular-nums">{unread}</span> : null}
-          </span>
-          {showPill && pill && <span className={pill.cls} title={pill.title}><span className={`status-dot status-dot--${pill.tone}`} aria-hidden="true" /><PillIconView icon={pill.icon} /><span>{pill.text}</span></span>}
-        </span>
+        <RowMetaFooter rowId={thread.id} placeLabel={placeLabel} placeTestId={`thread-row-place-${thread.id}`}
+          pillNode={showPill && pill ? <span className={pill.cls} title={pill.title}><span className={`status-dot status-dot--${pill.tone}`} aria-hidden="true" /><PillIconView icon={pill.icon} /><span>{pill.text}</span></span> : null}
+          timeLabel={timestamp?.label} timeDateTime={timestamp?.dateTime} unread={unread} />
       </button>
       <div className="rail-row__actions">
         <RowNotifyToggles rowKey={thread.id} notifyEnabled={rowNotify.notifyEnabled} soundEnabled={rowNotify.soundEnabled} onToggleNotify={rowNotify.toggleNotify} onToggleSound={rowNotify.toggleSound} />

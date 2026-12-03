@@ -8,7 +8,7 @@ import { mergeThreadEffectiveNotify } from './thread-notify-overrides.js';
 import { readMeUserId, resolveSelf } from './identity.js';
 import { getPassport } from './passport.js';
 import { buildAutoPassport, hasUsersTable, resolveChannelDisplay } from './passport-auto.js';
-import { buildReplyMetaIndex, resolvePostRootId } from './reply-meta.js';
+import { enrichReplyMeta, resolvePostRootId } from './reply-meta.js';
 import { evaluateNeedsReply } from './reply-policy.js';
 import { buildConsistentReplyDtoFields, queryMentionsKeyset, queryNeedsReplyRows, queryPinnedKeyset } from './inbox-query.js';
 import { loadThreadWindow, resolveInboxFocusPostId } from './thread-window.js';
@@ -246,7 +246,7 @@ export function threadView(db, threadId, { now = Date.now(), expandBursts = fals
   const channel = db.prepare('SELECT * FROM channels WHERE id = ?').get(t.channel_id);
   const win = loadThreadWindow(db, t.id, { limit, beforeSeq, afterSeq, aroundSeq, focusPostId });
   const posts = win.posts;
-  const replyMetaIndex = buildReplyMetaIndex(posts, { usersById: new Map(posts.map((p) => [str(p.user_id), { display_name: str(p.author_name) }])) });
+  const replyMetaIndex = enrichReplyMeta(db, posts, { usersById: new Map(posts.map((p) => [str(p.user_id), { display_name: str(p.author_name) }])), includeRootFallback: true });
   const reactionsByPostId = getReactionsByPostIds(db, posts.map((p) => p.id), meId);
   const decision = decide(db, { threadId: t.id, channelId: t.channel_id, userId: t.author_id }, { now });
   const existingPassport = getPassport(db, t.id);

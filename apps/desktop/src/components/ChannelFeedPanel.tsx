@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import type { ChannelSummary, MentionInteraction } from '../api/types';
 import { useChannelFeed } from '../hooks/useChannelFeed';
 import { displayChannelLabel } from '../lib/displayLabel';
@@ -12,7 +12,7 @@ export interface ChannelFeedPanelProps {
   mmUrl?: string;
   mmConnected?: boolean;
   mentionContext?: MentionInteraction;
-  onSelectThread?: (threadId: string) => void;
+  onSelectThread?: (threadId: string, focusPostId?: string) => void;
   onNotice?: (message: string) => void;
   onSent?: () => void;
 }
@@ -36,6 +36,10 @@ export function ChannelFeedPanel({
     kind: channel.type,
   });
   const prefix = channel.type === 'D' ? '@' : '#';
+  const handleJumpToMessage = useCallback((targetId: string) => {
+    if (!targetId || feed.posts.some((post) => post.id === targetId)) return;
+    onSelectThread?.(targetId, targetId);
+  }, [feed.posts, onSelectThread]);
 
   return (
     <section className="channel-feed-panel" data-testid="channel-feed-panel" style={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: '1 1 auto' }}>
@@ -55,6 +59,8 @@ export function ChannelFeedPanel({
         meUserId={meUserId}
         hasMoreBefore={feed.hasMoreBefore}
         loadingMore={feed.loading}
+        onLoadMore={feed.loadMore}
+        onJumpToMessage={handleJumpToMessage}
         mmUrl={mmUrl}
         channelFeed
         mentionContext={mentionContext}

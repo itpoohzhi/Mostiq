@@ -19,6 +19,7 @@ export interface UseChannelFeedResult {
   setReplyTarget: (target: ReplyTarget | null) => void;
   clearReplyTarget: () => void;
   reload: () => void;
+  loadMore: () => Promise<void>;
 }
 
 export function useChannelFeed(channelId: string | null): UseChannelFeedResult {
@@ -61,6 +62,27 @@ export function useChannelFeed(channelId: string | null): UseChannelFeedResult {
     return () => { alive = false; };
   }, [channelId, nonce]);
 
+  const loadMore = useCallback(async () => {
+    if (!channelId || loading || !hasMoreBefore) return;
+    const oldestTs = posts[0]?.ts;
+    if (!oldestTs) return;
+    setLoading(true);
+    try {
+      const res = await fetchChannelPosts(channelId, { limit: 100, before: oldestTs });
+      const older = Array.isArray(res.posts) ? res.posts : [];
+      setPosts((prev) => {
+        const seen = new Set(prev.map((post) => post.id));
+        return [...older.filter((post) => post?.id && !seen.has(post.id)), ...prev];
+      });
+      setHasMoreBefore(Boolean(res.has_more_before));
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [channelId, loading, hasMoreBefore, posts]);
+
   useEffect(() => {
     if (!channelId) return undefined;
     return subscribeEvents((ev) => {
@@ -80,5 +102,6 @@ export function useChannelFeed(channelId: string | null): UseChannelFeedResult {
     setReplyTarget,
     clearReplyTarget,
     reload,
+    loadMore,
   };
 }

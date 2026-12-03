@@ -12,6 +12,8 @@ import './styles/bubbles.css';
 import './styles.css';
 import './components/nav/rowLayout.css';
 import { initFirstFrameTheme } from './theme';
+import './styles/bubble-density.css';
+import './components/nav/rowMeta.css';
 
 initFirstFrameTheme();
 

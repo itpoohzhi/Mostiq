@@ -20,9 +20,12 @@ export interface MessageBubbleProps {
   highlighted?: boolean;
   groupPosition?: MessageGroupPosition;
   replyQuote?: ReplyQuoteData | null;
+  /** @deprecated UX v5 REQ-02: автоподгрузка истории, кнопки больше не рендерятся. */
   hasMoreBefore?: boolean;
+  /** @deprecated UX v5 REQ-02 */
   loadingMore?: boolean;
   onJumpToMessage?: (targetId: string) => void;
+  /** @deprecated UX v5 REQ-02 */
   onLoadMore?: () => void;
   quoteSlot?: ReactNode;
   actionsSlot?: ReactNode;
@@ -32,18 +35,10 @@ export interface MessageBubbleProps {
   onCloseReactionPicker?: () => void;
 }
 
-function resolveQuoteNode(props: Pick<MessageBubbleProps, 'quoteSlot' | 'replyQuote' | 'hasMoreBefore' | 'loadingMore' | 'onJumpToMessage' | 'onLoadMore'>): ReactNode {
+function resolveQuoteNode(props: Pick<MessageBubbleProps, 'quoteSlot' | 'replyQuote' | 'onJumpToMessage'>): ReactNode {
   if (props.quoteSlot !== undefined) return props.quoteSlot;
   if (!props.replyQuote) return null;
-  return (
-    <ReplyQuote
-      quote={props.replyQuote}
-      hasMoreBefore={props.hasMoreBefore}
-      loadingMore={props.loadingMore}
-      onJumpToMessage={props.onJumpToMessage}
-      onLoadMore={props.onLoadMore}
-    />
-  );
+  return <ReplyQuote quote={props.replyQuote} onJumpToMessage={props.onJumpToMessage} />;
 }
 
 export const MessageBubble = memo(function MessageBubble(props: MessageBubbleProps) {

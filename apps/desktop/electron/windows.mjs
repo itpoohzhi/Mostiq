@@ -8,6 +8,7 @@ import {
   createBeforeRequestHandler,
   isAllowedNavigation,
 } from './security.mjs';
+import { buildContextMenuTemplate, sanitizeSelectionText } from './context-menu.mjs';
 
 export function hardenSession(ses = session.defaultSession, { allowedPorts = [DEFAULT_CORE_PORT] } = {}) {
   ses.setSpellCheckerEnabled(false);
@@ -43,6 +44,23 @@ export function enableEditShortcuts(contents) {
   });
 }
 
+// REQ-04: «Цитировать» уходит в рендерер как ui.quote_selection (Markdown собирает композер).
+function attachContextMenu(win) {
+  win.webContents.on('context-menu', (_e, params) => {
+    const selectionText = sanitizeSelectionText(params?.selectionText);
+    const isEditable = Boolean(params?.isEditable);
+    if (!isEditable && !selectionText) return;
+    const template = buildContextMenuTemplate({
+      selectionText,
+      isEditable,
+      editFlags: params?.editFlags,
+      onQuote: (text) => win.webContents.send('mm:event', { type: 'ui.quote_selection', text, nonce: Date.now() }),
+    });
+    if (!template.length) return;
+    Menu.buildFromTemplate(template).popup({ window: win });
+  });
+}
+
 export function createMainWindow({ appRoot, preloadPath, devServerUrl = '', onClosed }) {
   const win = new BrowserWindow({
     width: 1280,
@@ -60,15 +78,7 @@ export function createMainWindow({ appRoot, preloadPath, devServerUrl = '', onCl
   });
   guardContents(win.webContents, { devServerUrl, appRoot });
   enableEditShortcuts(win.webContents);
-  win.webContents.on('context-menu', (_e, params) => {
-    if (!params.isEditable && !params.selectionText) return;
-    Menu.buildFromTemplate([
-      { role: 'cut', enabled: params.editFlags.canCut },
-      { role: 'copy', enabled: params.editFlags.canCopy },
-      { role: 'paste', enabled: params.editFlags.canPaste },
-      { role: 'selectAll', enabled: params.editFlags.canSelectAll },
-    ]).popup({ window: win });
-  });
+  attachContextMenu(win);
   if (devServerUrl) win.loadURL(devServerUrl);
   else win.loadFile(path.join(appRoot, 'dist', 'index.html'));
   win.once('ready-to-show', () => win.show());
