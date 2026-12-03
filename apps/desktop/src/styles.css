@@ -2,6 +2,11 @@
 @import './controls.css';
 @import './states.css';
 @import './side-panel.css';
+@import './styles/markdown.css';
+@import './styles/emoji.css';
+@import './styles/rail-search.css';
+@import './styles/team-switcher.css';
+@import './styles/panel-grip.css';
 
 * { box-sizing: border-box; }
 

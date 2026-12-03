@@ -1,0 +1,53 @@
+/* Боковой язычок правой панели + заеренный URL / кнопка «Выйти» при активной сессии MM. */
+
+.workspace-grid {
+  position: relative;
+}
+
+.edge-panel-grip {
+  position: fixed;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: var(--z-sidepanel, 50);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 52px;
+  min-height: 52px;
+  padding: 0;
+  border: 1px solid var(--border-default);
+  border-right: none;
+  border-radius: var(--radius-card) 0 0 var(--radius-card);
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+  box-shadow: var(--shadow-raised);
+  cursor: pointer;
+}
+
+.edge-panel-grip:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.field input:disabled {
+  background: var(--surface-secondary);
+  color: var(--text-muted);
+  border-color: var(--border-subtle);
+  cursor: not-allowed;
+  opacity: 0.85;
+}
+
+.mm-logout-btn {
+  border-color: var(--status-danger);
+  background: var(--badge-danger-bg);
+  color: var(--badge-danger-fg);
+  font-weight: 600;
+}
+
+.mm-logout-btn:hover:not(:disabled) {
+  border-color: var(--status-danger);
+  background: var(--badge-danger-bg);
+  opacity: 0.9;
+}

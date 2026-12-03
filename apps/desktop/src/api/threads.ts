@@ -1,4 +1,5 @@
 import { apiFetch } from './client';
+import { resolveUnreadCount } from '../lib/unreadCount';
 import type {
   ChannelCategory, ChannelSummary, ExplainResult, MeInfo, Passport,
   TabKey, ThreadDetail, ThreadMessage, ThreadPassport, ThreadSummary,
@@ -33,8 +34,9 @@ function normalizeSummary(value: Record<string, unknown>): ThreadSummary {
     is_dm: value.channel_type === 'D' || Boolean(value.is_dm),
     status: value.status ? String(value.status) : undefined,
     triage_status: String(value.triage_status ?? value.status ?? 'needs_reply'),
-    unread: Number(value.unread ?? value.unread_count ?? value.reply_count ?? 0),
-    unread_count: Number(value.unread_count ?? value.reply_count ?? 0),
+    unread: resolveUnreadCount(value),
+    unread_count: resolveUnreadCount(value),
+    reply_count: value.reply_count == null ? undefined : Number(value.reply_count),
     pinned: Boolean(value.pinned),
     muted: Boolean(value.muted ?? value.hidden),
     first_preview: value.first_preview ? String(value.first_preview) : null,
@@ -118,12 +120,13 @@ export interface InboxPage {
 
 export async function fetchInbox(
   tab: TabKey = 'needs_reply',
-  options: { offset?: number; limit?: number; signal?: AbortSignal } = {},
+  options: { offset?: number; limit?: number; teamId?: string; signal?: AbortSignal } = {},
 ): Promise<InboxPage> {
   const params = new URLSearchParams({ tab });
   const offset = Math.max(0, Math.floor(options.offset ?? 0));
   if (offset > 0) params.set('offset', String(offset));
   if (options.limit != null && options.limit > 0) params.set('limit', String(Math.floor(options.limit)));
+  if (options.teamId) params.set('team_id', options.teamId);
   const raw = await apiFetch<unknown>(`/inbox?${params.toString()}`, { signal: options.signal });
   const record = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const threads = list<Record<string, unknown>>(raw, ['threads', 'items', 'inbox']).map(normalizeSummary);
@@ -276,8 +279,9 @@ export function fetchMe(): Promise<MeInfo> {
   return apiFetch<MeInfo>('/me');
 }
 
-export async function fetchChannels(): Promise<{ channels: ChannelSummary[]; categories?: ChannelCategory[]; categories_source?: string }> {
-  const raw = await apiFetch<unknown>('/channels');
+export async function fetchChannels(options?: { teamId?: string }): Promise<{ channels: ChannelSummary[]; categories?: ChannelCategory[]; categories_source?: string }> {
+  const qs = options?.teamId ? `?team_id=${enc(options.teamId)}` : '';
+  const raw = await apiFetch<unknown>(`/channels${qs}`);
   const rec = (raw ?? {}) as Record<string, unknown>;
   const channels = list<ChannelSummary>(raw, ['channels', 'items']);
   const categories = Array.isArray(rec.categories) ? rec.categories as ChannelCategory[] : undefined;

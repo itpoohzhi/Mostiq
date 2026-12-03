@@ -2,6 +2,7 @@ import type { ExtendedPassport } from '../api';
 import { displayThreadTitle, formatPlaceBadge } from '../lib/displayLabel';
 import { formatThreadStatusLabel } from '../lib/statusLabels';
 import { AlertTriangleIcon, BellOffIcon, LockIcon, UnlockIcon } from './icons';
+import { CompactMarkdown } from './feed/CompactMarkdown';
 import { DotMenu } from './menu/DotMenu';
 import { buildThreadMenuItems } from './menu/threadMenuItems';
 import type { ThreadMenuAction, UndoNoticeFn } from './menu/menuActions';
@@ -60,7 +61,9 @@ export default function ThreadHeader(props: ThreadHeaderProps) {
           onClick={() => onSavePassport?.({ title_locked: locked ? 0 : 1 })}>
           {locked ? <LockIcon size={14} /> : <UnlockIcon size={14} />}
         </button>
-        <strong className="thread-header-title" data-testid="thread-header-title" title={title}>{title}</strong>
+        <strong className="thread-header-title" data-testid="thread-header-title" title={title}>
+          <CompactMarkdown text={title} interactive onNotice={props.onNotice} />
+        </strong>
         <button
           type="button"
           className="thread-header-place thread-header-place-btn"

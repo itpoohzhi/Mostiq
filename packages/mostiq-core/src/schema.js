@@ -23,6 +23,22 @@ CREATE TABLE IF NOT EXISTS users (
   updated_at INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS teams (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL DEFAULT '',
+  display_name TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  update_at INTEGER NOT NULL DEFAULT 0,
+  icon_kind TEXT NOT NULL DEFAULT 'monogram',
+  icon_monogram TEXT NOT NULL DEFAULT '',
+  icon_path TEXT NOT NULL DEFAULT '',
+  unread_count INTEGER NOT NULL DEFAULT 0,
+  unread_threads INTEGER NOT NULL DEFAULT 0,
+  channels_count INTEGER NOT NULL DEFAULT 0,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  last_synced_at INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS channels (
   id TEXT PRIMARY KEY,
   team_id TEXT NOT NULL DEFAULT '',
@@ -35,6 +51,7 @@ CREATE TABLE IF NOT EXISTS channels (
   raw_json TEXT NOT NULL DEFAULT '{}',
   updated_at INTEGER NOT NULL DEFAULT 0
 );
+CREATE INDEX IF NOT EXISTS channels_team ON channels(team_id);
 
 CREATE TABLE IF NOT EXISTS threads (
   id TEXT PRIMARY KEY,

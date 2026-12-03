@@ -41,9 +41,11 @@ export interface MmBridge {
 
 export interface ChannelSummary {
   id: string;
+  team_id?: string;
   type: string;
   name: string;
   display_name: string;
+  purpose?: string;
   is_muted?: number;
   notify_enabled?: number;
   sound_enabled?: number;
@@ -66,8 +68,8 @@ export interface ChannelCategory {
 
 export interface PostReactionSummary { emoji_name: string; count: number; me: boolean; users?: string[]; first_at?: number; }
 export interface ThreadSummary {
-  id: string; title: string; channel_id?: string | null; channel_name?: string | null; resolved_display_name?: string | null;
-  channel_type?: string | null;
+  id: string; title: string; team_id?: string | null; channel_id?: string | null; channel_name?: string | null; resolved_display_name?: string | null;
+  channel_type?: string | null; author_name?: string | null;
   is_dm?: boolean; unread?: number; unread_count?: number; reply_count?: number;
   notify_enabled?: number | boolean | null; sound_enabled?: number | boolean | null; is_alert?: number | boolean | null;
   status?: string; triage_status?: string; pinned?: boolean; muted?: boolean;

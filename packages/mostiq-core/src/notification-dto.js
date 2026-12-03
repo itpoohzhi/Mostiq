@@ -130,6 +130,7 @@ export function buildNotificationDto(raw = {}) {
     title: resolveTitle(authorName, channelName),
     body: resolveBody(raw, attachments, attachmentCount),
     attachments, attachment_count: attachmentCount,
+    reply_count: Math.max(0, num(raw.reply_count ?? raw.replyCount, 0)),
     reason, priority,
     play_sound: Boolean(raw.play_sound ?? raw.playSound),
     default_silent: Boolean(raw.default_silent ?? raw.defaultSilent),

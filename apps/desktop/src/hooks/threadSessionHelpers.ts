@@ -1,4 +1,5 @@
 import type { ExtendedPassport, ThreadMessage, ThreadSummary } from '../api';
+import { resolveUnreadCount } from '../lib/unreadCount';
 
 export type NavMode = 'inbox' | 'channels' | 'search';
 export type ThreadsViewMode = 'crt' | 'all_threads';
@@ -51,7 +52,7 @@ export function parseThreadsPage(raw: unknown, mode: ThreadsViewMode): { threads
     channel_id: v.channel_id ? String(v.channel_id) : null, channel_name: v.channel_name ? String(v.channel_name) : null,
     resolved_display_name: v.resolved_display_name ? String(v.resolved_display_name) : null, is_dm: v.channel_type === 'D' || Boolean(v.is_dm),
     status: v.status ? String(v.status) : undefined, triage_status: String(v.triage_status ?? v.status ?? 'needs_reply'),
-    unread: Number(v.unread ?? v.unread_count ?? v.reply_count ?? 0), unread_count: Number(v.unread_count ?? v.reply_count ?? 0),
+    unread: resolveUnreadCount(v), unread_count: resolveUnreadCount(v),
     reply_count: v.reply_count == null ? undefined : Number(v.reply_count),
     notify_enabled: v.notify_enabled == null ? undefined : Number(v.notify_enabled),
     sound_enabled: v.sound_enabled == null ? undefined : Number(v.sound_enabled),

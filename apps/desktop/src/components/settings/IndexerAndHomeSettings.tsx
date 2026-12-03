@@ -26,6 +26,7 @@ export default function IndexerAndHomeSettings({ llmAvailable = true, onNotice }
   const [indexerMsg, setIndexerMsg] = useState<string | null>(null);
   const [indexerErr, setIndexerErr] = useState<string | null>(null);
   const [homeDir, setHomeDir] = useState('');
+  const [effectiveHomeDir, setEffectiveHomeDir] = useState('');
   const [homeRev, setHomeRev] = useState<number | undefined>(undefined);
   const [agentsContent, setAgentsContent] = useState('');
   const [agentsSha, setAgentsSha] = useState<string | null>(null);
@@ -44,10 +45,12 @@ export default function IndexerAndHomeSettings({ llmAvailable = true, onNotice }
     void fetchIndexerStatus().then((res) => { if (alive && res && typeof res === 'object') setStatus(res); }).catch(() => {});
     void fetchAgentHomeSettings().then((res) => {
       if (!alive || !res || typeof res !== 'object') return;
+      const eff = res.effective_agent_home_dir ?? res.agent_home_dir ?? '';
       setHomeDir(res.agent_home_dir ?? '');
+      setEffectiveHomeDir(eff);
       if (typeof res.security_revision === 'number') setHomeRev(res.security_revision);
       if (res.agents_meta && 'sha256' in res.agents_meta) setAgentsSha(res.agents_meta.sha256 ?? null);
-      if (res.agent_home_dir) {
+      if (eff) {
         void fetchAgentsFile().then((doc) => {
           if (alive && doc && typeof doc === 'object') { setAgentsContent(doc.content ?? ''); setAgentsSha(doc.sha256 ?? null); }
         }).catch(() => {});
@@ -131,7 +134,8 @@ export default function IndexerAndHomeSettings({ llmAvailable = true, onNotice }
             <span className="muted-text">Настройки агента</span>
             <DotMenu items={[{ id: 'agent-home-save', label: 'Сохранить каталог', disabled: homeBusy, onSelect: () => void onSaveHome() }, { id: 'agents-md-save', label: 'Сохранить AGENTS.md', disabled: homeBusy, onSelect: () => void onSaveAgents() }, { id: 'agents-md-reload', label: 'Обновить', disabled: homeBusy, onSelect: () => void onReloadAgents() }]} label="Действия каталога агента" testId="agent-home-menu" menuTestId="agent-home-menu-surface" />
           </div>
-          <label className="field">Домашний каталог агента<input type="text" data-testid="agent-home-input" aria-label="Домашний каталог агента" placeholder="/path/to/agent-home" value={homeDir} disabled={homeBusy} onChange={(e) => setHomeDir(e.target.value)} /></label>
+          <label className="field">Домашний каталог агента<input type="text" data-testid="agent-home-input" aria-label="Домашний каталог агента" placeholder={effectiveHomeDir || '~/.mostiq/agents'} value={homeDir} disabled={homeBusy} onChange={(e) => setHomeDir(e.target.value)} /></label>
+          {effectiveHomeDir && <p className="muted-text" data-testid="agent-home-effective">{`По умолчанию: ${effectiveHomeDir}`}</p>}
           <label className="field">AGENTS.md<textarea rows={6} data-testid="agents-md-editor" aria-label="Редактор AGENTS.md" placeholder="Инструкции для локального агента…" value={agentsContent} disabled={homeBusy} onChange={(e) => setAgentsContent(e.target.value)} /></label>
           {homeMsg && <p className="settings-status" data-testid="agent-home-msg">{homeMsg}</p>}
           {homeErr && <p role="alert" className="error" data-testid="agent-home-error">{homeErr}</p>}

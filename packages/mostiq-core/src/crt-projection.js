@@ -264,3 +264,12 @@ export function queryCrtThreadsPage(db, {
     crt_source: str(getMeta(db, 'crt_source'), 'mm_crt'), stale_or_empty: false, fallback_all_threads: false,
   };
 }
+
+export function markCrtThreadViewed(db, threadId) {
+  const id = str(threadId).trim();
+  if (!id) return false;
+  const hasCrt = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mm_crt_threads'").get());
+  if (!hasCrt) return false;
+  const res = db.prepare('UPDATE mm_crt_threads SET unread = 0, unread_replies = 0, unread_mentions = 0 WHERE thread_id = ? AND (unread <> 0 OR unread_replies <> 0 OR unread_mentions <> 0)').run(id);
+  return num(res?.changes, 0) > 0;
+}

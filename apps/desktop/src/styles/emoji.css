@@ -1,0 +1,55 @@
+/* Стили офлайн-резолвера эмодзи и корпоративных шорткодов (:status-info:, :jira_task:, ...). */
+
+.emoji-glyph {
+  display: inline-block;
+  font-size: 1.05em;
+  line-height: 1;
+  vertical-align: -0.1em;
+}
+
+.emoji-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 5px;
+  min-height: 17px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-subtle);
+  background: var(--badge-neutral-bg);
+  color: var(--badge-neutral-fg);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0.03em;
+  vertical-align: middle;
+}
+
+.emoji-badge--compact {
+  min-height: 15px;
+  padding: 0 4px;
+  font-size: 9px;
+}
+
+.emoji-badge--info {
+  background: var(--badge-info-bg);
+  color: var(--badge-info-fg);
+  border-color: color-mix(in srgb, var(--status-info) 30%, transparent);
+}
+
+.emoji-badge--task {
+  background: var(--badge-wait-bg);
+  color: var(--badge-wait-fg);
+  border-color: color-mix(in srgb, var(--status-warning) 30%, transparent);
+}
+
+.emoji-badge--comment {
+  background: var(--accent-soft-bg);
+  color: var(--accent-text);
+  border-color: color-mix(in srgb, var(--accent-primary) 28%, transparent);
+}
+
+.emoji-badge--neutral {
+  background: var(--badge-muted-bg);
+  color: var(--badge-muted-fg);
+}

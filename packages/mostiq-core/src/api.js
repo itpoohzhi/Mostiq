@@ -19,6 +19,7 @@ import { str, num, clampInt, fail } from './util.js';
 import { registerRealtimeLlmRoutes, REALTIME_LLM_ROUTES } from './api-realtime-llm.js';
 import { BATCH2_ROUTES, registerBatch2Routes } from './api-batch2-router.js';
 import { CHANNEL_FEED_ROUTES, registerChannelFeedRoutes } from './api-channel-feed.js';
+import { UX_V6_ROUTES, registerUxV6Routes } from './ux-v6-routes.js';
 import { listRepliedChannelThreads } from './channel-feed.js';
 import { queryCrtThreadsPage } from './crt-projection.js';
 
@@ -65,6 +66,7 @@ export const ROUTES = [
   ...REALTIME_LLM_ROUTES,
   ...BATCH2_ROUTES,
   ...CHANNEL_FEED_ROUTES,
+  ...UX_V6_ROUTES,
 ];
 
 export function matchRoute(pathname, method) {
@@ -130,11 +132,12 @@ export function createHandlers(deps) {
           includeHidden: !['0', 'false', 'no'].includes(str(query.get('include_hidden')).toLowerCase()),
           includeDone: !['0', 'false', 'no'].includes(str(query.get('include_done')).toLowerCase()),
           limit: intParam(query, 'limit', 120, 1, 500),
-          offset: intParam(query, 'offset', 0, 0, Number.MAX_SAFE_INTEGER) }));
+          offset: intParam(query, 'offset', 0, 0, Number.MAX_SAFE_INTEGER),
+          teamId: str(query.get('team_id')) }));
       }
       return ok(buildInbox(db, { now: now(), tab,
         includeHidden: flag(query, 'include_hidden') || tab === 'muted',
-        includeDone: flag(query, 'include_done'), limit: intParam(query, 'limit', 120, 1, 500) }));
+        includeDone: flag(query, 'include_done'), limit: intParam(query, 'limit', 120, 1, 500), teamId: str(query.get('team_id')) }));
     },
     users: ({ query }) => ok(listUsersDirectory(db, {
       limit: query.has('limit') ? intParam(query, 'limit', 0, 1, 1_000_000) : null })),
@@ -202,7 +205,7 @@ export function createHandlers(deps) {
       if (!explanation) throw fail(404, 'THREAD_NOT_FOUND', `Тред ${params[0]} не найден`);
       return ok(explanation);
     },
-    channels: ({ query }) => ok(listChannels(db, { limit: intParam(query, 'limit', 500, 1, 2000) })),
+    channels: ({ query }) => ok(listChannels(db, { limit: intParam(query, 'limit', 500, 1, 2000), teamId: str(query.get('team_id')) })),
     channelThreads: ({ params, query }) => ok(query.get('filter') === 'replied'
       ? listRepliedChannelThreads(db, params[0], { limit: intParam(query, 'limit', 200, 1, 500) })
       : listChannelThreads(db, params[0], { now: now(), limit: intParam(query, 'limit', 200, 1, 500) })),
@@ -284,5 +287,6 @@ export function createHandlers(deps) {
     ...registerRealtimeLlmRoutes(deps),
     ...registerBatch2Routes(deps),
     ...registerChannelFeedRoutes(deps),
+    ...registerUxV6Routes(deps),
   };
 }

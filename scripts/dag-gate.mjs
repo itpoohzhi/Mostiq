@@ -24,6 +24,7 @@ const TABLE_OWNERS = Object.freeze({
   llm_config: { owner: 'llm.js' }, channel_categories: { owner: 'mm-thread-backfill.js' },
   notification_events: { owner: 'notifications.js', migrations: ['migrations.js'] },
   reactions: { owner: 'reactions-store.js' },
+  teams: { owner: 'teams-store.js' },
   thread_notification_overrides: { owner: 'thread-notify-overrides.js' },
 });
 

@@ -89,7 +89,7 @@ export function mapEvent(row) {
 
 function buildEnrichedPayload(db, input, { id, ctx, postId, decision, playSound, now }) {
   const ch = ctx.channelId ? db.prepare('SELECT id, team_id, type, name, display_name, resolved_display_name FROM channels WHERE id = ?').get(ctx.channelId) : null;
-  const th = ctx.threadId ? db.prepare('SELECT id, title FROM threads WHERE id = ?').get(ctx.threadId) : null;
+  const th = ctx.threadId ? db.prepare('SELECT id, title, reply_count FROM threads WHERE id = ?').get(ctx.threadId) : null;
   const tp = ctx.threadId ? db.prepare('SELECT title FROM thread_passports WHERE thread_id = ?').get(ctx.threadId) : null;
   const usr = ctx.userId ? db.prepare('SELECT id, username, first_name, last_name, nickname, display_name FROM users WHERE id = ?').get(ctx.userId) : null;
   const post = postId ? db.prepare('SELECT message, file_ids_json, props_json FROM posts WHERE id = ?').get(postId) : null;
@@ -107,6 +107,7 @@ function buildEnrichedPayload(db, input, { id, ctx, postId, decision, playSound,
     file_ids: input.fileIds ?? input.file_ids ?? extra.file_ids ?? parseJson(post?.file_ids_json, []),
     attachment_count: input.attachmentCount ?? input.attachment_count,
     kind: ctx.kind, decision_reason: decision.reason, is_mentioned: decision.is_mentioned,
+    reply_count: input.replyCount ?? input.reply_count ?? num(th?.reply_count, 0),
     play_sound: playSound, default_silent: Boolean(decision.default_silent), created_at: now,
   });
   return { ...extra, ...dto };

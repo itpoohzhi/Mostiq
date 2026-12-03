@@ -47,7 +47,7 @@ export default function SidePanel(props: SidePanelProps) {
   const scopeId = scopeKind === 'dm' ? (passport?.channel_id ?? threadId) : threadId;
 
   return (
-    <aside className="side-panel" data-testid="side-panel" data-llm-available={resolvedLlmAvailable} aria-label="Боковая панель">
+    <aside id="right-pane" className="side-panel" data-testid="side-panel" data-llm-available={resolvedLlmAvailable} aria-label="Боковая панель">
       <div className="side-panel-tabs" role="tablist" aria-label="Вкладки боковой панели">
         {SIDE_TABS.map((item) => (
           <button

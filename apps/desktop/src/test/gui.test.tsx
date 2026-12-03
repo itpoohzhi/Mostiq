@@ -44,11 +44,16 @@ describe('T-GUI: Workspace geometry, center search & side-panel passport persist
     expect((screen.getByTestId('center-search-input') as HTMLInputElement).value).toBe('релиз');
     expect(within(center as HTMLElement).getAllByTestId('search-group')).toHaveLength(2);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Скрыть панель' }));
+    fireEvent.click(screen.getByTestId('edge-panel-grip'));
     expect(screen.queryByTestId('side-panel')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Боковая панель' }));
+    fireEvent.click(screen.getByTestId('edge-panel-grip'));
     expect(screen.getByTestId('side-panel')).toBeTruthy();
     expect((screen.getByTestId('center-search-input') as HTMLInputElement).value).toBe('релиз');
+
+    fireEvent.keyDown(window, { key: '.', metaKey: true });
+    expect(screen.queryByTestId('side-panel')).toBeNull();
+    fireEvent.keyDown(window, { key: ',', metaKey: true });
+    expect(screen.getByTestId('settings-panel')).toBeTruthy();
 
     expect(errorSpy).not.toHaveBeenCalled();
     expect(warnSpy).not.toHaveBeenCalled();
