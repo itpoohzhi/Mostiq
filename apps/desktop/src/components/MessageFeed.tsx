@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MentionInteraction, ThreadMessage } from '../api';
 import { buildGroupedFeed, type GroupedFeedItem, type SelfState } from '../lib/feedGrouping';
+import { useAutoLoadTop } from '../hooks/useAutoLoadTop';
 import { MessageBubble } from './feed/MessageBubble';
 import { PostRowMenu } from './feed/PostRowMenu';
 import SelfUnknownBanner from './feed/SelfUnknownBanner';
@@ -71,6 +72,7 @@ export default function MessageFeed({
   channelFeed = false, onQuoteToDraft, onReplyToPost, onOpenReactionPicker, onOpenThread, onJumpToMessage, onTriageThread, onMarkAnswered, onMarkNoReply, onLoadMore, onReload, onNotice, onUndoNotice, onConnectMm,
 }: MessageFeedProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const sentinelRef = useAutoLoadTop({ hasMoreBefore, loadingMore, onLoadMore });
   const [jumpTargetId, setJumpTargetId] = useState<string | null>(null);
   const [reactionPickerPostId, setReactionPickerPostId] = useState<string | null>(null);
   const items = useMemo(() => buildGroupedFeed(messages, meUserId, undefined, undefined, channelFeed), [messages, meUserId, channelFeed]);
@@ -93,13 +95,8 @@ export default function MessageFeed({
   return (
     <div ref={scrollRef} className="feed-scroll" aria-label="Лента сообщений" data-testid="message-feed-scroll" onScroll={stickyDay.onScroll}>
       <SelfUnknownBanner meUserId={meUserId} onConnectMm={onConnectMm ?? NOOP} />
-      {hasMoreBefore && onLoadMore && (
-        <div className="feed-load-more">
-          <button type="button" onClick={onLoadMore} disabled={loadingMore}>
-            {loadingMore ? 'Загрузка…' : `Загрузить предыдущие (показано ${messages.length}${totalPosts ? ` из ${totalPosts}` : ''})`}
-          </button>
-        </div>
-      )}
+      {hasMoreBefore && onLoadMore ? <div ref={sentinelRef} className="feed-top-sentinel" data-testid="feed-top-sentinel" data-total-posts={totalPosts ?? undefined} data-loading={loadingMore ? 'true' : undefined} aria-hidden="true" /> : null}
+      {loadingMore ? <div className="feed-top-status" role="status" data-testid="feed-top-loading">Загрузка истории…</div> : null}
       <StickyDayHeader label={stickyDay.label} visible={stickyDay.visible} />
       {items.length === 0 ? (
         <div className="empty-card"><p className="empty">Сообщений нет</p><p className="empty-hint">В этом треде пока нет сообщений для отображения.</p></div>

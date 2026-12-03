@@ -64,6 +64,15 @@ function resolveBody(raw, attachments, attachmentCount) {
   return '';
 }
 
+function resolveChannelName(raw, isDm, authorName) {
+  const rawName = str(raw.channel_name ?? raw.channelName).trim();
+  return sliceCodePoints(isDm && authorName ? 'ЛС' : (rawName || (isDm ? 'ЛС' : '')), 120);
+}
+
+function resolveAttachmentCount(raw, attachments, fileIds) {
+  return Math.max(attachments.length, num(raw.attachment_count ?? raw.attachmentCount, 0), fileIds.length);
+}
+
 function byteSize(obj) {
   return Buffer.byteLength(JSON.stringify(obj), 'utf8');
 }
@@ -82,6 +91,7 @@ function shrinkFieldToBudget(dto, key) {
   dto[key] = chars.slice(0, lo).join('');
 }
 
+// Бюджет режет только attachments/body/thread_title/title: post_id и click неприкосновенны (REQ-05).
 function enforceByteBudget(dto) {
   if (byteSize(dto) <= MAX_DTO_BYTES) return dto;
   while (dto.attachments.length > 0 && byteSize(dto) > MAX_DTO_BYTES) {
@@ -97,21 +107,14 @@ export function buildNotificationDto(raw = {}) {
   const channelId = safeId(raw.channel_id ?? raw.channelId);
   const threadId = safeId(raw.thread_id ?? raw.threadId);
   const teamId = safeId(raw.team_id ?? raw.teamId);
+  const postId = safeId(raw.post_id ?? raw.postId);
   const authorName = sliceCodePoints(str(raw.author_name ?? raw.authorName).trim(), 120);
   const isDm = str(raw.channel_type ?? raw.channelType).toUpperCase() === 'D';
-  const rawChannelName = str(raw.channel_name ?? raw.channelName).trim();
-  const channelName = sliceCodePoints(
-    isDm && authorName ? 'ЛС' : (rawChannelName || (isDm ? 'ЛС' : '')),
-    120,
-  );
+  const channelName = resolveChannelName(raw, isDm, authorName);
   const threadTitle = sliceCodePoints(str(raw.thread_title ?? raw.threadTitle).trim(), 200);
   const attachments = normalizeAttachments(raw.attachments);
   const fileIds = Array.isArray(raw.file_ids ?? raw.fileIds) ? (raw.file_ids ?? raw.fileIds) : [];
-  const attachmentCount = Math.max(
-    attachments.length,
-    num(raw.attachment_count ?? raw.attachmentCount, 0),
-    fileIds.length,
-  );
+  const attachmentCount = resolveAttachmentCount(raw, attachments, fileIds);
   const reason = resolveReason(raw);
   const priority = reason === 'mention' || reason === 'alert' || raw.priority === 'high' ? 'high' : 'normal';
   const dto = {
@@ -119,24 +122,19 @@ export function buildNotificationDto(raw = {}) {
     id: str(raw.id),
     thread_id: threadId || str(raw.thread_id ?? raw.threadId),
     channel_id: channelId || str(raw.channel_id ?? raw.channelId),
+    post_id: postId,
+    is_dm: isDm,
     channel_name: channelName,
     thread_title: threadTitle,
     author_name: authorName,
     title: resolveTitle(authorName, channelName),
     body: resolveBody(raw, attachments, attachmentCount),
-    attachments,
-    attachment_count: attachmentCount,
-    reason,
-    priority,
+    attachments, attachment_count: attachmentCount,
+    reason, priority,
     play_sound: Boolean(raw.play_sound ?? raw.playSound),
     default_silent: Boolean(raw.default_silent ?? raw.defaultSilent),
     created_at: num(raw.created_at ?? raw.createdAt, 0),
-    click: {
-      kind: 'thread',
-      team_id: teamId,
-      channel_id: channelId,
-      thread_id: threadId,
-    },
+    click: { kind: 'thread', team_id: teamId, channel_id: channelId, thread_id: threadId, post_id: postId },
   };
   return enforceByteBudget(dto);
 }

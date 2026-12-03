@@ -2,7 +2,7 @@
 import { decide } from './anti-noise.js';
 import { getMeta, setMeta } from './db.js';
 import { userDisplayName } from './normalize.js';
-import { buildNotificationDto } from './notification-dto.js';
+import { buildNotificationDto, safeId } from './notification-dto.js';
 import { setTriage } from './triage.js';
 import { newId, str, num, lower, jsonText, parseJson, clampInt, fail, isTextMention } from './util.js';
 import { ensureChannelNotifyColumns, getNotificationSettings, findAlertMask } from './notification-settings.js';
@@ -60,13 +60,15 @@ export function debounceKey({ threadId, channelId, kind }) {
   return [str(kind), str(channelId), str(threadId)].join('|');
 }
 
+// REQ-05: post_id/click всегда валидны, даже для legacy-payload без DTO (fallback на колонки строки).
 export function mapEvent(row) {
   const payload = parseJson(row.payload_json, {});
   const dto = payload.schema_version === 'notification/v1'
     ? payload
     : buildNotificationDto({ ...payload, id: row.id, thread_id: row.thread_id, channel_id: row.channel_id, kind: row.kind, play_sound: num(row.sound) === 1, created_at: num(row.created_at) });
   return {
-    id: row.id, thread_id: row.thread_id, channel_id: row.channel_id, post_id: row.post_id,
+    id: row.id, thread_id: row.thread_id, channel_id: row.channel_id,
+    post_id: str(row.post_id || dto.post_id),
     user_id: row.user_id, kind: row.kind, payload: { ...payload, ...dto },
     sound: num(row.sound), suppressed: num(row.suppressed), decision: parseJson(row.decision_json, null),
     debounce_key: str(row.debounce_key), created_at: num(row.created_at), acted_at: num(row.acted_at), action: str(row.action),
@@ -74,7 +76,14 @@ export function mapEvent(row) {
     channel_name: dto.channel_name, thread_title: dto.thread_title, author_name: dto.author_name,
     attachments: dto.attachments, attachment_count: dto.attachment_count,
     reason: dto.reason, priority: dto.priority, play_sound: Boolean(dto.play_sound),
-    default_silent: Boolean(dto.default_silent), click: dto.click,
+    default_silent: Boolean(dto.default_silent),
+    click: {
+      ...(dto.click || {}),
+      kind: 'thread',
+      thread_id: str(dto.click?.thread_id || dto.thread_id || row.thread_id),
+      channel_id: str(dto.click?.channel_id || dto.channel_id || row.channel_id),
+      post_id: safeId(dto.click?.post_id || dto.post_id || row.post_id),
+    },
   };
 }
 
@@ -87,7 +96,7 @@ function buildEnrichedPayload(db, input, { id, ctx, postId, decision, playSound,
   const postProps = parseJson(post?.props_json, {});
   const extra = input.payload && typeof input.payload === 'object' ? input.payload : {};
   const dto = buildNotificationDto({
-    id, thread_id: ctx.threadId, channel_id: ctx.channelId,
+    id, thread_id: ctx.threadId, channel_id: ctx.channelId, post_id: postId,
     team_id: str(input.teamId ?? input.team_id ?? ch?.team_id),
     channel_type: str(input.channelType ?? input.channel_type ?? ch?.type),
     channel_name: str(input.channelName ?? input.channel_name).trim() || str(ch?.resolved_display_name || ch?.display_name || ch?.name),

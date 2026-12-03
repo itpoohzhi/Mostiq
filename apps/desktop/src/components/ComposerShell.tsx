@@ -6,6 +6,7 @@ import { ComposerToolbar } from './composer/ComposerToolbar';
 import { applyMarkdownAction, insertMarkdownLink, type MarkdownFormatAction } from './composer/markdownActions';
 import { ReplyTargetChip } from './composer/ReplyTargetChip';
 import { useMmSend } from './composer/useMmSend';
+import { useQuoteInsert } from './composer/useQuoteInsert';
 import './composer/composer.css';
 
 export interface ComposerReplyTarget {
@@ -38,6 +39,7 @@ export function ComposerShell({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [linkOpen, setLinkOpen] = useState(false);
   const [emojiOpen, setEmojiOpen] = useState(false);
+  useQuoteInsert({ value, disabled, onChange, textareaRef });
 
   const effectiveThreadId = replyTarget?.threadId || threadId || null;
   const ipcAvailable = typeof window !== 'undefined' && typeof window.mostiq?.mmConfirmSend === 'function';

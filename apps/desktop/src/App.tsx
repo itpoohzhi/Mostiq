@@ -13,6 +13,7 @@ import { buildThreadMenuItems } from './components/menu/threadMenuItems';
 import type { ChannelSettings } from './components/SettingsPanel';
 import { useLlmAvailability } from './hooks/useLlmAvailability';
 import { useCrossLinkNav } from './hooks/useCrossLinkNav';
+import { useQuoteBridge } from './hooks/useQuoteBridge';
 import { useThreadSession } from './hooks/useThreadSession';
 import { useUiSettings } from './hooks/useUiSettings';
 import { useUsersDirectory } from './hooks/useUsersDirectory';
@@ -23,7 +24,6 @@ import { normalizeTheme } from './theme';
 const UNDO_TOAST_STYLE = { position: 'fixed', right: 'var(--space-4)', bottom: 'var(--space-4)', zIndex: 'var(--z-menu)' } as const;
 const RAIL_STACK_STYLE = { display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0, height: '100%' } as const;
 const CRT_BAR_STYLE = { flexShrink: 0, padding: 'var(--space-2)', display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' } as const;
-
 function syncDraftInput(threadId: string): void {
   if (typeof document === 'undefined' || typeof HTMLTextAreaElement === 'undefined') return;
   const el = document.querySelector<HTMLTextAreaElement>('[data-testid="draft-composer-input"]');
@@ -35,7 +35,6 @@ function syncDraftInput(threadId: string): void {
     el.focus();
   } catch { /* ignore */ }
 }
-
 export default function App() {
   const workspaceRef = useRef<HTMLDivElement | null>(null);
   const [drawerLeftOpen, setDrawerLeftOpen] = useState(false);
@@ -79,6 +78,7 @@ export default function App() {
     session.setNotice(msg);
     if (msg === 'Цитата добавлена в локальный черновик' && selectedId) syncDraftInput(selectedId);
   }, [selectedId, session.setNotice]);
+  useQuoteBridge({ onNotice: handleNotice, onExternalNavigate: () => { setSelectedChannel(null); setDrawerLeftOpen(false); } });
   const reactions = useReactions(handleNotice);
   const handleSelectThread = useCallback((id: string, targetMsgId?: string) => { setSelectedChannel(null); session.selectThread(id, targetMsgId); setDrawerLeftOpen(false); }, [session.selectThread]);
   const handleSent = useCallback(() => { handleNotice('Сообщение отправлено в Mattermost'); session.reload(); }, [handleNotice, session.reload]);

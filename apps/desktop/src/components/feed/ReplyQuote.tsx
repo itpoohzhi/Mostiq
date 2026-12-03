@@ -6,18 +6,19 @@ export type { ReplyQuoteData };
 
 export interface ReplyQuoteProps {
   quote: ReplyQuoteData;
+  /** @deprecated UX v5 REQ-02: история догружается автоматически, кнопок в цитате нет. */
   hasMoreBefore?: boolean;
+  /** @deprecated UX v5 REQ-02 */
   loadingMore?: boolean;
   onJumpToMessage?: (targetId: string) => void;
+  /** @deprecated UX v5 REQ-02 */
   onLoadMore?: () => void;
 }
 
 const EXCERPT_LIMIT = 160;
 
-/** Renders a compact parent message reply quote or missing-parent prompt without nested buttons. */
-export const ReplyQuote = memo(function ReplyQuote({
-  quote, hasMoreBefore = false, loadingMore = false, onJumpToMessage, onLoadMore,
-}: ReplyQuoteProps) {
+/** Компактная цитата родителя: переход по клику, без кнопок «Загрузить предыдущие». */
+export const ReplyQuote = memo(function ReplyQuote({ quote, onJumpToMessage }: ReplyQuoteProps) {
   const excerpt = typeof quote.excerpt === 'string' ? quote.excerpt.trim().slice(0, EXCERPT_LIMIT) : '';
   const rawAuthor = typeof quote.author === 'string' ? quote.author.trim() : '';
   const author = rawAuthor ? displayAuthorLabel(rawAuthor) : (quote.missing ? '' : 'Участник');
@@ -33,14 +34,7 @@ export const ReplyQuote = memo(function ReplyQuote({
     return (
       <div className="reply-quote reply-quote--missing" data-testid="reply-quote" data-missing="true" data-target-id={targetId || undefined}>
         {body}
-        {hasMoreBefore ? (
-          <span className="reply-quote__missing">
-            <span className="reply-quote__hint">Родитель выше в треде</span>
-            <button type="button" className="btn-compact reply-quote__load" data-testid="reply-quote-load-more" disabled={loadingMore || !onLoadMore} onClick={(e) => { e.stopPropagation(); onLoadMore?.(); }}>
-              {loadingMore ? 'Загрузка…' : 'Загрузить предыдущие'}
-            </button>
-          </span>
-        ) : (!author && !excerpt ? <span className="reply-quote__hint">Исходное сообщение недоступно</span> : null)}
+        {!author && !excerpt ? <span className="reply-quote__hint">Исходное сообщение недоступно</span> : null}
       </div>
     );
   }

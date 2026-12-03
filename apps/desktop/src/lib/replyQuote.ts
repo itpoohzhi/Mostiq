@@ -49,10 +49,12 @@ export function extractReplyQuote(
       missing: false,
     };
   }
+  const author = clean(message.reply_to_author);
+  const textExcerpt = excerpt(message.reply_to_excerpt);
   return {
     targetId,
-    author: clean(message.reply_to_author),
-    excerpt: excerpt(message.reply_to_excerpt),
-    missing: true,
+    author,
+    excerpt: textExcerpt,
+    missing: message.reply_to_missing === true || (!author && !textExcerpt),
   };
 }

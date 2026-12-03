@@ -1,10 +1,12 @@
 // W2-05 (AD-005, REQ-02/03): строка топика фиксированной высоты SIDEBAR_ROW_SPEC,
 // клампленный first_preview (без заглушки «топик»), мини-иконки уведомлений и звука.
+// UX v5 REQ-01: дата/время и счётчик непрочитанных — в правом нижнем углу (RowMetaFooter).
 import { memo, type CSSProperties, type ReactNode } from 'react';
 import { type SidebarMode, type ThreadSummary } from '../../api';
 import { displayThreadTitle, isRawTechnicalId } from '../../lib/displayLabel';
 import { formatTopicTimestamp } from '../../lib/formatTopicTime';
 import { SIDEBAR_ROW_SPEC } from './ThreadRow';
+import { RowMetaFooter } from './RowMetaFooter';
 import { RowNotifyToggles } from './RowNotifyToggles';
 import { useRowNotify } from './useRowNotify';
 
@@ -56,12 +58,7 @@ export const TopicRowItem = memo(function TopicRowItem({ topic, selected, onSele
       <button type="button" data-testid={`channel-topic-${topic.id}`} className="rail-row__open topic-row__open" aria-current={selected} title={title} onClick={() => onSelect(topic.id)}>
         <span className="thread-title">{title}</span>
         {preview ? <span className="thread-preview topic-preview" data-preview-lines={previewLines} style={PREVIEW_STYLE[previewLines]}>{preview}</span> : null}
-        <span className="thread-meta-row rail-row__meta-footer">
-          <span className="thread-meta">
-            {unread > 0 ? <>непрочитано: <span className="tabular-nums">{unread}</span></> : null}
-          </span>
-          {timeLabel && dateTime ? <time className="topic-time tabular-nums" dateTime={dateTime} title="Последнее сообщение">{timeLabel}</time> : null}
-        </span>
+        <RowMetaFooter rowId={topic.id} unread={unread} timeLabel={timeLabel} timeDateTime={dateTime} timeClassName="topic-time tabular-nums" />
       </button>
       <div className="rail-row__actions">
         <RowNotifyToggles rowKey={`topic-${topic.id}`} notifyEnabled={rowNotify.notifyEnabled} soundEnabled={rowNotify.soundEnabled} onToggleNotify={rowNotify.toggleNotify} onToggleSound={rowNotify.toggleSound} />

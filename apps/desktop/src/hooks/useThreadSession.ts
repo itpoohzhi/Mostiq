@@ -2,17 +2,17 @@ import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateA
 import { api, apiFetch, fetchMe, getBridge, type CoreStatus, type ExtendedPassport, type NotificationItem, type TabKey, type ThreadDetail, type ThreadSummary } from '../api';
 import { refreshCrtProjection } from '../api/batch2';
 import type { SearchHitItem } from '../components/SearchWorkspace';
+import { parseNavigateEvent } from '../lib/navTarget';
 import { EMPTY_CRT, formatCrtStatus, mergeMessagesUnique, mergePassport, parseThreadsPage, type CrtMeta, type NavMode, type ThreadsViewMode } from './threadSessionHelpers';
 
 export type { NavMode, ThreadsViewMode };
 type ApiDynamic = Record<string, ((...args: unknown[]) => Promise<unknown>) | undefined>;
 type Setter<T> = Dispatch<SetStateAction<T>>;
 const BUFFER_CAP = 600, REFETCH_COALESCE_MS = 1000;
-const SAFE_THREAD_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
-const IGNORED_EVENTS = new Set(['ui.workspace.updated', 'ui.settings.updated', 'settings.updated', 'llm.status', 'search.visited', 'notification.created', 'notification.action']);
+const IGNORED_EVENTS = new Set(['ui.workspace.updated', 'ui.settings.updated', 'settings.updated', 'llm.status', 'search.visited', 'notification.created', 'notification.action', 'ui.quote_selection']);
 const callEnrich = (id: string) => ((api as unknown as ApiDynamic).enrichThreadPassport ?? api.enrich)?.(id) ?? api.enrich(id);
 
-function useCoreSync(reloadKey: number, setReloadKey: Setter<number>, setNotice: Setter<string | null>, setError: Setter<string | null>, onThreadUpdated: (threadId?: string) => void, onNavigateThread: (threadId: string) => void) {
+function useCoreSync(reloadKey: number, setReloadKey: Setter<number>, setNotice: Setter<string | null>, setError: Setter<string | null>, onThreadUpdated: (threadId?: string) => void, onNavigateThread: (threadId: string, postId?: string | null) => void) {
   const [meta, setMeta] = useState<{ status: CoreStatus | null; meUser: string | null; mmUrl: string; autoEnrich: boolean }>({ status: null, meUser: null, mmUrl: '', autoEnrich: false });
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const threadUpdatedRef = useRef(onThreadUpdated); threadUpdatedRef.current = onThreadUpdated;
@@ -54,8 +54,8 @@ function useCoreSync(reloadKey: number, setReloadKey: Setter<number>, setNotice:
       const t = ev?.type;
       if (!t || IGNORED_EVENTS.has(t) || t.startsWith('notification.')) return;
       if (t === 'ui.navigate_thread') {
-        const tid = typeof ev.thread_id === 'string' ? ev.thread_id.trim() : '';
-        if (SAFE_THREAD_ID_RE.test(tid)) navigateRef.current(tid);
+        const nav = parseNavigateEvent(ev);
+        if (nav) navigateRef.current(nav.threadId, nav.postId);
         return;
       }
       if (t === 'thread_updated' || t === 'threads.updated' || t === 'posts.created') { scheduleReload(ev.thread_id, true); return; }
@@ -64,17 +64,14 @@ function useCoreSync(reloadKey: number, setReloadKey: Setter<number>, setNotice:
       scheduleReload();
     };
     const offA = getBridge().onEvent(handleEvent);
-    const w = window as unknown as {
-      mmApi?: { onEvent?: unknown };
-      mostiq?: { onCoreEvent?: (cb: (p: unknown) => void) => () => void };
-    };
+    const w = window as unknown as { mmApi?: { onEvent?: unknown }; mostiq?: { onCoreEvent?: (cb: (p: unknown) => void) => () => void } };
     const offB = w.mmApi?.onEvent ? undefined : w.mostiq?.onCoreEvent?.(handleEvent);
     return () => { offA(); offB?.(); if (timer !== null) clearTimeout(timer); };
   }, []);
   return { ...meta, notifications, setNotifications };
 }
 
-function useInboxAndThread(tab: TabKey, threadsMode: ThreadsViewMode, reloadKey: number, threadReloadKey: number, autoEnrichEnabled: boolean, setError: Setter<string | null>) {
+function useInboxAndThread(tab: TabKey, threadsMode: ThreadsViewMode, reloadKey: number, threadReloadKey: number, autoEnrichEnabled: boolean, setError: Setter<string | null>, setNotice: Setter<string | null>) {
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
   const [crtMeta, setCrtMeta] = useState<CrtMeta>(EMPTY_CRT);
   const [threadsLoadingMore, setThreadsLoadingMore] = useState(false);
@@ -131,7 +128,16 @@ function useInboxAndThread(tab: TabKey, threadsMode: ThreadsViewMode, reloadKey:
         autoEnrichedRef.current.add(selectedId);
         void callEnrich(selectedId).then((u) => { if (alive && u) setPassport((p) => mergePassport(p, u as ExtendedPassport)); }).catch(() => {});
       }
-    }).catch((err) => { if (alive) setError(String(err)); });
+    }).catch((err) => {
+      if (!alive) return;
+      const text = String(err);
+      if (target.messageId && /FOCUS_POST_NOT_FOUND|404|not found/i.test(text)) {
+        setTarget((t) => ({ messageId: null, nonce: t.nonce + 1 }));
+        setNotice('Сообщение из уведомления недоступно — открыт тред целиком');
+        return;
+      }
+      setError(text);
+    });
     return () => { alive = false; };
   }, [selectedId, reloadKey, threadReloadKey, autoEnrichEnabled, target.messageId, target.nonce]);
 
@@ -235,13 +241,13 @@ export function useThreadSession(onOpenSearch?: () => void) {
   const [tab, setTab] = useState<TabKey>('needs_reply'), [threadsMode, setThreadsMode] = useState<ThreadsViewMode>('crt'), [navMode, setNavMode] = useState<NavMode>('inbox');
   const [cameFromSearch, setCameFromSearch] = useState(false), [notice, setNotice] = useState<string | null>(null), [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0), [threadReloadKey, setThreadReloadKey] = useState(0);
-  const selectedIdHookRef = useRef<string | null>(null), navToThreadRef = useRef<(id: string) => void>(() => {});
+  const selectedIdHookRef = useRef<string | null>(null), navToThreadRef = useRef<(id: string, postId?: string | null) => void>(() => {});
   const onThreadUpdated = useCallback((tid?: string) => { if (!tid || tid === selectedIdHookRef.current) setThreadReloadKey((k) => k + 1); }, []);
-  const onNavigateThread = useCallback((tid: string) => navToThreadRef.current(tid), []);
+  const onNavigateThread = useCallback((tid: string, postId?: string | null) => navToThreadRef.current(tid, postId), []);
   const core = useCoreSync(reloadKey, setReloadKey, setNotice, setError, onThreadUpdated, onNavigateThread);
-  const data = useInboxAndThread(tab, threadsMode, reloadKey, threadReloadKey, core.autoEnrich, setError);
+  const data = useInboxAndThread(tab, threadsMode, reloadKey, threadReloadKey, core.autoEnrich, setError, setNotice);
   selectedIdHookRef.current = data.selectedId;
-  navToThreadRef.current = (threadId: string) => { data.setTarget((t) => ({ messageId: null, nonce: t.nonce + 1 })); data.setSelectedId(threadId); setCameFromSearch(false); setNavMode('inbox'); };
+  navToThreadRef.current = (threadId: string, postId?: string | null) => { data.setTarget((t) => ({ messageId: postId ?? null, nonce: t.nonce + 1 })); data.setSelectedId(threadId); setCameFromSearch(false); setNavMode('inbox'); };
   const navigateHit = useCallback((threadId: string, messageId: string) => { data.setSelectedId(threadId); data.setTarget((t) => ({ messageId, nonce: t.nonce + 1 })); setNavMode('inbox'); setCameFromSearch(true); }, []);
   const handleOpenSearch = useCallback(() => { setNavMode('search'); setCameFromSearch(false); onOpenSearch?.(); }, [onOpenSearch]);
   const returnToSearch = useCallback(() => { setNavMode('search'); setCameFromSearch(false); }, []);

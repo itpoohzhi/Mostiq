@@ -5,12 +5,13 @@ import { WEB_PREFERENCES } from './security.mjs';
 import { guardContents } from './windows.mjs';
 
 const TOAST_WIDTH = 380;
-const TOAST_HEIGHT = 112;
+const TOAST_HEIGHT = 148;
 const TOAST_MARGIN = 16;
 const TOAST_TTL_MS = 6000;
 const SOUND_DEBOUNCE_MS = 1500;
 const MAX_TITLE_CP = 120;
 const MAX_BODY_CP = 400;
+const MAX_ATTACH_CP = 200;
 
 const TOAST_CSS = `
 :root {
@@ -36,9 +37,11 @@ body {
   cursor: default;
 }
 body.toast-silent { border-left-color: var(--toast-accent-silent); }
-.meta { color: var(--toast-muted); font-size: 11px; margin-bottom: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.title { font-weight: 600; margin-bottom: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.text { color: var(--toast-muted); line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.reason { color: var(--toast-accent); font-size: 10px; font-weight: 700; letter-spacing: 0.03em; margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.meta { color: var(--toast-muted); font-size: 11px; margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.title { font-weight: 600; margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.text { color: var(--toast-muted); line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.attachments { color: var(--toast-muted); font-size: 11px; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 `;
 
 let toastWin = null;
@@ -88,61 +91,97 @@ export function shouldNotify(event) {
   return true;
 }
 
+// REQ-05: click несёт и тред, и конкретное сообщение (post_id опционален и всегда safeId).
 function sanitizeClickTarget(base, data) {
   const clickSrc = (data.click && typeof data.click === 'object' ? data.click : null)
     ?? (base.click && typeof base.click === 'object' ? base.click : null) ?? {};
   const thread_id = safeId(clickSrc.thread_id ?? clickSrc.threadId ?? data.thread_id ?? data.threadId);
   const channel_id = safeId(clickSrc.channel_id ?? clickSrc.channelId ?? data.channel_id ?? data.channelId);
-  return thread_id ? { kind: 'thread', thread_id, channel_id } : null;
+  const post_id = safeId(clickSrc.post_id ?? clickSrc.postId ?? data.post_id ?? data.postId);
+  if (!thread_id) return null;
+  return { kind: 'thread', thread_id, channel_id, ...(post_id ? { post_id } : {}) };
+}
+
+function reasonLabel(reason) {
+  if (reason === 'alert' || reason === 'alert_channel') return 'ALERT';
+  if (reason === 'mention' || reason === 'mention_override') return '@упоминание';
+  if (reason === 'direct' || reason === 'dm') return 'ЛС';
+  return 'тред';
+}
+
+function resolveAttachments(data) {
+  const attachments = Array.isArray(data.attachments) ? data.attachments : [];
+  const names = attachments.map((a) => str(typeof a === 'string' ? a : a?.name ?? a?.filename).trim()).filter(Boolean);
+  const count = Math.max(attachments.length, Number(data.attachment_count ?? data.attachmentCount ?? 0) || 0);
+  const line = names.length ? names.join(', ') : (count > 0 ? `Вложения: ${count}` : '');
+  return { names, count, line };
+}
+
+function resolveToastBody(data, names, count, threadTitle) {
+  const explicit = [data.body, data.text, data.message].map((v) => str(v).trim()).find(Boolean) ?? '';
+  if (explicit) return explicit;
+  if (names.length > 0) return names.join(', ');
+  if (count > 0) return `Вложения: ${count}`;
+  return threadTitle;
+}
+
+function resolveForceSilent(base, data, reason) {
+  const isAlertOrMention = reason === 'mention' || reason === 'mention_override' || reason === 'alert' || reason === 'alert_channel';
+  const explicitSilentFalse = base.default_silent === false || data.default_silent === false;
+  return !isAlertOrMention && (reason === 'default_silent' || (!explicitSilentFalse && (base.default_silent === true || data.default_silent === true)));
 }
 
 export function normalizeToastPayload(raw) {
   const base = raw && typeof raw === 'object' ? raw : {};
   const data = unwrap(base);
-  const channel_name = str(data.channel_name ?? data.channelName).trim();
+  const isDm = data.is_dm === true || str(data.channel_type ?? data.channelType).toUpperCase() === 'D';
+  const channel_name = str(data.channel_name ?? data.channelName).trim() || (isDm ? 'ЛС' : '');
   const thread_title = str(data.thread_title ?? data.threadTitle).trim();
   const author_name = str(data.author_name ?? data.authorName).trim();
   const rawTitle = author_name && channel_name
     ? `${author_name} · ${channel_name}`
     : (author_name || channel_name || str(data.title || data.subject).trim() || 'Mostiq');
-  const attachments = Array.isArray(data.attachments) ? data.attachments : [];
-  const attNames = attachments.map((a) => str(typeof a === 'string' ? a : a?.name ?? a?.filename).trim()).filter(Boolean);
-  const attCount = Math.max(attachments.length, Number(data.attachment_count ?? data.attachmentCount ?? 0) || 0);
-  let rawBody = [data.body, data.text, data.message].map((v) => str(v).trim()).find(Boolean) ?? '';
-  if (!rawBody) {
-    if (attNames.length > 0) rawBody = attNames.join(', ');
-    else if (attCount > 0) rawBody = `Вложения: ${attCount}`;
-    else if (thread_title) rawBody = thread_title;
-  }
+  const { names, count, line } = resolveAttachments(data);
+  const rawBody = resolveToastBody(data, names, count, thread_title);
   const reason = str(base.reason ?? data.reason).trim().toLowerCase();
-  const isAlertOrMention = reason === 'mention' || reason === 'mention_override' || reason === 'alert' || reason === 'alert_channel';
-  const explicitSilentFalse = base.default_silent === false || data.default_silent === false;
-  const forceSilent = !isAlertOrMention && (reason === 'default_silent' || (!explicitSilentFalse && (base.default_silent === true || data.default_silent === true)));
+  const forceSilent = resolveForceSilent(base, data, reason);
   const requestedSound = base.play_sound === true || base.playSound === true || data.play_sound === true || data.playSound === true;
   return {
     channel_name, thread_title, author_name,
     title: sliceCodePoints(rawTitle, MAX_TITLE_CP),
     body: sliceCodePoints(rawBody, MAX_BODY_CP),
+    reason,
+    reason_label: reasonLabel(reason),
+    attachments: names.map((name) => ({ name: sliceCodePoints(name, 160) })),
+    attachment_count: count,
+    attachments_line: sliceCodePoints(line, MAX_ATTACH_CP),
     play_sound: !forceSilent && requestedSound,
     click: sanitizeClickTarget(base, data),
   };
 }
 
 export function buildToastHtml(raw) {
-  const { title, body, channel_name, thread_title, author_name, play_sound } = normalizeToastPayload(raw);
-  const metaText = [channel_name, thread_title].map((v) => str(v).trim()).filter(Boolean).join(' · ');
+  const p = normalizeToastPayload(raw);
+  const metaText = [p.channel_name, p.thread_title].map((v) => str(v).trim()).filter(Boolean).join(' · ');
+  const heading = str(p.author_name).trim() || str(p.title).trim() || 'Mostiq';
+  const textContent = str(p.body).trim() || str(p.thread_title).trim() || heading || 'Новое уведомление';
+  const attText = str(p.attachments_line).trim();
   const metaHtml = metaText
     ? `<div class="meta">${escapeHtml(sliceCodePoints(metaText, MAX_TITLE_CP))}</div>`
     : '';
-  const heading = str(author_name).trim() || str(title).trim();
-  const textContent = str(body).trim() || str(thread_title).trim() || heading || 'Новое уведомление';
-  const bodyClass = play_sound === false ? ' class="toast-silent"' : '';
+  const attHtml = attText && attText !== textContent
+    ? `<div class="attachments">${escapeHtml(attText)}</div>`
+    : '';
+  const bodyClass = p.play_sound === false ? ' class="toast-silent"' : '';
   return `<!doctype html><html lang="ru"><head><meta charset="utf-8">`
     + `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">`
     + `<style>${TOAST_CSS}</style></head><body${bodyClass}>`
+    + `<div class="reason">${escapeHtml(p.reason_label)}</div>`
     + metaHtml
     + `<div class="title">${escapeHtml(heading)}</div>`
-    + `<div class="text">${escapeHtml(textContent)}</div></body></html>`;
+    + `<div class="text">${escapeHtml(textContent)}</div>`
+    + attHtml
+    + '</body></html>';
 }
 
 export function playGlassSound({ platform = process.platform, now = Date.now() } = {}) {
