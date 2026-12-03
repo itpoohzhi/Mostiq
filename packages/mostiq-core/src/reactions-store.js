@@ -54,6 +54,39 @@ export function getReactionsByPostIds(db, postIds = [], meUserId = '') {
   return result;
 }
 
+export function listTopReactions(db, { userId = '', limit = 8 } = {}) {
+  const max = Math.min(100, Math.max(1, Math.trunc(num(limit, 8))));
+  if (!hasReactionsTable(db)) return { items: [], source: 'global' };
+  const uid = str(userId).trim();
+  const sqlLimit = Math.min(200, max * 4);
+  const aggregateSql = `
+    SELECT emoji_name, COUNT(*) AS cnt, MAX(create_at) AS last_used_at
+    FROM reactions
+  `;
+  const orderSql = ' GROUP BY emoji_name ORDER BY cnt DESC, last_used_at DESC, emoji_name ASC LIMIT ?';
+  let source = 'user';
+  let rows = uid
+    ? db.prepare(`${aggregateSql} WHERE user_id = ?${orderSql}`).all(uid, sqlLimit)
+    : [];
+  if (!rows.length) {
+    source = 'global';
+    rows = db.prepare(`${aggregateSql}${orderSql}`).all(sqlLimit);
+  }
+  const grouped = new Map();
+  for (const row of rows) {
+    const name = normalizeEmojiName(row.emoji_name);
+    if (!name) continue;
+    let item = grouped.get(name);
+    if (!item) { item = { emoji_name: name, count: 0, last_used_at: 0 }; grouped.set(name, item); }
+    item.count += num(row.cnt, 0);
+    item.last_used_at = Math.max(item.last_used_at, num(row.last_used_at, 0));
+  }
+  const items = [...grouped.values()].sort((a, b) => b.count - a.count
+    || b.last_used_at - a.last_used_at
+    || (a.emoji_name < b.emoji_name ? -1 : a.emoji_name > b.emoji_name ? 1 : 0)).slice(0, max);
+  return { items, source };
+}
+
 export function getPostReactions(db, postId, meUserId = '') {
   const id = str(postId).trim();
   return getReactionsByPostIds(db, id ? [id] : [], meUserId).get(id) || [];

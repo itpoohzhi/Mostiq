@@ -6,6 +6,7 @@ export interface ChannelPostsPage {
   posts: ThreadMessage[];
   has_more_before: boolean;
   has_more_after: boolean;
+  focus_post_id?: string;
 }
 
 export interface ChannelNotifyPatch {
@@ -22,12 +23,13 @@ export interface ThreadNotifyPatch {
 
 export function fetchChannelPosts(
   channelId: string,
-  opts: { limit?: number; before?: number; after?: number } = {},
+  opts: { limit?: number; before?: number; after?: number; aroundPostId?: string } = {},
 ): Promise<ChannelPostsPage> {
   const q = new URLSearchParams();
   if (opts.limit != null) q.set('limit', String(opts.limit));
   if (opts.before != null) q.set('before', String(opts.before));
   if (opts.after != null) q.set('after', String(opts.after));
+  if (opts.aroundPostId) q.set('around_post_id', opts.aroundPostId);
   const qs = q.toString();
   return apiFetch<ChannelPostsPage>(`/channels/${encodeURIComponent(channelId)}/posts${qs ? `?${qs}` : ''}`);
 }

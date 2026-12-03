@@ -7,6 +7,7 @@ import { PostRowMenu } from './feed/PostRowMenu';
 import SelfUnknownBanner from './feed/SelfUnknownBanner';
 import { StickyDayHeader } from './feed/StickyDayHeader';
 import { useFeedVirtualizer } from './feed/useFeedVirtualizer';
+import { useScrolledFlag } from './feed/useScrolledFlag';
 import { formatFeedDayLabel, useStickyFeedDay } from './feed/useStickyFeedDay';
 import { UNDO_WINDOW_MS, type ThreadTriageAction, type UndoNoticeFn } from './menu/menuActions';
 
@@ -30,7 +31,8 @@ export interface MessageFeedProps {
   onQuoteToDraft?: (message: ThreadMessage) => void;
   onReplyToPost?: (message: ThreadMessage) => void;
   onOpenReactionPicker?: (message: ThreadMessage) => void;
-  onOpenThread?: (threadId: string) => void;
+  onOpenThread?: (threadId: string, focusPostId?: string) => void;
+  onScrolledChange?: (scrolled: boolean) => void;
   onJumpToMessage?: (targetId: string) => void;
   onTriageThread?: (action: ThreadTriageAction) => void;
   onMarkAnswered?: () => void;
@@ -69,9 +71,11 @@ function useLocalUndo(onUndoNotice?: UndoNoticeFn) {
 export default function MessageFeed({
   messages, threadId = null, meUserId = null, highlightMessageId = null, scrollNonce = 0, totalPosts,
   hasMoreBefore = false, loadingMore = false, mmUrl = '', pinned = false, threadStatus, density, feedStyle, mentionContext,
-  channelFeed = false, onQuoteToDraft, onReplyToPost, onOpenReactionPicker, onOpenThread, onJumpToMessage, onTriageThread, onMarkAnswered, onMarkNoReply, onLoadMore, onReload, onNotice, onUndoNotice, onConnectMm,
+  channelFeed = false, onQuoteToDraft, onReplyToPost, onOpenReactionPicker, onOpenThread, onJumpToMessage, onTriageThread, onMarkAnswered, onMarkNoReply, onLoadMore, onReload, onNotice, onUndoNotice, onConnectMm, onScrolledChange,
 }: MessageFeedProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const scrolled = useScrolledFlag(scrollRef);
+  useEffect(() => { onScrolledChange?.(scrolled); }, [onScrolledChange, scrolled]);
   const sentinelRef = useAutoLoadTop({ hasMoreBefore, loadingMore, onLoadMore });
   const [jumpTargetId, setJumpTargetId] = useState<string | null>(null);
   const [reactionPickerPostId, setReactionPickerPostId] = useState<string | null>(null);
@@ -112,7 +116,7 @@ export default function MessageFeed({
             return (
               <div key={vRow.key} data-index={vRow.index} data-row-key={item.id} data-self={selfAttr(item.self)} data-group-position={item.groupPosition} ref={measureElement} className="feed-row" style={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${vRow.start}px)` }}>
                 {showDay && dayLabel && <div className="feed-day-separator" data-testid={`day-sep-${item.id}`}>{dayLabel}</div>}
-                <MessageBubble message={item.message} self={item.self} highlighted={item.id === activeHighlightId} groupPosition={item.groupPosition} replyQuote={item.quote} hasMoreBefore={hasMoreBefore} loadingMore={loadingMore} onJumpToMessage={handleJump} onLoadMore={onLoadMore} actionsSlot={rowMenu} mentionContext={mentionContext} onNotice={onNotice} reactionPickerOpen={reactionPickerPostId === item.message.id} onCloseReactionPicker={() => setReactionPickerPostId(null)} />
+                <MessageBubble message={item.message} self={item.self} highlighted={item.id === activeHighlightId} groupPosition={item.groupPosition} replyQuote={item.quote} hasMoreBefore={hasMoreBefore} loadingMore={loadingMore} onJumpToMessage={handleJump} onLoadMore={onLoadMore} actionsSlot={rowMenu} mentionContext={mentionContext} onNotice={onNotice} reactionPickerOpen={reactionPickerPostId === item.message.id} onCloseReactionPicker={() => setReactionPickerPostId(null)} onOpenThread={channelFeed ? onOpenThread : undefined} channelFeed={channelFeed} />
               </div>
             );
           })}

@@ -22,7 +22,7 @@ export interface UseChannelFeedResult {
   loadMore: () => Promise<void>;
 }
 
-export function useChannelFeed(channelId: string | null): UseChannelFeedResult {
+export function useChannelFeed(channelId: string | null, aroundPostId?: string): UseChannelFeedResult {
   const [posts, setPosts] = useState<ThreadMessage[]>([]);
   const [hasMoreBefore, setHasMoreBefore] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -46,7 +46,7 @@ export function useChannelFeed(channelId: string | null): UseChannelFeedResult {
     }
     let alive = true;
     setLoading(true);
-    void fetchChannelPosts(channelId, { limit: 100 })
+    void fetchChannelPosts(channelId, { limit: 100, aroundPostId })
       .then((res) => {
         if (!alive) return;
         setPosts(Array.isArray(res.posts) ? res.posts : []);
@@ -60,7 +60,7 @@ export function useChannelFeed(channelId: string | null): UseChannelFeedResult {
         if (alive) setLoading(false);
       });
     return () => { alive = false; };
-  }, [channelId, nonce]);
+  }, [channelId, nonce, aroundPostId]);
 
   const loadMore = useCallback(async () => {
     if (!channelId || loading || !hasMoreBefore) return;

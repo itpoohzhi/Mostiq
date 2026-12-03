@@ -1,0 +1,43 @@
+:root {
+  --composer-font-size: 14px;
+  --composer-line-height: 1.45;
+  --composer-lines: 5;
+  --composer-lines-compact: 3;
+  --composer-min-h: 112px;
+  --composer-max-h: 320px;
+  --micro-icon: 12px;
+  --micro-hit: 24px;
+  --quick-react-btn: 28px;
+  --quick-react-glyph: 18px;
+  --quick-react-gap: 4px;
+  --menu-viewport-pad: 8px;
+  --menu-max-h-ratio: 0.7;
+}
+
+.thread-list {
+  border-right: var(--zone-hairline);
+  box-shadow: var(--zone-shadow-left-pane);
+}
+
+.side-panel {
+  border-left: var(--zone-hairline);
+  box-shadow: var(--zone-shadow-right-pane);
+}
+
+.slim-thread-header,
+.channel-feed-header {
+  border-bottom: var(--zone-hairline);
+}
+
+.slim-thread-header[data-scrolled="true"],
+.channel-feed-header[data-scrolled="true"] {
+  box-shadow: var(--zone-shadow-header);
+}
+
+.composer-form {
+  border-top: var(--zone-hairline);
+  box-shadow: var(--zone-shadow-composer);
+}
+
+.message { box-shadow: var(--shadow-card); }
+.draft-composer, .composer-shell { border-top: var(--zone-hairline); box-shadow: var(--zone-shadow-composer); }

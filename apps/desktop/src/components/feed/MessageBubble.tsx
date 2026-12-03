@@ -10,6 +10,9 @@ import {
   authorSlot, buildBubbleClassName, formatTime, formatTimeMeta, resolveMessageIdent, selfDataValue,
 } from './messageHeaderModel';
 import { useReactionsContext } from './useReactions';
+import { resolvePostContext } from '../../api/channelFeed';
+import { isInteractiveTarget, shouldIgnoreMessageClick } from './messageClickGuard';
+import { openThreadForPost } from './openThreadForPost';
 
 export { formatTime, formatTimeMeta };
 export type MessageGroupPosition = FeedGroupPosition;
@@ -33,6 +36,8 @@ export interface MessageBubbleProps {
   onNotice?: (message: string) => void;
   reactionPickerOpen?: boolean;
   onCloseReactionPicker?: () => void;
+  onOpenThread?: (threadId: string, focusPostId?: string) => void;
+  channelFeed?: boolean;
 }
 
 function resolveQuoteNode(props: Pick<MessageBubbleProps, 'quoteSlot' | 'replyQuote' | 'onJumpToMessage'>): ReactNode {
@@ -45,6 +50,7 @@ export const MessageBubble = memo(function MessageBubble(props: MessageBubblePro
   const {
     message, self = null, highlighted = false, groupPosition = 'single', actionsSlot,
     mentionContext, onNotice, reactionPickerOpen = false, onCloseReactionPicker,
+    channelFeed = false, onOpenThread,
   } = props;
   const reactionsCtx = useReactionsContext();
   const reactions = reactionsCtx.byPostId[message.id] ?? message.reactions ?? [];
@@ -58,6 +64,10 @@ export const MessageBubble = memo(function MessageBubble(props: MessageBubblePro
     quoteNode ? 'message-body-wrap--quoted' : '',
     !ident.isContinuation ? 'message-body-wrap--meta' : '',
   ].filter(Boolean).join(' ');
+  const clickable = Boolean(channelFeed && onOpenThread);
+  const openThread = () => {
+    if (onOpenThread) void openThreadForPost(message, onOpenThread, resolvePostContext, onNotice);
+  };
 
   return (
     <article
@@ -67,6 +77,19 @@ export const MessageBubble = memo(function MessageBubble(props: MessageBubblePro
       data-self={selfDataValue(self)}
       data-group-position={groupPosition}
       data-author-slot={slot}
+      data-clickable={clickable ? 'true' : undefined}
+      data-testid={clickable ? 'feed-row-open-thread' : undefined}
+      tabIndex={clickable ? 0 : undefined}
+      title={clickable ? 'Открыть тред' : undefined}
+      onClick={clickable ? (event) => {
+        if (!shouldIgnoreMessageClick(event)) openThread();
+      } : undefined}
+      onKeyDown={clickable ? (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        if (isInteractiveTarget(event.target)) return;
+        event.preventDefault();
+        openThread();
+      } : undefined}
     >
       <header className="message-header">
         <span className="message-ident">

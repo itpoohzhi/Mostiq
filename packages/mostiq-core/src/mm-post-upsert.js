@@ -111,6 +111,43 @@ function upsertThreadOnNewPost(db, post, { unreadDelta, now }) {
     post.thread_id, post.channel_id, post.thread_id, post.user_id, title, post.reply_count,
     ts, ts, replyTs, unreadDelta, now, post.id, post.id,
   );
+  syncCrtThreadOnNewPost(db, post, { ts, replyTs, unreadDelta, now });
+}
+
+function syncCrtThreadOnNewPost(db, post, { ts, replyTs, unreadDelta, now }) {
+  try {
+    const hasCrtTable = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mm_crt_threads'").get();
+    if (!hasCrtTable) return;
+    const isReply = replyTs > 0 ? 1 : 0;
+    const upd = db.prepare(`
+      UPDATE mm_crt_threads
+      SET
+        last_post_at = MAX(last_post_at, ?),
+        last_reply_at = MAX(last_reply_at, ?),
+        activity_at = MAX(activity_at, ?),
+        reply_count = MAX(reply_count + ?, ?, MAX(0, (SELECT COUNT(*) - 1 FROM posts WHERE thread_id = mm_crt_threads.thread_id))),
+        unread_replies = unread_replies + ?,
+        unread = unread_replies + ? + unread_mentions,
+        updated_at = MAX(updated_at, ?)
+      WHERE thread_id = ?
+    `).run(ts, replyTs, ts, isReply, post.reply_count, unreadDelta, unreadDelta, now, post.thread_id);
+    if (upd.changes === 0 && db.prepare('SELECT 1 FROM mm_crt_threads LIMIT 1').get()) {
+      db.prepare(`
+        INSERT OR IGNORE INTO mm_crt_threads(
+          thread_id, team_id, channel_id, root_post_id, reply_count,
+          is_following, last_reply_at, last_post_at, activity_at,
+          unread, unread_replies, unread_mentions, projection_seq, updated_at
+        )
+        VALUES(?, COALESCE((SELECT team_id FROM channels WHERE id = ?), ''), ?, ?, ?, 1, ?, ?, ?, ?, ?, 0, 0, ?)
+      `).run(
+        post.thread_id, post.channel_id, post.channel_id, post.thread_id, post.reply_count,
+        replyTs, ts, ts, unreadDelta, unreadDelta, now,
+      );
+    }
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='crt_page_snapshot'").get()) {
+      db.prepare('UPDATE crt_page_snapshot SET activity_at = MAX(activity_at, ?) WHERE thread_id = ?').run(ts, post.thread_id);
+    }
+  } catch { /* опциональная таблица CRT в урезанных тестовых БД */ }
 }
 
 function updateExistingPost(db, existing, post, now) {

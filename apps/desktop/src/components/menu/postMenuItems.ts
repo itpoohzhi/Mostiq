@@ -47,10 +47,7 @@ function buildQuoteItem({ message, threadId, onNotice, onReplyToPost }: PostMenu
   return {
     id: 'quote-to-draft', label: 'Ответить / цитировать',
     onSelect: () => {
-      if (onReplyToPost) {
-        onReplyToPost(message);
-        return;
-      }
+      if (onReplyToPost) { onReplyToPost(message); return; }
       const next = appendReplyQuoteToDraft(threadId, message.author, message.text);
       if (next) {
         if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => syncAndFocusDraft(next));
@@ -71,7 +68,6 @@ function buildThreadTriageItems(ctx: PostMenuContext): PostMenuEntry[] {
     triage('thread-answered', 'Весь тред (локально): Ответил', 'answered'),
     triage('thread-no-reply', 'Весь тред (локально): Без ответа', 'no_reply_needed'),
     triage('thread-reopen', 'Вернуть тред в «Нужен ответ»', 'reopen'),
-    { kind: 'separator', id: 'sep-post-pin' },
     triage('thread-pin-toggle', pinned ? 'Открепить тред (локально)' : 'Закрепить тред (локально)', pinned ? 'unpin' : 'pin'),
   ];
 }
@@ -80,9 +76,7 @@ function buildCopyAndLinkItems(ctx: PostMenuContext, permalink: string): PostMen
   const { message, onNotice } = ctx;
   const copy = (id: string, label: string, value: string, ok: string, reason?: string): PostMenuItem => ({
     id, label, disabled: !value, reason: value ? undefined : reason,
-    onSelect: () => {
-      void copyToClipboardSafe(value).then((done) => onNotice?.(done ? ok : 'Не удалось скопировать'));
-    },
+    onSelect: () => { void copyToClipboardSafe(value).then((done) => onNotice?.(done ? ok : 'Не удалось скопировать')); },
   });
   return [
     copy('copy-text', 'Копировать текст', message.text, 'Текст скопирован', NO_TEXT_REASON),
@@ -91,44 +85,45 @@ function buildCopyAndLinkItems(ctx: PostMenuContext, permalink: string): PostMen
     {
       id: 'open-post-mm', label: 'Открыть пост в Mattermost',
       disabled: !permalink, reason: permalink ? undefined : NO_MM_REASON,
-      onSelect: () => {
-        void openSafeExternal(permalink).then((ok) => { if (!ok) onNotice?.('Мост открытия ссылок недоступен'); });
-      },
+      onSelect: () => { void openSafeExternal(permalink).then((ok) => { if (!ok) onNotice?.('Мост открытия ссылок недоступен'); }); },
     },
   ];
 }
 
 /** G3: post-level локального хранилища в ядре нет — пункты только объясняют ограничение. */
 function buildUnsupportedItems(): PostMenuEntry[] {
-  const g3 = (id: string, label: string): PostMenuItem => ({
-    id, label, disabled: true, ariaDisabled: true, reason: G3_REASON, nextStep: G3_NEXT_STEP || undefined,
-  });
   return [
-    g3('save-message', 'Сохранить сообщение'),
-    g3('hide-message', 'Скрыть сообщение'),
-    g3('local-unread-post', 'Локально непрочитанное (пост)'),
+    { id: 'save-message', label: 'Сохранить сообщение', disabled: true, ariaDisabled: true, reason: G3_REASON, nextStep: G3_NEXT_STEP || undefined },
+    { id: 'hide-message', label: 'Скрыть сообщение', disabled: true, ariaDisabled: true, reason: G3_REASON, nextStep: G3_NEXT_STEP || undefined },
+    { id: 'local-unread-post', label: 'Локально непрочитанное (пост)', disabled: true, ariaDisabled: true, reason: G3_REASON, nextStep: G3_NEXT_STEP || undefined },
   ];
 }
 
 export function buildPostMenuItems(ctx: PostMenuContext): PostMenuEntry[] {
   const permalink = buildSafePermalink(ctx.mmUrl ?? '', ctx.message.id);
-  const reactItem: PostMenuEntry[] = [{
-    id: 'post-react-menu',
-    label: 'Реакция…',
-    disabled: !ctx.onOpenReactionPicker,
-    ariaDisabled: !ctx.onOpenReactionPicker || undefined,
-    reason: ctx.onOpenReactionPicker ? undefined : 'Реакции недоступны в этом просмотре',
-    onSelect: () => { ctx.onOpenReactionPicker?.(ctx.message); },
-  }];
+  const [copyText, copyMarkdown, copyLink, openMm] = buildCopyAndLinkItems(ctx, permalink);
   return [
     buildQuoteItem(ctx),
+    {
+      id: 'post-react-menu', label: 'Реакция…', keepOpen: true,
+      disabled: !ctx.onOpenReactionPicker,
+      ariaDisabled: !ctx.onOpenReactionPicker || undefined,
+      reason: ctx.onOpenReactionPicker ? undefined : 'Реакции недоступны в этом просмотре',
+      onSelect: () => { ctx.onOpenReactionPicker?.(ctx.message); },
+    },
     ...(ctx.onOpenThread && ctx.threadId ? [{ id: 'open-post-thread', label: 'Открыть тред', onSelect: () => ctx.onOpenThread?.(ctx.threadId) }] : []),
-    ...reactItem,
-    { kind: 'separator', id: 'sep-post-triage' },
-    ...buildThreadTriageItems(ctx),
-    { kind: 'separator', id: 'sep-post-copy' },
-    ...buildCopyAndLinkItems(ctx, permalink),
-    { kind: 'separator', id: 'sep-post-g3' },
-    ...buildUnsupportedItems(),
+    copyText,
+    copyLink,
+    { kind: 'separator', id: 'sep-post-more' },
+    {
+      id: 'post-more', label: 'Ещё ▸',
+      children: [
+        copyMarkdown, openMm,
+        { kind: 'separator', id: 'sep-post-copy' },
+        ...buildThreadTriageItems(ctx),
+        { kind: 'separator', id: 'sep-post-g3' },
+        ...buildUnsupportedItems(),
+      ],
+    },
   ];
 }

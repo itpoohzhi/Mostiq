@@ -101,12 +101,53 @@ test('fetchAndSyncMmCrtThreads: allowlist GET, extended upsert, D/G, unread, COA
   assert.equal(all.crt_source, 'mm_crt');
   assert.equal(all.stale_or_empty, false);
   assert.equal(all.fallback_all_threads, false);
-  // activity_at у всех 5000 -> tie-breaker thread_id DESC: t_gm_z, t_gm_a, t_dm_1
-  assert.deepEqual(all.items.map((r) => r.thread_id), ['t_gm_z', 't_gm_a', 't_dm_1']);
+  // Canonical last_post_at DESC: 9999 (reply_count=0 включён), 5000, 3000, 2000.
+  assert.deepEqual(all.items.map((r) => r.thread_id), ['t_zero_replies', 't_dm_1', 't_gm_a', 't_gm_z']);
   assert.equal(all.items.find((r) => r.thread_id === 't_dm_1').unread, 3);
 
   const unreadOnly = queryCrtThreadsPage(ctx.db, { filterUnread: true, now: T0 + 100 });
-  assert.deepEqual(unreadOnly.items.map((r) => r.thread_id), ['t_gm_z', 't_dm_1']);
+  assert.deepEqual(unreadOnly.items.map((r) => r.thread_id), ['t_zero_replies', 't_dm_1', 't_gm_z']);
+});
+
+test('CRT orders by last_post_at DESC then thread_id DESC, ignoring later replies', (t) => {
+  const ctx = testDb();
+  t.after(ctx.close);
+  const rows = [
+    { id: 't_a', last_post_at: 100, last_reply_at: 500 },
+    { id: 't_b', last_post_at: 200, last_reply_at: 200 },
+    { id: 't_c', last_post_at: 200, last_reply_at: 999 },
+  ].map((row) => normalizeCrtThread({
+    ...row, channel_id: 'c1', reply_count: 1, is_following: true,
+  }, TEAM_ID));
+  assert.deepEqual(rows.map((row) => row.activity_at), [100, 200, 200]);
+  materializeCrtThreads(ctx.db, rows, { now: T0 });
+  materializeCrtThreads(ctx.db, rows, { now: T0 + 1 });
+  assert.deepEqual(
+    ctx.db.prepare('SELECT activity_at FROM mm_crt_threads ORDER BY thread_id').all().map((row) => row.activity_at),
+    [100, 200, 200],
+  );
+  const page = queryCrtThreadsPage(ctx.db, { now: T0 + 2 });
+  assert.deepEqual(page.items.map((row) => row.thread_id), ['t_c', 't_b', 't_a']);
+});
+
+test('CRT zero last_post_at: tie-breaker строго thread_id DESC без last_reply_at', (t) => {
+  const ctx = testDb();
+  t.after(ctx.close);
+  const rows = [
+    { id: 'b', last_post_at: 0, last_reply_at: 100 },
+    { id: 'a', last_post_at: 0, last_reply_at: 200 },
+  ].map((row) => normalizeCrtThread({
+    ...row, channel_id: 'c1', reply_count: 1, is_following: true,
+  }, TEAM_ID));
+  assert.deepEqual(rows.map((row) => row.activity_at), [0, 0]);
+  materializeCrtThreads(ctx.db, rows, { now: T0 });
+  materializeCrtThreads(ctx.db, rows, { now: T0 + 1 });
+  assert.deepEqual(
+    ctx.db.prepare('SELECT activity_at FROM mm_crt_threads ORDER BY thread_id').all().map((row) => row.activity_at),
+    [0, 0],
+  );
+  const page = queryCrtThreadsPage(ctx.db, { now: T0 + 2 });
+  assert.deepEqual(page.items.map((row) => row.thread_id), ['b', 'a']);
 });
 
 test('100-страничная устойчивость при фоновом reorder в mm_crt_threads', (t) => {
@@ -150,8 +191,8 @@ test('expired snapshot (409 CRT_SNAPSHOT_EXPIRED) и query_hash mismatch', (t) =
   const ctx = testDb();
   t.after(ctx.close);
   materializeCrtThreads(ctx.db, [
-    normalizeCrtThread({ id: 't1', channel_id: 'c1', reply_count: 1, is_following: true, last_reply_at: 200, unread_replies: 1 }, TEAM_ID),
-    normalizeCrtThread({ id: 't2', channel_id: 'c1', reply_count: 1, is_following: true, last_reply_at: 100, unread_replies: 0 }, TEAM_ID),
+    normalizeCrtThread({ id: 't1', channel_id: 'c1', reply_count: 1, is_following: true, last_reply_at: 200, last_post_at: 200, unread_replies: 1 }, TEAM_ID),
+    normalizeCrtThread({ id: 't2', channel_id: 'c1', reply_count: 1, is_following: true, last_reply_at: 100, last_post_at: 100, unread_replies: 0 }, TEAM_ID),
   ], { now: T0 });
 
   const first = queryCrtThreadsPage(ctx.db, { limit: 1, now: T0 });
@@ -181,6 +222,7 @@ test('<= 20000 cap (MAX_CRT_ENTRIES) при материализации', (t) =
       reply_count: 1,
       is_following: true,
       last_reply_at: i,
+      last_post_at: i,
     }, TEAM_ID));
   }
   const res = materializeCrtThreads(ctx.db, bulk, { now: T0 });
@@ -202,7 +244,7 @@ test('api-batch2-router: diagnostics и POST /api/v1/crt/refresh', async (t) => 
     mmUrl: 'https://mm.example.test',
     token: 'tok-abc',
     teamId: TEAM_ID,
-    fetchImpl: mmJsonFetch({ threads: [{ id: 'p1', channel_id: 'c_dev', reply_count: 4, is_following: true, last_reply_at: T0 }] }),
+    fetchImpl: mmJsonFetch({ threads: [{ id: 'p1', channel_id: 'c_dev', reply_count: 4, is_following: true, last_reply_at: T0, last_post_at: T0 }] }),
   });
   const call = routeDispatch(BATCH2_ROUTES, handlers);
 

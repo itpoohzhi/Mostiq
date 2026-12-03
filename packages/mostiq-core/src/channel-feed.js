@@ -21,7 +21,7 @@ export function queryRepliedThreadRows(db, { channelId = null, limit = 200 } = {
   return db.prepare(`
     SELECT * FROM threads
     WHERE ${where}
-    ORDER BY COALESCE(NULLIF(last_reply_at, 0), last_post_at) DESC, id DESC
+    ORDER BY last_post_at DESC, id DESC
     LIMIT ?
   `).all(...args);
 }
@@ -41,7 +41,7 @@ export function listRepliedChannelThreads(db, channelId, { limit = 200 } = {}) {
     first_post_at: num(t.first_post_at, 0),
     last_post_at: num(t.last_post_at, 0),
     last_reply_at: num(t.last_reply_at, 0),
-    activity_at: num(t.last_reply_at, 0) || num(t.last_post_at, 0),
+    activity_at: num(t.last_post_at, 0) || num(t.last_reply_at, 0),
     notify_enabled: ch?.notify_enabled ?? 1,
     sound_enabled: ch?.sound_enabled ?? 0,
     pinned: Boolean(t.pinned),
@@ -75,6 +75,27 @@ function fetchChannelRows(db, id, { max, before, after }) {
   const rows = (hasMoreBefore ? raw.slice(0, max) : raw).reverse();
   const hasMoreAfter = before > 0 && rows.length > 0 && Boolean(db.prepare('SELECT 1 FROM posts WHERE channel_id = ? AND create_at > ? LIMIT 1').get(id, rows[rows.length - 1].create_at));
   return { rows, hasMoreBefore, hasMoreAfter };
+}
+
+function fetchAroundChannelRows(db, id, postId) {
+  const from = `SELECT p.*, COALESCE(t.reply_count, 0) AS thread_reply_count
+    FROM posts p LEFT JOIN threads t ON t.id = p.thread_id`;
+  const anchor = db.prepare(`${from} WHERE p.channel_id = ? AND p.id = ?`).get(id, postId);
+  if (!anchor) return null;
+  const ts = num(anchor.create_at, 0), anchorId = str(anchor.id);
+  const before = db.prepare(`${from}
+    WHERE p.channel_id = ? AND (p.create_at < ? OR (p.create_at = ? AND p.id < ?))
+    ORDER BY p.create_at DESC, p.id DESC LIMIT 40`).all(id, ts, ts, anchorId).reverse();
+  const after = db.prepare(`${from}
+    WHERE p.channel_id = ? AND (p.create_at > ? OR (p.create_at = ? AND p.id > ?))
+    ORDER BY p.create_at ASC, p.id ASC LIMIT 20`).all(id, ts, ts, anchorId);
+  const first = before[0] || anchor, last = after[after.length - 1] || anchor;
+  const firstTs = num(first.create_at, 0), lastTs = num(last.create_at, 0);
+  const hasMoreBefore = Boolean(db.prepare(`SELECT 1 FROM posts
+    WHERE channel_id = ? AND (create_at < ? OR (create_at = ? AND id < ?)) LIMIT 1`).get(id, firstTs, firstTs, str(first.id)));
+  const hasMoreAfter = Boolean(db.prepare(`SELECT 1 FROM posts
+    WHERE channel_id = ? AND (create_at > ? OR (create_at = ? AND id > ?)) LIMIT 1`).get(id, lastTs, lastTs, str(last.id)));
+  return { rows: [...before, anchor, ...after], hasMoreBefore, hasMoreAfter, focusPostId: anchorId };
 }
 
 function replyUsersMap(rows, usersById) {
@@ -114,7 +135,7 @@ function mapChannelPost(p, { usersById, replyMeta, reactionsMap, meId }) {
   };
 }
 
-export function listChannelPosts(db, channelId, { limit = 50, before = 0, after = 0 } = {}) {
+export function listChannelPosts(db, channelId, { limit = 50, before = 0, after = 0, aroundPostId = '' } = {}) {
   const id = str(channelId).trim();
   const ch = db.prepare('SELECT * FROM channels WHERE id = ?').get(id);
   if (!ch) throw fail(404, 'CHANNEL_NOT_FOUND', `Канал ${id} не найден`);
@@ -123,7 +144,9 @@ export function listChannelPosts(db, channelId, { limit = 50, before = 0, after 
   const usersById = hasUsersTable(db)
     ? new Map(db.prepare('SELECT * FROM users').all().map((u) => [str(u.id), u]))
     : new Map();
-  const { rows, hasMoreBefore, hasMoreAfter } = fetchChannelRows(db, id, { max, before, after });
+  const aroundId = str(aroundPostId).trim();
+  const around = aroundId ? fetchAroundChannelRows(db, id, aroundId) : null;
+  const { rows, hasMoreBefore, hasMoreAfter } = around || fetchChannelRows(db, id, { max, before, after });
   // REQ-02: корень треда как fallback-цель (без самоцитаты) + добор родителей вне окна из локальной posts.
   const replyMeta = enrichReplyMeta(db, rows, { usersById: replyUsersMap(rows, usersById), includeRootFallback: true });
   const reactionsMap = getReactionsByPostIds(db, rows.map((r) => r.id), meId);
@@ -136,6 +159,7 @@ export function listChannelPosts(db, channelId, { limit = 50, before = 0, after 
     posts,
     has_more_before: hasMoreBefore,
     has_more_after: hasMoreAfter,
+    ...(around ? { focus_post_id: around.focusPostId } : {}),
     me_user_id: meId || null,
   };
 }

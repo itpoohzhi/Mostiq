@@ -34,7 +34,7 @@ test('mm-session stores token 0600, blocks write methods, restores and syncs rea
     if (url.endsWith('/api/v4/users/me/teams')) {
       return new Response(JSON.stringify([{ id: 'team1', name: 'sberdevices' }]), { status: 200 });
     }
-    if (url.endsWith('/api/v4/users/me/teams/team1/channels')) {
+    if (url.includes('/api/v4/users/me/teams/team1/channels')) {
       return new Response(JSON.stringify([{ id: 'ch1', type: 'O', name: 'devops', display_name: 'DevOps' }]), { status: 200 });
     }
     if (url.includes('/api/v4/channels/ch1/posts')) {
@@ -115,7 +115,7 @@ test('mm-session rejects 401 without persisting token, blocks origin switch with
   const okFetch = async (url) => {
     if (url.endsWith('/api/v4/users/me')) return new Response(JSON.stringify({ id: 'u2', username: 'bob' }), { status: 200 });
     if (url.endsWith('/api/v4/users/me/teams')) return new Response(JSON.stringify([{ id: 't1' }]), { status: 200 });
-    if (url.endsWith('/api/v4/users/me/teams/t1/channels')) return new Response(JSON.stringify([{ id: 'c1', name: 'ch', display_name: 'Ch' }]), { status: 200 });
+    if (url.includes('/api/v4/users/me/teams/t1/channels')) return new Response(JSON.stringify([{ id: 'c1', name: 'ch', display_name: 'Ch' }]), { status: 200 });
     if (url.includes('/api/v4/channels/c1/posts')) {
       return new Response(JSON.stringify({
         order: ['p2', 'p1'],
@@ -289,11 +289,11 @@ test('W06: ingest materializes thread_reply_state with source=import and tab=thr
   const trs1 = db.prepare('SELECT needs_reply, source FROM thread_reply_state WHERE thread_id = ?').get('p1');
   assert.deepEqual([trs1.needs_reply, trs1.source], [1, 'import']);
   const fb = buildInbox(db, { tab: 'threads', now: 500 });
-  assert.deepEqual([fb.crt_fallback_local, fb.crt_source, fb.items.map((i) => i.thread_id)], [true, 'local_fallback', ['p2']]);
+  assert.deepEqual([fb.crt_fallback_local, fb.crt_source, fb.items.map((i) => i.thread_id)], [true, 'local_fallback', ['p2', 'p1']]);
   db.prepare('INSERT INTO mm_crt_threads(thread_id,channel_id,root_post_id,reply_count,is_following,last_reply_at,last_post_at,activity_at) VALUES(?,?,?,?,?,?,?,?)').run('p2', 'c1', 'p2', 1, 1, 300, 300, 300);
   const crt = buildInbox(db, { tab: 'threads', now: 500 });
   assert.deepEqual([crt.crt_fallback_local, crt.crt_source, crt.items.map((i) => i.thread_id)], [false, 'mm_crt_threads', ['p2']]);
   const allT = buildInbox(db, { tab: 'all_threads', now: 500 });
-  assert.deepEqual([allT.crt_source, allT.items.map((i) => i.thread_id)], ['all_threads', ['p2']]);
+  assert.deepEqual([allT.crt_source, allT.items.map((i) => i.thread_id)], ['all_threads', ['p2', 'p1']]);
   db.close();
 });

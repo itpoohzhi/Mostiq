@@ -2,6 +2,7 @@
 import { ensureChannelNotifyColumns } from './notification-settings.js';
 import { readMeUserId } from './identity.js';
 import { resolveChannelDisplay } from './passport-auto.js';
+import { sortChannelsAlphabetically } from './channel-sort.js';
 import { str, num, clampInt, parseJson } from './util.js';
 
 function hasTable(db, name) {
@@ -84,7 +85,7 @@ export function listChannelsWithTree(db, { limit = 500, teamId = '' } = {}) {
   const hasTeamCol = hasColumn(db, 'channels', 'team_id');
   const teamCol = hasTeamCol ? 'c.team_id' : "'' AS team_id";
   const whereClause = teamFilter && hasTeamCol ? "WHERE (c.team_id = ? OR UPPER(COALESCE(c.type, 'O')) IN ('D', 'G'))" : '';
-  const sqlArgs = teamFilter && hasTeamCol ? [teamFilter, max] : [max];
+  const sqlArgs = teamFilter && hasTeamCol ? [teamFilter, max + 1] : [max + 1];
 
   const rows = useStatsTable
     ? db.prepare(`SELECT c.id, ${teamCol}, c.type, c.name, c.display_name, ${resolvedCol}, ${muteCol},
@@ -108,7 +109,7 @@ export function listChannelsWithTree(db, { limit = 500, teamId = '' } = {}) {
         GROUP BY c.id ORDER BY last_post_at DESC, c.id ASC LIMIT ?`).all(...sqlArgs);
 
   const meId = hasTable(db, 'app_settings') ? str(readMeUserId(db)) : '';
-  const channels = rows.map((r) => ({
+  const allMapped = rows.map((r) => ({
     id: r.id,
     team_id: str(r.team_id),
     type: str(r.type),
@@ -124,13 +125,21 @@ export function listChannelsWithTree(db, { limit = 500, teamId = '' } = {}) {
     last_post_at: num(r.last_post_at, 0),
   }));
 
-  const storedCats = loadStoredCategories(db, new Set(channels.map((c) => c.id)), teamFilter);
-  const categories = storedCats.length ? storedCats : buildDerivedCategories(channels);
+  const channels = sortChannelsAlphabetically(allMapped);
+  const visibleChannels = channels.slice(0, max);
+  const storedCats = loadStoredCategories(db, new Set(visibleChannels.map((c) => c.id)), teamFilter);
+  const categories = storedCats.length ? storedCats : buildDerivedCategories(visibleChannels);
+  const byId = new Map(visibleChannels.map((channel) => [channel.id, channel]));
+  const sortedCategories = categories.map((category) => ({
+    ...category,
+    channel_ids: sortChannelsAlphabetically(category.channel_ids.map((id) => byId.get(id)).filter(Boolean)).map((channel) => channel.id),
+  }));
   return {
-    channels,
+    channels: visibleChannels,
     total: channels.length,
-    categories,
+    categories: sortedCategories,
     categories_source: storedCats.length ? 'mm_ro' : 'derived',
+    meta: { truncated: rows.length > max, total: allMapped.length },
   };
 }
 

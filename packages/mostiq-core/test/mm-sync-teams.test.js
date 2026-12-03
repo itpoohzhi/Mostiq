@@ -8,6 +8,31 @@ import { saveMmSession, syncMmReadOnly } from '../src/mm-session.js';
 import { listTeamsWithCounts } from '../src/teams-store.js';
 
 describe('mm-session multi-workspace RO sync (REQ-05)', () => {
+  for (const [team_id, status, code] of [
+    ['bad/team', 400, 'INVALID_TEAM_ID'],
+    ['unknown-team', 404, 'TEAM_NOT_FOUND'],
+  ]) {
+    it(`rejects explicit team ${team_id} without syncing other teams`, async (t) => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mostiq-team-validation-'));
+      const db = openMemoryDatabase();
+      t.after(() => { db.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+      const seen = [];
+      const fetchImpl = async (url) => {
+        seen.push(String(url));
+        const payload = String(url).endsWith('/teams')
+          ? [{ id: 'known-team', name: 'known' }] : { id: 'u-me', username: 'me' };
+        return { ok: true, status: 200, json: async () => payload };
+      };
+      await saveMmSession(db, dir, { token: 'tok-ro', verify: false }, { fetchImpl });
+      await assert.rejects(
+        syncMmReadOnly(db, dir, { fetchImpl, team_id }),
+        (error) => error.status === status && error.code === code,
+      );
+      assert.equal(seen.length, 2);
+      assert.equal(db.prepare('SELECT COUNT(*) AS n FROM channels').get().n, 0);
+    });
+  }
+
   it('syncs >2 teams with GET-only requests, populates channels.team_id, keeps DMs team_id=""', async (t) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mostiq-sync-teams-'));
     const db = openMemoryDatabase();

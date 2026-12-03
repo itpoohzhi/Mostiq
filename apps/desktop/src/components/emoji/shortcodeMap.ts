@@ -42,6 +42,8 @@ export const QUICK_REACTION_NAMES: readonly string[] = Object.freeze([
   'rocket',
   'eyes',
   'white_check_mark',
+  'tada',
+  'clap',
 ]);
 
 export function canonicalEmojiName(raw: string): string {

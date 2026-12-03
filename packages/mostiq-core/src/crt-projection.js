@@ -22,7 +22,7 @@ ON CONFLICT(thread_id) DO UPDATE SET
   is_following = excluded.is_following,
   last_reply_at = excluded.last_reply_at,
   last_post_at = excluded.last_post_at,
-  activity_at = COALESCE(NULLIF(excluded.last_reply_at, 0), excluded.last_post_at),
+  activity_at = excluded.last_post_at,
   unread = excluded.unread_replies + excluded.unread_mentions,
   unread_replies = excluded.unread_replies,
   unread_mentions = excluded.unread_mentions,
@@ -41,7 +41,7 @@ export function normalizeCrtThread(raw, teamId = '') {
   const isFollowing = boolInt(raw.is_following);
   const lastReplyAt = Math.max(0, Math.trunc(num(raw.last_reply_at, 0)));
   const lastPostAt = Math.max(0, Math.trunc(num(raw.last_post_at ?? raw.post?.create_at, 0)));
-  const activityAt = lastReplyAt !== 0 ? lastReplyAt : lastPostAt;
+  const activityAt = lastPostAt;
   const unreadReplies = Math.max(0, Math.trunc(num(raw.unread_replies, 0)));
   const unreadMentions = Math.max(0, Math.trunc(num(raw.unread_mentions, 0)));
   return {
@@ -176,7 +176,8 @@ function readSnapshotSlice(db, snapshotId, afterPos, pageLimit) {
       COALESCE(tr.status, 'inbox') AS triage_status,
       COALESCE(tr.pinned, 0) AS pinned,
       SUBSTR(TRIM(COALESCE(rp.message, '')), 1, 160) AS first_preview,
-      s.activity_at AS last_ts
+      COALESCE(NULLIF(t.last_post_at, 0), NULLIF(c.last_post_at, 0), s.activity_at) AS last_post_at,
+      COALESCE(NULLIF(t.last_post_at, 0), NULLIF(c.last_post_at, 0), s.activity_at) AS last_ts
     FROM crt_page_snapshot s
     JOIN mm_crt_threads c ON c.thread_id = s.thread_id
     LEFT JOIN threads t ON t.id = c.thread_id
@@ -197,15 +198,17 @@ function readSnapshotSlice(db, snapshotId, afterPos, pageLimit) {
 function buildCrtSnapshot(db, { filterUnread, teamId, queryHash, now }) {
   const snapshotId = newId('crt');
   const expiresAt = now + CRT_SNAPSHOT_TTL_MS;
-  const conds = ['is_following = 1', 'reply_count > 0'];
+  const conds = ['mm_crt_threads.is_following = 1'];
   const args = [];
-  if (filterUnread) conds.push('unread > 0');
-  if (teamId) { conds.push('team_id = ?'); args.push(teamId); }
+  if (filterUnread) conds.push('mm_crt_threads.unread > 0');
+  if (teamId) { conds.push('mm_crt_threads.team_id = ?'); args.push(teamId); }
   const sql = `
-    SELECT thread_id, COALESCE(NULLIF(last_reply_at, 0), last_post_at) AS activity_at
+    SELECT mm_crt_threads.thread_id,
+      COALESCE(NULLIF(t.last_post_at, 0), NULLIF(mm_crt_threads.last_post_at, 0), 0) AS activity_at
     FROM mm_crt_threads
+    LEFT JOIN threads t ON t.id = mm_crt_threads.thread_id
     WHERE ${conds.join(' AND ')}
-    ORDER BY activity_at DESC, thread_id DESC
+    ORDER BY activity_at DESC, mm_crt_threads.thread_id DESC
     LIMIT ?
   `;
   const total = withTransaction(db, () => {
