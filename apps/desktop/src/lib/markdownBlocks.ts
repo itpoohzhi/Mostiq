@@ -102,8 +102,13 @@ function stripTripleBacktickFences(text: string): string {
       out += text.slice(open);
       break;
     }
-    const nl = text.indexOf('\n', closeAfter);
-    const bodyStart = nl !== -1 && nl < close ? nl + 1 : closeAfter;
+    let bodyStart = closeAfter;
+    for (let i = closeAfter; i < close; i += 1) {
+      if (text.charCodeAt(i) === 10) {
+        bodyStart = i + 1;
+        break;
+      }
+    }
     out += ` ${text.slice(bodyStart, close)} `;
     pos = close + 3;
   }

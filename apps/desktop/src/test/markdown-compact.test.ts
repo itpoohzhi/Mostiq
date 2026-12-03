@@ -17,6 +17,11 @@ describe('markdownCompact (REQ-01)', () => {
     const nodes = parseCompactMarkdown(evil);
     const elapsedMs = Date.now() - start;
     expect(elapsedMs).toBeLessThan(250);
+    const singleLineMultiFence = '```a```'.repeat(9362);
+    const multiStart = Date.now();
+    const multiNodes = parseCompactMarkdown(singleLineMultiFence);
+    expect(Date.now() - multiStart).toBeLessThan(250);
+    expect(multiNodes.length).toBeGreaterThan(0);
     expect(nodes).toHaveLength(1);
     expect(nodes[0].kind).toBe('text');
   });
