@@ -47,22 +47,43 @@ describe('agent-home-defaults & ensure-agent-home (REQ-08)', () => {
     assert.throws(() => resolveEffectiveAgentHome('/Users/me/Мой диск/agents'));
   });
 
-  it('rejects symlinked home or dangling/valid AGENTS.md symlink BEFORE mutating FS', (t) => {
+  it('rejects symlinked home or dangling/valid/hardlink AGENTS.md BEFORE mutating FS', (t) => {
     const tmpRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mostiq-sym-')));
     t.after(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
-    const driveTarget = path.join(tmpRoot, 'Mobile Documents');
+    const driveTarget = path.join(tmpRoot, 'My Drive');
     fs.mkdirSync(driveTarget, { recursive: true });
-    const fakeHome = path.join(tmpRoot, 'home-sym');
-    fs.symlinkSync(driveTarget, fakeHome);
-    assert.throws(() => ensureAgentHome({ homedir: fakeHome }));
+    const fakeDriveHome = path.join(tmpRoot, 'home-drive-sym');
+    fs.symlinkSync(driveTarget, fakeDriveHome);
+    assert.throws(() => ensureAgentHome({ homedir: fakeDriveHome }), { code: 'AGENT_HOME_DRIVE_FORBIDDEN' });
     assert.equal(fs.existsSync(path.join(driveTarget, '.mostiq')), false);
+
+    const localTarget = path.join(tmpRoot, 'local-target');
+    fs.mkdirSync(localTarget, { recursive: true });
+    const fakeLocalHome = path.join(tmpRoot, 'home-local-sym');
+    fs.symlinkSync(localTarget, fakeLocalHome);
+    assert.throws(() => ensureAgentHome({ homedir: fakeLocalHome }), { code: 'SYMLINK_FORBIDDEN' });
+    assert.equal(fs.existsSync(path.join(localTarget, '.mostiq')), false);
 
     const safeHome = path.join(tmpRoot, 'safe-home');
     const safeAgentsDir = path.join(safeHome, '.mostiq', 'agents');
     fs.mkdirSync(safeAgentsDir, { recursive: true, mode: 0o700 });
-    const outsideTarget = path.join(tmpRoot, 'outside-agents.md');
-    fs.symlinkSync(outsideTarget, path.join(safeAgentsDir, 'AGENTS.md'));
-    assert.throws(() => ensureAgentHome({ homedir: safeHome }));
-    assert.equal(fs.existsSync(outsideTarget), false);
+    const danglingTarget = path.join(tmpRoot, 'dangling-agents.md');
+    const agentsLinkPath = path.join(safeAgentsDir, 'AGENTS.md');
+    fs.symlinkSync(danglingTarget, agentsLinkPath);
+    assert.throws(() => ensureAgentHome({ homedir: safeHome }), { code: 'AGENTS_LINK_FORBIDDEN' });
+    assert.equal(fs.existsSync(danglingTarget), false);
+
+    fs.unlinkSync(agentsLinkPath);
+    const validTarget = path.join(tmpRoot, 'valid-outside-agents.md');
+    fs.writeFileSync(validTarget, 'outside-secret', { mode: 0o644 });
+    fs.symlinkSync(validTarget, agentsLinkPath);
+    assert.throws(() => ensureAgentHome({ homedir: safeHome }), { code: 'AGENTS_LINK_FORBIDDEN' });
+    assert.equal(fs.statSync(validTarget).mode & 0o777, 0o644);
+    assert.equal(fs.readFileSync(validTarget, 'utf8'), 'outside-secret');
+
+    fs.unlinkSync(agentsLinkPath);
+    fs.linkSync(validTarget, agentsLinkPath);
+    assert.throws(() => ensureAgentHome({ homedir: safeHome }), { code: 'AGENTS_LINK_FORBIDDEN' });
+    assert.equal(fs.statSync(validTarget).mode & 0o777, 0o644);
   });
 });

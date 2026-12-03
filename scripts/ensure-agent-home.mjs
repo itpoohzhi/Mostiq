@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import {
   assertNotDrivePath,
   resolveAgentsFileInHome,
@@ -42,15 +43,16 @@ export function ensureAgentHome({ homedir = os.homedir(), verifyOnly = false } =
   }
   const validated = validateAgentHomeDir(dir);
   const file = resolveAgentsFileInHome(validated);
-  const noFollow = fs.constants.O_NOFOLLOW || 0;
+  const noFollow = fs.constants.O_NOFOLLOW;
+  if (!noFollow) throw new Error('O_NOFOLLOW is required for safe agent-home file operations');
   if (!verifyOnly) {
-    let exists = false;
+    let existingStat = null;
     try {
-      exists = Boolean(fs.lstatSync(file));
+      existingStat = fs.lstatSync(file);
     } catch (err) {
       if (err?.code !== 'ENOENT') throw err;
     }
-    if (!exists) {
+    if (!existingStat) {
       const flags = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | noFollow;
       const fd = fs.openSync(file, flags, 0o600);
       try {
@@ -59,14 +61,24 @@ export function ensureAgentHome({ homedir = os.homedir(), verifyOnly = false } =
         fs.closeSync(fd);
       }
     } else {
-      fs.chmodSync(file, 0o600);
+      if (!existingStat.isFile() || existingStat.isSymbolicLink() || existingStat.nlink > 1) {
+        throw new Error(`Unsafe AGENTS.md entry: ${file}`);
+      }
+      const wfd = fs.openSync(file, fs.constants.O_RDONLY | noFollow);
+      try {
+        fs.fchmodSync(wfd, 0o600);
+      } finally {
+        fs.closeSync(wfd);
+      }
     }
     resolveAgentsFileInHome(validated);
   }
   const dirStat = fs.lstatSync(validated);
   const fileStat = fs.lstatSync(file);
   if (!dirStat.isDirectory() || dirStat.isSymbolicLink()) throw new Error(`Expected directory: ${validated}`);
-  if (!fileStat.isFile() || fileStat.isSymbolicLink()) throw new Error(`Expected file: ${file}`);
+  if (!fileStat.isFile() || fileStat.isSymbolicLink() || fileStat.nlink > 1) {
+    throw new Error(`Expected regular single-link file: ${file}`);
+  }
   const rfd = fs.openSync(file, fs.constants.O_RDONLY | noFollow);
   let content = '';
   try {
@@ -77,7 +89,7 @@ export function ensureAgentHome({ homedir = os.homedir(), verifyOnly = false } =
   return { dir: validated, file, dirMode: dirStat.mode & 0o777, fileMode: fileStat.mode & 0o777, bytes: Buffer.byteLength(content, 'utf8') };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const verifyOnly = process.argv.includes('--verify');
   const info = ensureAgentHome({ verifyOnly });
   console.log(JSON.stringify({ ok: true, ...info }));
