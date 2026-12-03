@@ -3,6 +3,7 @@ import { getMeta } from './db.js';
 import { readSecretFile } from './secret-store.js';
 import { assertSafeMmUrl, getMmSession, syncMmReadOnly } from './mm-session.js';
 import { upsertMmPost, deleteMmPost, markChannelViewed, normalizeMmPost } from './mm-post-upsert.js';
+import { handleRealtimeReactionEvent } from './mm-realtime-reactions.js';
 import { userDisplayName } from './normalize.js';
 import { emitNotification } from './notifications.js';
 import { str, parseJson, clampInt } from './util.js';
@@ -201,6 +202,8 @@ export class MmRealtimeClient {
     if (event === 'post_edited') return this.#onPostEdited(msg.data);
     if (event === 'post_deleted') return this.#onPostDeleted(msg.data);
     if (event === 'channel_viewed') return this.#onChannelViewed(msg);
+    if (event === 'reaction_added') return handleRealtimeReactionEvent(this.#db, { kind: 'add', data: msg.data, meId: this.#meId(), nowMs: this.#now(), emit: this.#emit });
+    if (event === 'reaction_removed') return handleRealtimeReactionEvent(this.#db, { kind: 'remove', data: msg.data, meId: this.#meId(), nowMs: this.#now(), emit: this.#emit });
   }
 
   #onHello(msg, sendAuth) {

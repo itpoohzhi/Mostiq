@@ -31,6 +31,7 @@ export const SSE_EVENT_TYPES = [
   'notification.action',
   'posts.created',
   'thread_updated',
+  'reaction.updated',
   'channel_viewed',
   'mm.realtime.status',
   'llm.status',
@@ -245,7 +246,9 @@ export async function startServer({
     });
     const actualPort = server.address().port;
     indexer.start();
-    void deps.llmMonitor?.probe?.().catch(() => {});
+    const skipAutoProbe = env.MM_DISABLE_STARTUP_LLM_PROBE === '1'
+      || (Boolean(process.env.NODE_TEST_CONTEXT) && !llmModelsFetch && !fetchImpl);
+    if (!skipAutoProbe) void deps.llmMonitor?.probe?.().catch(() => {});
     void restoreMmSession(db, dir, { fetchImpl }).then(async (sess) => {
       if (sess?.has_session) await (syncFn ? syncFn(db, dir, { fetchImpl }) : syncMmReadOnly(db, dir, { fetchImpl })).catch(() => {});
       await mmRealtime.start().catch(() => {});

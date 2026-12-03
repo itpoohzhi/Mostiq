@@ -41,15 +41,23 @@ export function assertReadOnlyMm(url, method = 'GET') {
   return parsed;
 }
 
-// Проверка подтверждённой записи: только POST /api/v4/posts при confirmed === true и разрешённом origin.
-// Проверка одноразового confirm_token и HMAC X-Mostiq-Send-Consent выполняется в mm-send.js.
-export function assertConfirmedMmWrite(url, { method, confirmed = false, allowedOrigin, baseUrl = MM_BASE_URL } = {}) {
+const ALLOWED_MM_REACTION_DELETE_RE = /^\/api\/v4\/users\/[A-Za-z0-9_:-]{1,64}\/posts\/[A-Za-z0-9_:-]{1,64}\/reactions\/(?:[a-z0-9_-]|%2[Bb]){1,128}$/;
+
+// Проверка подтверждённой записи: пост — строго POST /api/v4/posts; реакция (scope='reaction') — POST /api/v4/reactions или DELETE user post reaction.
+// Проверка одноразового confirm_token и HMAC X-Mostiq-Send-Consent выполняется в mm-send.js / mm-reactions.js.
+export function assertConfirmedMmWrite(url, { method, confirmed = false, allowedOrigin, baseUrl = MM_BASE_URL, scope = 'post' } = {}) {
   if (confirmed !== true) {
     throw fail(400, 'MM_SEND_CONFIRMATION_REQUIRED', 'Отправка в Mattermost требует явного подтверждения (confirmed === true)');
   }
+  if (scope !== 'post' && scope !== 'reaction') {
+    throw fail(403, 'MM_WRITE_FORBIDDEN', `Неизвестная область записи в Mattermost: ${str(scope) || 'пусто'}`);
+  }
   const verb = str(method === undefined ? ALLOWED_WRITE_VERB : method).toUpperCase();
-  if (verb !== ALLOWED_WRITE_VERB) {
+  if (scope === 'post' && verb !== ALLOWED_WRITE_VERB) {
     throw fail(403, 'MM_WRITE_FORBIDDEN', `Для записи в Mattermost разрешён только ${ALLOWED_WRITE_VERB}, получен ${verb || 'пустой метод'}`);
+  }
+  if (scope === 'reaction' && verb !== 'POST' && verb !== 'DELETE') {
+    throw fail(403, 'MM_WRITE_FORBIDDEN', `Для реакций Mattermost разрешены только POST/DELETE, получен ${verb || 'пустой метод'}`);
   }
   let parsed;
   try {
@@ -63,6 +71,14 @@ export function assertConfirmedMmWrite(url, { method, confirmed = false, allowed
   const allowed = parseAllowedOrigin(allowedOrigin || baseUrl || MM_BASE_URL);
   if (parsed.origin !== allowed.origin) {
     throw fail(400, 'MM_HOST_FORBIDDEN', `Разрешён только origin ${allowed.origin}, получен ${parsed.origin}`);
+  }
+  if (scope === 'reaction') {
+    const okReaction = (verb === 'POST' && parsed.pathname === '/api/v4/reactions')
+      || (verb === 'DELETE' && ALLOWED_MM_REACTION_DELETE_RE.test(parsed.pathname));
+    if (!okReaction) {
+      throw fail(403, 'MM_WRITE_PATH_FORBIDDEN', `Запрещённый путь реакции MM: ${verb} ${parsed.pathname}`);
+    }
+    return parsed;
   }
   if (parsed.pathname !== ALLOWED_MM_WRITE_PATH) {
     throw fail(403, 'MM_WRITE_PATH_FORBIDDEN', `Для записи в Mattermost разрешён только путь ${ALLOWED_MM_WRITE_PATH}, получен ${parsed.pathname}`);

@@ -56,11 +56,11 @@ test('batch2: создаёт все таблицы и индексы идемп�
   const indexesFresh = listNames(fresh, 'index');
   for (const t of EXPECTED_TABLES) assert.ok(tablesFresh.has(t), `missing table ${t}`);
   for (const idx of EXPECTED_INDEXES) assert.ok(indexesFresh.has(idx), `missing index ${idx}`);
-  assert.equal(getMeta(fresh, 'schema_version'), '2');
+  assert.equal(getMeta(fresh, 'schema_version'), '3');
   assert.equal(getMeta(fresh, 'batch2_schema_version'), BATCH2_SCHEMA_VERSION);
 
-  // Повторный запуск на уже мигрированной v2 БД идемпотентен
-  assert.equal(migrate(fresh), '2');
+  // Повторный запуск на уже мигрированной v3 БД идемпотентен
+  assert.equal(migrate(fresh), '3');
   assert.equal(migrateBatch2(fresh), true);
   assert.equal(getMeta(fresh, 'batch2_schema_version'), BATCH2_SCHEMA_VERSION);
 

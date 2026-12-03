@@ -233,3 +233,26 @@ test('F-016 & F-001: устаревший сокет при restart не зап�
   assert.equal(prepLong.text_truncated, true);
   assert.equal(prepLong.text_preview.length, 1000);
 });
+
+test('F-012: prepareMmSend сохраняет и валидирует root_id при канальной отправке', async (t) => {
+  const { prepareMmSend } = await import('../src/mm-send.js');
+  const ctx = seededDb();
+  t.after(() => ctx.close());
+
+  const prepReply = prepareMmSend(ctx.db, { channel_id: 'c_dev', root_id: 'p1', text: 'ответ в ленте' });
+  assert.equal(prepReply.channel_id, 'c_dev');
+  assert.equal(prepReply.root_id, 'p1');
+
+  const prepChannelRoot = prepareMmSend(ctx.db, { channel_id: 'c_dev', text: 'корневой пост' });
+  assert.equal(prepChannelRoot.root_id, '');
+
+  ctx.db.prepare("INSERT OR IGNORE INTO channels (id, team_id, type, name) VALUES ('c_other', 't1', 'O', 'other')").run();
+  assert.throws(
+    () => prepareMmSend(ctx.db, { channel_id: 'c_other', root_id: 'p1', text: 'чужой канал' }),
+    (e) => e.status === 400 && e.code === 'MM_ROOT_CHANNEL_MISMATCH',
+  );
+  assert.throws(
+    () => prepareMmSend(ctx.db, { channel_id: 'c_dev', root_id: 'no_such_post', text: 'нет поста' }),
+    (e) => e.status === 404 && e.code === 'MM_ROOT_POST_NOT_FOUND',
+  );
+});

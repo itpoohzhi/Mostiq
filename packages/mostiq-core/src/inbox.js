@@ -2,6 +2,9 @@
 import { decide, listMuteRules, replay } from './anti-noise.js';
 import { burstSummaries } from './bursts.js';
 import { listChannelsWithTree } from './channel-tree.js';
+import { queryRepliedThreadRows } from './channel-feed.js';
+import { getReactionsByPostIds } from './reactions-store.js';
+import { mergeThreadEffectiveNotify } from './thread-notify-overrides.js';
 import { readMeUserId, resolveSelf } from './identity.js';
 import { getPassport } from './passport.js';
 import { buildAutoPassport, hasUsersTable, resolveChannelDisplay } from './passport-auto.js';
@@ -15,13 +18,10 @@ import { findAlertMask, getAppSetting, getNotificationSettings } from './notific
 import { userDisplayName } from './normalize.js';
 import { str, num, parseJson, preview, clampInt, fail } from './util.js';
 import { markVisited, listVisited, clearVisited } from './visited.js';
-
 const RAW_DM_RE = /^\S+__\S+$/;
 const RAW_MM_ID_RE = /^[a-z0-9]{26}$/;
 const cleanLabel = (v) => { const s = str(v).trim(); return s && !RAW_DM_RE.test(s) && !RAW_MM_ID_RE.test(s) ? s : ''; };
-
 export const listSearchVisited = (db, { limit = 100 } = {}) => listVisited(db, { limit });
-
 export function markSearchVisited(db, body = {}, { now = Date.now() } = {}) {
   const threadId = str(body.thread_id ?? body.threadId ?? body.post_id ?? body.postId ?? body.id);
   if (!threadId) throw fail(400, 'THREAD_ID_REQUIRED', 'Обязателен thread_id');
@@ -31,9 +31,7 @@ export function markSearchVisited(db, body = {}, { now = Date.now() } = {}) {
   const row = markVisited(db, { target_type: targetType, target_id: targetId, thread_id: threadId, last_query: query, now });
   return { visited: true, ...row, query: row.last_query };
 }
-
 export const clearSearchVisited = (db, threadId = '') => { const id = str(threadId); return { ok: true, ...clearVisited(db, id ? { target_type: 'thread', target_id: id } : {}), thread_id: id || null }; };
-
 export function enrichSearchResult(db, result, { useLlm = false } = {}) {
   const visitedSet = new Set(listSearchVisited(db, { limit: 500 }).map((v) => v.thread_id));
   const mapEntry = (item) => {
@@ -48,7 +46,6 @@ export function enrichSearchResult(db, result, { useLlm = false } = {}) {
   if (Array.isArray(result?.results)) return { ...result, results: result.results.map(mapEntry) };
   return result;
 }
-
 export function getMeInfo(db) {
   const meId = str(readMeUserId(db));
   const user = meId ? db.prepare('SELECT * FROM users WHERE id = ?').get(meId) : db.prepare("SELECT * FROM users WHERE id = 'me'").get();
@@ -56,7 +53,6 @@ export function getMeInfo(db) {
   const src = user || (mmUser && typeof mmUser === 'object' ? mmUser : null);
   return { me_id: meId || (src ? str(src.id) : null), user: src ? { id: str(src.id), username: str(src.username), display_name: userDisplayName(src), first_name: str(src.first_name), last_name: str(src.last_name), nickname: str(src.nickname), email: str(src.email) } : null };
 }
-
 export const mapThread = (t) => ({
   id: t.id, channel_id: t.channel_id, root_post_id: t.root_post_id, author_id: t.author_id,
   title: str(t.title), reply_count: num(t.reply_count), participants: parseJson(t.participants_json, []),
@@ -64,7 +60,7 @@ export const mapThread = (t) => ({
   unread_count: num(t.unread_count), mentions_count: num(t.mentions_count), is_following: num(t.is_following),
 });
 
-export function mapPost(p, meId = '', replyMetaByPostId = null) {
+export function mapPost(p, meId = '', replyMetaByPostId = null, reactionsByPostId = null) {
   const q = replyMetaByPostId?.get(p.id) || {};
   return {
     seq: num(p.seq), id: p.id, thread_id: p.thread_id, channel_id: p.channel_id, user_id: str(p.user_id),
@@ -73,28 +69,29 @@ export function mapPost(p, meId = '', replyMetaByPostId = null) {
     create_at: num(p.create_at), update_at: num(p.update_at), message: str(p.message), type: str(p.type),
     props: parseJson(p.props_json, {}), file_ids: parseJson(p.file_ids_json, []),
     is_burst: num(p.is_burst), burst_id: p.burst_id || null,
+    reactions: reactionsByPostId?.get(p.id) || [],
     reply_to_post_id: str(q.reply_to_post_id), reply_to_author: str(q.reply_to_author),
     reply_to_excerpt: str(q.reply_to_excerpt), reply_to_missing: Boolean(q.reply_to_missing),
   };
 }
 
-export function collapsePosts(posts, expandBursts = false, meId = '', replyMetaIndex = null, focusBurstId = null) {
+export function collapsePosts(posts, expandBursts = false, meId = '', replyMetaIndex = null, focusBurstId = null, reactionsByPostId = null) {
   const items = [];
   for (const p of posts) {
     const last = items[items.length - 1];
     if (p.burst_id && last && last.type === 'burst' && last.burst_id === p.burst_id) {
       last.count += 1;
       last.last_at = num(p.create_at);
-      last.all_posts.push(mapPost(p, meId, replyMetaIndex));
+      last.all_posts.push(mapPost(p, meId, replyMetaIndex, reactionsByPostId));
       continue;
     }
     if (p.burst_id) {
       items.push({
         type: 'burst', burst_id: p.burst_id, user_id: p.user_id, count: 1,
         first_at: num(p.create_at), last_at: num(p.create_at), preview: preview(p.message, 120),
-        expandable: true, all_posts: [mapPost(p, meId, replyMetaIndex)],
+        expandable: true, all_posts: [mapPost(p, meId, replyMetaIndex, reactionsByPostId)],
       });
-    } else items.push({ type: 'post', post: mapPost(p, meId, replyMetaIndex) });
+    } else items.push({ type: 'post', post: mapPost(p, meId, replyMetaIndex, reactionsByPostId) });
   }
   return items.map(({ all_posts, ...rest }) => {
     if (!all_posts) return rest;
@@ -128,14 +125,14 @@ function inboxItem(db, t, decision, triage, { meId = '', includeBursts = false, 
   return {
     thread_id: t.id, channel_id: t.channel_id, channel_name: channelLabel, resolved_display_name: channelLabel,
     channel_type: channel ? str(channel.type) : '',
-    ...effectiveNotify(channel, decision, notifySettings || getNotificationSettings(db)),
+    ...mergeThreadEffectiveNotify(db, t.id, effectiveNotify(channel, decision, notifySettings || getNotificationSettings(db))),
     author_id: str(t.author_id), author_name: authorLabel,
     title: str(passport && passport.title) || cleanLabel(t.title) || preview(last && last.message, 80) || 'Тред без заголовка',
     title_source: passport ? passport.title_source : 'auto', title_locked: passport ? passport.title_locked : 0,
     ...replyDto, reply_revision: num(triage.reply_revision ?? t.revision, 0),
     snooze_until: triage.snooze_until, pinned: triage.pinned,
     reply_count: num(t.reply_count), unread_count: num(t.unread_count), mentions_count: num(t.mentions_count),
-    participants: [], first_post_at: num(t.first_post_at), last_post_at: num(t.last_post_at),
+    participants: [], first_post_at: num(t.first_post_at), last_post_at: num(t.last_post_at), last_reply_at: num(t.last_reply_at),
     last_user_id: lastUid, last_is_me: lastIsMe,
     focus_post_id: focusPostId, target_message_id: focusPostId,
     first_preview: preview(first && first.message, 160), preview: preview(last && last.message, 160),
@@ -161,9 +158,10 @@ const threadVisible = (decision, triage, { includeHidden, includeDone, now }) =>
 function collectThreadsRows(db, rules, opts, need) {
   const picked = [];
   let cursor = null;
-  const tail = ' ORDER BY last_post_at DESC, id DESC LIMIT ?';
-  const head = db.prepare(`SELECT * FROM threads${tail}`);
-  const keyset = db.prepare(`SELECT * FROM threads WHERE (last_post_at < ?) OR (last_post_at = ? AND id < ?)${tail}`);
+  const sortExpr = 'COALESCE(NULLIF(last_reply_at, 0), last_post_at)';
+  const tail = ` ORDER BY ${sortExpr} DESC, id DESC LIMIT ?`;
+  const head = db.prepare(`SELECT * FROM threads WHERE reply_count > 0${tail}`);
+  const keyset = db.prepare(`SELECT * FROM threads WHERE reply_count > 0 AND ((${sortExpr} < ?) OR (${sortExpr} = ? AND id < ?))${tail}`);
   for (;;) {
     const batch = cursor ? keyset.all(cursor.ts, cursor.ts, cursor.id, 200) : head.all(200);
     if (!batch.length) break;
@@ -174,13 +172,13 @@ function collectThreadsRows(db, rules, opts, need) {
       if (picked.length >= need) return picked;
     }
     const last = batch[batch.length - 1];
-    cursor = { ts: num(last.last_post_at), id: last.id };
+    cursor = { ts: num(last.last_reply_at) || num(last.last_post_at), id: last.id };
     if (batch.length < 200) break;
   }
   return picked;
 }
 
-// REQ-07 / AD-007: прямой SQL по индексу threads_last_post_at; hidden/done/snoozed включены по умолчанию.
+// REQ-11: CRT или локальный fallback/all_threads (только reply_count > 0, сортировка по последнему комментарию).
 function buildThreadsInbox(db, { tab = 'threads', now, max, offset, includeHidden, includeDone, meId, meUsername, includeBursts, notifySettings }) {
   const rules = listMuteRules(db);
   const hasCrt = tab === 'threads' && Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mm_crt_threads'").get()) && Boolean(db.prepare('SELECT 1 FROM mm_crt_threads LIMIT 1').get());
@@ -193,8 +191,8 @@ function buildThreadsInbox(db, { tab = 'threads', now, max, offset, includeHidde
     page = mapped.slice(offset, offset + max);
     hasMore = offset + page.length < mapped.length;
   } else {
-    total = num(db.prepare('SELECT COUNT(*) AS c FROM threads').get()?.c);
-    const picked = filtered ? collectThreadsRows(db, rules, { now, includeHidden, includeDone }, offset + max + 1) : db.prepare('SELECT * FROM threads ORDER BY last_post_at DESC, id DESC LIMIT ? OFFSET ?').all(max, offset).map((t) => ({ t, decision: decideRow(rules, t, now), triage: getTriage(db, t.id) }));
+    total = num(db.prepare('SELECT COUNT(*) AS c FROM threads WHERE reply_count > 0').get()?.c);
+    const picked = filtered ? collectThreadsRows(db, rules, { now, includeHidden, includeDone }, offset + max + 1) : db.prepare('SELECT * FROM threads WHERE reply_count > 0 ORDER BY COALESCE(NULLIF(last_reply_at, 0), last_post_at) DESC, id DESC LIMIT ? OFFSET ?').all(max, offset).map((t) => ({ t, decision: decideRow(rules, t, now), triage: getTriage(db, t.id) }));
     page = filtered ? picked.slice(offset, offset + max) : picked;
     hasMore = filtered ? picked.length > offset + page.length : offset + page.length < total;
   }
@@ -235,7 +233,7 @@ export function listChannelThreads(db, channelId, { now = Date.now(), limit = 20
   if (!ch) throw fail(404, 'CHANNEL_NOT_FOUND', `Канал ${id} не найден`);
   const max = clampInt(limit, 1, 500, 200), rules = listMuteRules(db), notifySettings = getNotificationSettings(db);
   const meInfo = getMeInfo(db); const meId = str(meInfo.me_id); const meUsername = str(meInfo.user?.username);
-  const rows = db.prepare('SELECT * FROM threads WHERE channel_id = ? ORDER BY last_post_at DESC, id DESC LIMIT ?').all(id, max);
+  const rows = queryRepliedThreadRows(db, { channelId: id, limit: max });
   const items = rows.map((t) => inboxItem(db, t, decideRow(rules, t, now), getTriage(db, t.id), { meId, meUsername, now, notifySettings }));
   return { channel: { id: ch.id, name: str(ch.name), display_name: resolveChannelDisplay(db, ch, meId) || str(ch.name) }, items, total: items.length };
 }
@@ -249,6 +247,7 @@ export function threadView(db, threadId, { now = Date.now(), expandBursts = fals
   const win = loadThreadWindow(db, t.id, { limit, beforeSeq, afterSeq, aroundSeq, focusPostId });
   const posts = win.posts;
   const replyMetaIndex = buildReplyMetaIndex(posts, { usersById: new Map(posts.map((p) => [str(p.user_id), { display_name: str(p.author_name) }])) });
+  const reactionsByPostId = getReactionsByPostIds(db, posts.map((p) => p.id), meId);
   const decision = decide(db, { threadId: t.id, channelId: t.channel_id, userId: t.author_id }, { now });
   const existingPassport = getPassport(db, t.id);
   const triage = getTriage(db, t.id);
@@ -259,9 +258,9 @@ export function threadView(db, threadId, { now = Date.now(), expandBursts = fals
   const passport = buildAutoPassport(db, t, channel, posts, { meId, meLabel: userDisplayName(meInfo.user), replyEval: needsReply, triage, existing: existingPassport, channelDisplay: cleanChannel });
   return {
     thread: mapThread(t),
-    channel: channel ? { id: channel.id, type: channel.type, name: str(channel.type) === 'D' ? cleanChannel : channel.name, resolved_display_name: cleanChannel, notify_enabled: num(channel.notify_enabled, 1), sound_enabled: num(channel.sound_enabled, 0), is_alert: num(channel.is_alert, 0) } : null,
+    channel: channel ? { id: channel.id, type: channel.type, name: str(channel.type) === 'D' ? cleanChannel : channel.name, resolved_display_name: cleanChannel, ...mergeThreadEffectiveNotify(db, t.id, { notify_enabled: num(channel.notify_enabled, 1), sound_enabled: num(channel.sound_enabled, 0), is_alert: num(channel.is_alert, 0) }) } : null,
     passport, triage, decision, needs_reply: needsReply, last_is_me: lastIsMe,
-    items: collapsePosts(posts, expandBursts, meId, replyMetaIndex, win.focusBurstId),
+    items: collapsePosts(posts, expandBursts, meId, replyMetaIndex, win.focusBurstId, reactionsByPostId),
     posts_count: win.totalPosts, window_count: posts.length, oldest_seq: win.oldestSeq, newest_seq: win.newestSeq,
     has_more_before: win.hasMoreBefore, has_more_after: win.hasMoreAfter, focus_post_id: win.focusPostId, focus_found: win.focusFound,
     partial_window: win.partialWindow, sync_incomplete: win.syncIncomplete, me_user_id: meId, bursts: win.totalPosts <= 400 ? burstSummaries(db, t.id) : [],

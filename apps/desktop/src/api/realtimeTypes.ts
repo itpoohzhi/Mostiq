@@ -2,7 +2,9 @@ import type { CoreEvent } from './types';
 
 /** Payload передаваемый рендерером в Electron Main IPC mm:confirm-send (AD-001: без доверяемых подписей канала/получателя). */
 export interface MmConfirmSendPayload {
-  thread_id: string;
+  thread_id?: string;
+  channel_id?: string;
+  root_id?: string;
   text: string;
 }
 
@@ -100,6 +102,7 @@ export interface MostiqBridge {
   mmAuthLogin?: (mmUrl: string) => Promise<{ ok?: boolean; [key: string]: unknown }>;
   mmAuthLogout?: (mmUrl: string) => Promise<unknown>;
   mmConfirmSend?: (payload: MmConfirmSendPayload) => Promise<MmConfirmSendResult>;
+  mmReaction?: (payload: { postId: string; emojiName: string; action: 'add' | 'remove' }) => Promise<{ ok: boolean; cancelled?: boolean; reactions?: import('./types').PostReactionSummary[]; code?: string; error?: string }>;
   onCoreEvent?: (callback: (event: CoreEvent) => void) => () => void;
 }
 
@@ -107,12 +110,12 @@ declare module './types' {
   interface ThreadSummary {
     channel_id?: string | null;
     first_preview?: string | null;
-    notify_enabled?: number | boolean;
-    sound_enabled?: number | boolean;
-    is_alert?: number | boolean;
-    channel_notify_enabled?: number | boolean;
-    channel_sound_enabled?: number | boolean;
-    channel_is_alert?: number | boolean;
+    notify_enabled?: number | boolean | null;
+    sound_enabled?: number | boolean | null;
+    is_alert?: number | boolean | null;
+    channel_notify_enabled?: number | boolean | null;
+    channel_sound_enabled?: number | boolean | null;
+    channel_is_alert?: number | boolean | null;
   }
 
   interface ThreadPassport {

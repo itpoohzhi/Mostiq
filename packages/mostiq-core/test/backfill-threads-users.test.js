@@ -62,8 +62,8 @@ function seedDirectoryUsers(db, count) {
 
 function seedThreadsTab(db, count) {
   db.prepare("INSERT INTO channels(id,type,name,display_name) VALUES('c1','O','dev','Разработка')").run();
-  const ins = db.prepare('INSERT INTO threads(id,channel_id,root_post_id,last_post_at) VALUES(?,?,?,?)');
-  for (let i = 1; i <= count; i++) ins.run(`t${pad2(i)}`, 'c1', `r${i}`, T0 + i * 10_000);
+  const ins = db.prepare('INSERT INTO threads(id,channel_id,root_post_id,reply_count,last_post_at) VALUES(?,?,?,?,?)');
+  for (let i = 1; i <= count; i++) ins.run(`t${pad2(i)}`, 'c1', `r${i}`, 1, T0 + i * 10_000);
 }
 
 function seedThreadsApi(db) {

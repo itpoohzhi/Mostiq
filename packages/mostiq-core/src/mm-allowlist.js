@@ -198,7 +198,9 @@ export async function mmAllowlistedGetJson({
     throw fail(403, 'MM_ALLOWLIST_DENIED', 'Редиректы Mattermost запрещены');
   }
   if (!res.ok) {
-    throw fail(res.status === 401 ? 401 : 502, 'MM_API_ERROR', `Mattermost API ${res.status}`);
+    const err = fail(res.status === 401 ? 401 : 502, 'MM_API_ERROR', `Mattermost API ${res.status}`);
+    err.httpStatus = res.status;
+    throw err;
   }
   return readLimitedJson(res, limitBytes);
 }

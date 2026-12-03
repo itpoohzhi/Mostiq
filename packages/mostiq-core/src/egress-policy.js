@@ -251,6 +251,7 @@ export async function safeLlmFetch(
       timedOut = true;
       controller.abort();
     }, idleMs);
+    if (typeof timer.unref === 'function') timer.unref();
   };
   const onExternalAbort = () => controller.abort();
   if (init.signal) {

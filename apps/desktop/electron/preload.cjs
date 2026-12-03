@@ -13,6 +13,7 @@ const CH = Object.freeze({
   mmAuthLogin: 'mm:auth-login',
   mmAuthLogout: 'mm:auth-logout',
   mmConfirmSend: 'mm:confirm-send',
+  mmReaction: 'mm:reaction',
 });
 
 function normalizeInit(init) {
@@ -35,9 +36,25 @@ function subscribe(callback) {
 // вычисляет ядро по SQLite (POST /mm/send/prepare), секреты рендереру недоступны.
 function sendPayload(payload) {
   const source = payload && typeof payload === 'object' ? payload : {};
+  const threadId = String(source.thread_id || '').slice(0, 128);
+  if (threadId) {
+    return { thread_id: threadId, text: String(source.text || '').slice(0, 16000) };
+  }
+  const channelId = String(source.channel_id || '').slice(0, 128);
+  const rootId = String(source.root_id || '').slice(0, 128);
   return {
-    thread_id: String(source.thread_id || '').slice(0, 128),
+    ...(channelId ? { channel_id: channelId } : {}),
+    ...(rootId ? { root_id: rootId } : {}),
     text: String(source.text || '').slice(0, 16000),
+  };
+}
+
+function reactionPayload(payload) {
+  const source = payload && typeof payload === 'object' ? payload : {};
+  return {
+    postId: String(source.postId ?? source.post_id ?? '').slice(0, 64),
+    emojiName: String(source.emojiName ?? source.emoji_name ?? '').slice(0, 64),
+    action: source.action === 'add' || source.action === 'remove' ? source.action : '',
   };
 }
 
@@ -71,6 +88,9 @@ contextBridge.exposeInMainWorld('mostiq', {
   },
   mmConfirmSend(payload) {
     return ipcRenderer.invoke(CH.mmConfirmSend, sendPayload(payload));
+  },
+  mmReaction(payload) {
+    return ipcRenderer.invoke(CH.mmReaction, reactionPayload(payload));
   },
   onCoreEvent: subscribe,
 });

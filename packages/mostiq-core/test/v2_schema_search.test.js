@@ -30,13 +30,13 @@ function schemaSnapshot(db) {
   return JSON.stringify(tables.map((t) => [t, columns(db, t)]));
 }
 
-test('v1 -> v2: добавляет колонки/таблицы и сохраняет строки', () => {
+test('v1 -> v3: добавляет колонки/таблицы и сохраняет строки', () => {
   const db = makeV1Db();
-  assert.equal(SCHEMA_VERSION, '2');
+  assert.equal(SCHEMA_VERSION, '3');
   assert.ok(!columns(db, 'channels').includes('notify_enabled'));
   assert.ok(!tableNames(db).includes('search_visited'));
 
-  assert.equal(migrate(db), '2');
+  assert.equal(migrate(db), '3');
 
   for (const c of ['notify_enabled', 'sound_enabled', 'is_alert', 'alert_source']) {
     assert.ok(columns(db, 'channels').includes(c), `channels.${c}`);
@@ -47,7 +47,7 @@ test('v1 -> v2: добавляет колонки/таблицы и сохран
   assert.ok(columns(db, 'notification_events').includes('decision_json'));
   assert.ok(tableNames(db).includes('search_visited'));
   assert.ok(tableNames(db).includes('app_settings'));
-  assert.equal(getMeta(db, 'schema_version'), '2');
+  assert.equal(getMeta(db, 'schema_version'), '3');
 });
 
 test('v1 -> v2: существующие данные получают значения по умолчанию', () => {
@@ -70,7 +70,7 @@ test('v1 -> v2: существующие данные получают знач�
   assert.equal(ev.decision_json, '{}');
 });
 
-test('v1 -> v2: повторный migrate идемпотентен', () => {
+test('v1 -> v3: повторный migrate идемпотентен', () => {
   const db = makeV1Db();
   migrate(db);
   const before = schemaSnapshot(db);
@@ -79,12 +79,12 @@ test('v1 -> v2: повторный migrate идемпотентен', () => {
   assert.equal(schemaSnapshot(db), before);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM channels').get().n, 1);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM notification_events').get().n, 1);
-  assert.equal(getMeta(db, 'schema_version'), '2');
+  assert.equal(getMeta(db, 'schema_version'), '3');
 });
 
-test('свежая БД сразу в версии 2', () => {
+test('свежая БД сразу в версии 3', () => {
   const db = openMemoryDatabase();
-  assert.equal(getMeta(db, 'schema_version'), '2');
+  assert.equal(getMeta(db, 'schema_version'), '3');
   assert.ok(columns(db, 'search_visited').includes('visit_count'));
   assert.ok(columns(db, 'app_settings').includes('value_json'));
 });

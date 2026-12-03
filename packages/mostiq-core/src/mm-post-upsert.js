@@ -1,4 +1,5 @@
 // Чистый идемпотентный upsert/delete постов Mattermost в SQLite (posts, threads, posts_fts).
+import { syncPostReactionsSnapshot } from './reactions-store.js';
 import { str, num, lower, jsonText, preview } from './util.js';
 
 function parseRawPost(rawPost) {
@@ -75,13 +76,14 @@ function syncPostFts(db, postId, threadId, messageLower) {
 function upsertThreadOnNewPost(db, post, { unreadDelta, now }) {
   const title = preview(post.message, 120) || post.thread_id;
   const ts = post.create_at || now;
+  const replyTs = post.thread_id && post.id !== post.thread_id ? ts : 0;
   db.prepare(`
     INSERT INTO threads(
       id, channel_id, root_post_id, author_id, title, reply_count,
-      participants_json, first_post_at, last_post_at, unread_count,
+      participants_json, first_post_at, last_post_at, last_reply_at, unread_count,
       mentions_count, is_following, updated_at
     )
-    VALUES(?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, 0, 0, ?)
+    VALUES(?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, 0, 0, ?)
     ON CONFLICT(id) DO UPDATE SET
       channel_id = COALESCE(NULLIF(threads.channel_id, ''), excluded.channel_id),
       author_id = CASE
@@ -97,6 +99,7 @@ function upsertThreadOnNewPost(db, post, { unreadDelta, now }) {
         ELSE MAX(threads.first_post_at, excluded.first_post_at)
       END,
       last_post_at = MAX(threads.last_post_at, excluded.last_post_at),
+      last_reply_at = MAX(threads.last_reply_at, excluded.last_reply_at),
       reply_count = MAX(
         threads.reply_count,
         excluded.reply_count,
@@ -106,7 +109,7 @@ function upsertThreadOnNewPost(db, post, { unreadDelta, now }) {
       updated_at = MAX(threads.updated_at, excluded.updated_at)
   `).run(
     post.thread_id, post.channel_id, post.thread_id, post.user_id, title, post.reply_count,
-    ts, ts, unreadDelta, now, post.id, post.id,
+    ts, ts, replyTs, unreadDelta, now, post.id, post.id,
   );
 }
 
@@ -153,11 +156,17 @@ function upsertNormalizedPost(db, post, { incrementUnread = true, meId = '', now
 }
 
 export function upsertMmPost(db, rawPost, opts = {}) {
-  const post = normalizeMmPost(rawPost);
+  const parsed = parseRawPost(rawPost);
+  const post = normalizeMmPost(parsed);
   if (!post) {
     return { inserted: false, updated: false, deduplicated: false, skipped: true, post_id: '', thread_id: '', channel_id: '', seq: 0 };
   }
-  return upsertNormalizedPost(db, post, opts);
+  const res = upsertNormalizedPost(db, post, opts);
+  const rawReactions = parsed?.metadata?.reactions || parsed?.reactions;
+  if (Array.isArray(rawReactions)) {
+    syncPostReactionsSnapshot(db, post.id, rawReactions, { now: opts.now });
+  }
+  return res;
 }
 
 export function upsertMmPostsBatch(db, rawPosts, opts = {}) {

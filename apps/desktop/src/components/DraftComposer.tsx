@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import type { MmSendResult } from '../api/realtimeTypes';
-import { ExternalLinkIcon } from './icons';
-import MmSendControls from './MmSendControls';
+import { ComposerShell, type ComposerReplyTarget } from './ComposerShell';
 
 export interface DraftComposerProps {
   threadId: string | null;
   mmUrl?: string;
   disabled?: boolean;
+  sendDisabled?: boolean;
+  replyTarget?: ComposerReplyTarget | null;
+  onClearReplyTarget?: () => void;
   onSent?: (result: MmSendResult) => void;
 }
 
@@ -77,18 +79,20 @@ function openThreadInMm(mmOrigin: string, threadId: string): void {
 }
 
 /** Локальный черновик ответа с копированием в MM и подтверждённой отправкой через Electron Main IPC. */
-export function DraftComposer({ threadId, mmUrl = '', disabled = false, onSent }: DraftComposerProps) {
+export function DraftComposer({
+  threadId, mmUrl = '', disabled = false, sendDisabled = false, replyTarget = null, onClearReplyTarget, onSent,
+}: DraftComposerProps) {
   const [draft, setDraft] = useState<string>(() => readDraft(threadId));
   const [status, setStatus] = useState<string>('');
   const isDisabled = !threadId || disabled;
 
   useEffect(() => { setDraft(readDraft(threadId)); setStatus(''); }, [threadId]);
   const handleChange = (nextValue: string) => { setDraft(nextValue); writeDraft(threadId, nextValue); };
-  const handleClear = () => { setDraft(''); writeDraft(threadId, ''); setStatus(''); };
+  const handleClear = () => { setDraft(''); writeDraft(threadId, ''); setStatus(''); onClearReplyTarget?.(); };
   const handleSent = (result: MmSendResult) => { handleClear(); onSent?.(result); };
 
   const handleCopyAndOpen = async () => {
-    if (!threadId || disabled) return;
+    if (isDisabled) return;
     await copyTextSafe(draft);
     const mmOrigin = parseMmOrigin(mmUrl);
     openThreadInMm(mmOrigin, threadId);
@@ -96,25 +100,19 @@ export function DraftComposer({ threadId, mmUrl = '', disabled = false, onSent }
   };
 
   return (
-    <section className="draft-composer" data-testid="draft-composer" aria-label="Локальный черновик ответа">
-      <textarea
-        className="draft-composer__input" data-testid="draft-composer-input" aria-label="Локальный черновик ответа"
-        placeholder="Подготовьте текст ответа локально…" rows={3} disabled={isDisabled} value={draft}
-        onChange={(e) => handleChange(e.target.value)}
-      />
-      <p className="draft-composer__caption">Черновик сохраняется локально. Отправка в Mattermost выполняется только после подтверждения.</p>
-      <div className="draft-composer__actions">
-        <MmSendControls key={threadId ?? 'none'} threadId={threadId} text={draft} disabled={isDisabled} onSent={handleSent} />
-        <button type="button" className="btn-secondary" data-testid="draft-copy-open-btn" disabled={isDisabled} onClick={() => void handleCopyAndOpen()}>
-          <ExternalLinkIcon size={14} />
-          <span>Скопировать и открыть в MM</span>
-        </button>
-        <button type="button" className="btn-secondary" data-testid="draft-clear-btn" disabled={isDisabled || draft.length === 0} onClick={handleClear}>
-          Очистить
-        </button>
-      </div>
-      <p className="draft-composer__status" role="status" aria-live="polite" data-testid="draft-status">{status}</p>
-    </section>
+    <ComposerShell
+      threadId={threadId}
+      value={draft}
+      disabled={isDisabled}
+      sendDisabled={sendDisabled}
+      replyTarget={replyTarget}
+      onClearReplyTarget={onClearReplyTarget}
+      onChange={handleChange}
+      onCopyAndOpen={() => void handleCopyAndOpen()}
+      onClearDraft={handleClear}
+      onSent={handleSent}
+      extraStatus={status}
+    />
   );
 }
 

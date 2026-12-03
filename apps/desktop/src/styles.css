@@ -265,7 +265,9 @@ body {
 
 :root[data-feed="list"] .thread-list .thread-item { border-radius: var(--radius-control); padding: 8px 10px; min-height: 58px; }
 :root[data-feed="list"] .feed-row { padding-bottom: 0; }
-:root[data-feed="list"] .message { max-width: 100%; width: 100%; align-self: stretch; border: none; border-bottom: 1px solid var(--border-subtle); border-radius: 0; padding: 10px 14px; background: var(--surface-primary); }
+:root[data-feed="list"] .feed-row[data-group-position="single"] .message,
+:root[data-feed="list"] .feed-row[data-group-position="last"] .message { border-bottom: 1px solid var(--message-divider); }
+:root[data-feed="list"] .message { max-width: 100%; width: 100%; align-self: stretch; border: none; border-bottom: 1px solid var(--border-subtle); border-radius: 0; padding: var(--bubble-pad-y) var(--bubble-pad-x); background: var(--surface-primary); }
 :root[data-feed="list"] .message:hover { background: var(--surface-hover); }
 :root[data-feed="list"] .message.message-mine { align-self: stretch; background: var(--surface-mine); border-color: var(--border-subtle); box-shadow: inset 3px 0 0 var(--accent-bar); }
 :root[data-feed="list"] .burst { max-width: 100%; width: 100%; align-self: stretch; border-radius: var(--radius-control); border-style: solid; border-color: var(--border-subtle); margin: 4px 0; }

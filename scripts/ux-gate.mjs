@@ -150,6 +150,22 @@ function checkMmSendAdapter(violations) {
   return true;
 }
 
+function checkMmReactionsAdapter(violations) {
+  const reactRel = 'packages/mostiq-core/src/mm-reactions.js';
+  if (!existsSync(join(ROOT, reactRel))) return false;
+  const src = stripComments(readFileSync(join(ROOT, reactRel), 'utf8'));
+  if (/\bmethod\s*[:=]\s*['"`](PUT|PATCH)['"`]/i.test(src)) {
+    violations.push({ check: 'mm-write-policy', file: reactRel, message: `${reactRel}: методы PUT/PATCH запрещены` });
+  }
+  if (!/\/api\/v4\/reactions\b/.test(src) || !/\/api\/v4\/users\/\$\{[^}]+\}\/posts\/\$\{[^}]+\}\/reactions\/\$\{[^}]+\}/.test(src)) {
+    violations.push({ check: 'mm-write-policy', file: reactRel, message: `${reactRel}: должен фиксировать только POST /api/v4/reactions и DELETE /api/v4/users/{id}/posts/{id}/reactions/{emoji}` });
+  }
+  if (!/confirmed\s*===\s*true/.test(src) || !/\bconfirm_token\b/.test(src) || !/x-mostiq-send-consent/i.test(src)) {
+    violations.push({ check: 'mm-write-policy', file: reactRel, message: `${reactRel}: обязательны confirmed === true, одноразовый confirm_token и проверка X-Mostiq-Send-Consent` });
+  }
+  return true;
+}
+
 function checkMmWritePolicy(violations) {
   const mmRel = 'packages/mostiq-core/src/mm-session.js';
   const mmSrc = stripComments(readFileSync(join(ROOT, mmRel), 'utf8'));
@@ -159,13 +175,14 @@ function checkMmWritePolicy(violations) {
   if (!/method\s*:\s*'GET'/.test(mmSrc)) violations.push({ check: 'mm-write-policy', file: mmRel, message: 'mm-session.js не фиксирует method: GET' });
   for (const full of walkFiles('packages/mostiq-core/src', ['js', 'mjs'])) {
     const rel = toPosix(relative(ROOT, full));
-    if (rel === 'packages/mostiq-core/src/mm-send.js') continue;
+    if (rel === 'packages/mostiq-core/src/mm-send.js' || rel === 'packages/mostiq-core/src/mm-reactions.js') continue;
     const clean = stripComments(readFileSync(full, 'utf8'));
     if (MM_PATH_RE.test(clean) && [...clean.matchAll(NON_GET_RE)].length > 0) {
       violations.push({ check: 'mm-write-policy', file: rel, message: `Несанкционированный write-вызов MM запрещён в ${rel}` });
     }
   }
   const mmSendChecked = checkMmSendAdapter(violations);
+  checkMmReactionsAdapter(violations);
   const menuFiles = walkFiles('apps/desktop/src/components/menu', ['ts', 'tsx', 'js', 'jsx']);
   for (const full of menuFiles) {
     const rel = toPosix(relative(ROOT, full));

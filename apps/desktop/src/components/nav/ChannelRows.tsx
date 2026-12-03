@@ -2,9 +2,11 @@ import { memo, useCallback, useMemo, useState, type ReactNode } from 'react';
 import { apiFetch } from '../../api/client';
 import { type ChannelSummary, type ThreadSummary } from '../../api';
 import { displayChannelLabel } from '../../lib/displayLabel';
-import { AlertTriangleIcon, BellOffIcon, HashIcon, MessageSquareIcon } from '../icons';
+import { AlertTriangleIcon, HashIcon, MessageSquareIcon } from '../icons';
 import { DotMenu, type MenuItem } from '../menu/DotMenu';
 import { copyToClipboardSafe, openSafeExternal, safeMmOrigin } from '../menu/menuActions';
+import { RowNotifyToggles } from './RowNotifyToggles';
+import { useRowNotify } from './useRowNotify';
 
 export type BrowserRow =
   | { kind: 'group-header'; key: string; title: string }
@@ -114,21 +116,22 @@ export const ChannelRowItem = memo(function ChannelRowItem({
     void done.catch(() => { setLocalNotify(null); onNotice?.('Не удалось изменить уведомления канала'); });
   }, [channel, onToggleNotify, onReload, onNotice]);
 
+  const rowNotify = useRowNotify({ scope: 'channel', id: channel.id, initialNotify: notifyEnabled, initialSound: channel.sound_enabled !== 0, onReload, onNotice });
   const menuItems = useMemo(
     () => buildChannelMenuItems(channel, notifyEnabled, channelUrl, handleToggleNotify, onNotice, onShowTechDetails),
     [channel, notifyEnabled, channelUrl, handleToggleNotify, onNotice, onShowTechDetails],
   );
 
   return (
-    <div className="rail-row channel-item" data-row-key={rowKey}>
+    <div className="rail-row rail-row-grid channel-item" data-row-key={rowKey}>
       <button type="button" data-testid={`channel-item-${channel.id}`} className="rail-row__open channel-item__open" title={label} aria-label={label} onClick={() => onSelect(channel)}>
         <span className="channel-item__icon" aria-hidden="true">{isDm ? <MessageSquareIcon size={14} aria-hidden /> : <HashIcon size={14} aria-hidden />}</span>
         <span className="channel-item__name thread-title">{name}</span>
         {channel.is_alert ? <span className="alert-badge" title="Alert-канал" aria-hidden="true"><AlertTriangleIcon size={12} aria-hidden /></span> : null}
-        {!notifyEnabled ? <span className="muted-badge" title="Уведомления отключены" aria-hidden="true"><BellOffIcon size={12} aria-hidden /></span> : null}
         <span className="channel-count tabular-nums">{channel.threads_count}</span>
       </button>
       <div className="rail-row__actions">
+        <RowNotifyToggles rowKey={rowKey} notifyEnabled={rowNotify.notifyEnabled} soundEnabled={rowNotify.soundEnabled} onToggleNotify={rowNotify.toggleNotify} onToggleSound={rowNotify.toggleSound} />
         {rightActionSlot ?? <DotMenu items={menuItems} label={`Меню канала ${name}`} rowKey={rowKey} testId={`channel-dot-menu-${channel.id}`} menuTestId={`channel-dot-menu-surface-${channel.id}`} />}
       </div>
     </div>

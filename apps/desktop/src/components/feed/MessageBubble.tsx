@@ -3,8 +3,10 @@ import type { MentionInteraction, ThreadMessage } from '../../api/types';
 import type { FeedGroupPosition } from '../../lib/feedGrouping';
 import type { SelfState } from '../../lib/isSelf';
 import { MessageBody } from './MessageBody';
+import { ReactionBar } from './ReactionBar';
 import { ReplyQuote, type ReplyQuoteData } from './ReplyQuote';
 import { resolveMessageIdent } from './messageHeaderModel';
+import { useReactionsContext } from './useReactions';
 
 export type MessageGroupPosition = FeedGroupPosition;
 
@@ -23,6 +25,7 @@ export interface MessageBubbleProps {
   /** AD-005: единый DTO интерактива @упоминаний (рендер строго внутри <p>, вне <button>). */
   mentionContext?: MentionInteraction;
   onNotice?: (message: string) => void;
+  onOpenReactionPicker?: (postId: string) => void;
 }
 
 export function formatTime(ts: number): string {
@@ -89,14 +92,20 @@ function resolveQuoteNode(props: Pick<MessageBubbleProps, 'quoteSlot' | 'replyQu
 export const MessageBubble = memo(function MessageBubble(props: MessageBubbleProps) {
   const {
     message, self = null, highlighted = false, groupPosition = 'single', actionsSlot,
-    mentionContext, onNotice,
+    mentionContext, onNotice, onOpenReactionPicker,
   } = props;
+  const reactionsCtx = useReactionsContext();
+  const reactions = reactionsCtx.byPostId[message.id] ?? message.reactions ?? [];
   const time = formatTimeMeta(message.ts);
   const className = buildBubbleClassName(self, highlighted, groupPosition);
   const slot = authorSlot(message.user_id, message.author);
   const ident = resolveMessageIdent(message.author, self, groupPosition);
   const quoteNode = resolveQuoteNode(props);
-  const bodyClass = quoteNode ? 'message-body-wrap message-body-wrap--quoted' : 'message-body-wrap';
+  const bodyClass = [
+    'message-body-wrap',
+    quoteNode ? 'message-body-wrap--quoted' : '',
+    !ident.isContinuation ? 'message-body-wrap--meta' : '',
+  ].filter(Boolean).join(' ');
 
   return (
     <article
@@ -129,6 +138,7 @@ export const MessageBubble = memo(function MessageBubble(props: MessageBubblePro
       <div className={bodyClass}>
         <MessageBody text={message.text} mentionContext={mentionContext} onNotice={onNotice} />
       </div>
+      <ReactionBar postId={message.id} reactions={reactions} pendingKeys={reactionsCtx.pendingKeys} onToggle={(pid, emoji) => void reactionsCtx.toggleReaction(pid, emoji, reactions)} onOpenQuickAdd={onOpenReactionPicker} />
     </article>
   );
 });

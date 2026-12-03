@@ -1,6 +1,8 @@
-import type { RefObject } from 'react';
-import type { ExtendedPassport, MentionInteraction, ThreadDetail, ThreadSummary } from '../api';
+import { useEffect, useState, type RefObject } from 'react';
+import type { ChannelSummary, ExtendedPassport, MentionInteraction, ThreadDetail, ThreadSummary } from '../api';
 import type { MmSendResult } from '../api/realtimeTypes';
+import { ChannelFeedPanel } from './ChannelFeedPanel';
+import type { ComposerReplyTarget } from './ComposerShell';
 import DraftComposer from './DraftComposer';
 import MessageFeed from './MessageFeed';
 import SearchWorkspace, { type SearchHitItem } from './SearchWorkspace';
@@ -26,6 +28,8 @@ interface Props {
   onSearchLlmChange: (val: boolean) => void;
   onSelectHit: (hit: SearchHitItem) => void;
   selectedId: string | null;
+  selectedChannel?: ChannelSummary | null;
+  onSelectThread?: (id: string) => void;
   selectedThread?: ThreadSummary;
   detail: ThreadDetail | null;
   passport: ExtendedPassport | null;
@@ -63,6 +67,8 @@ interface Props {
 }
 
 export default function CenterWorkspace(props: Props) {
+  const [replyTarget, setReplyTarget] = useState<ComposerReplyTarget | null>(null);
+  useEffect(() => { setReplyTarget(null); }, [props.selectedId]);
   if (props.mode === 'search') {
     return (
       <main className="thread-pane center-workspace center-workspace--search" data-testid="center-workspace">
@@ -79,6 +85,15 @@ export default function CenterWorkspace(props: Props) {
     );
   }
 
+  if (props.selectedChannel) {
+    return (
+      <main className="thread-pane center-workspace" data-testid="center-workspace">
+        <ChannelFeedPanel channel={props.selectedChannel} meUserId={props.meUserId} mmUrl={props.mmUrl} mmConnected={props.mmConnected}
+          mentionContext={props.mentionContext} onSelectThread={props.onSelectThread} onNotice={props.onNotice} onSent={props.onReload} />
+      </main>
+    );
+  }
+
   const { detail, passport, selectedId, selectedThread } = props;
   const lastMsg = detail?.messages[detail.messages.length - 1];
 
@@ -86,9 +101,7 @@ export default function CenterWorkspace(props: Props) {
     <main className="thread-pane center-workspace" data-testid="center-workspace">
       {props.cameFromSearch && (
         <div className="search-return-bar" data-testid="search-return-bar">
-          <button type="button" className="btn-secondary slim-btn" onClick={props.onReturnToSearch}>
-            ← К результатам поиска
-          </button>
+          <button type="button" className="btn-secondary slim-btn" onClick={props.onReturnToSearch}>← К результатам поиска</button>
         </div>
       )}
       <ThreadHeader
@@ -103,9 +116,7 @@ export default function CenterWorkspace(props: Props) {
         onReload={props.onReload} onNotice={props.onNotice} onUndoNotice={props.onUndoNotice}
       />
       {detail?.sync_incomplete && (
-        <div className="sync-incomplete-banner" data-testid="sync-incomplete-banner">
-          Показана доступная часть истории — выполняется фоновая досинхронизация треда…
-        </div>
+        <div className="sync-incomplete-banner" data-testid="sync-incomplete-banner">Показана доступная часть истории — выполняется фоновая досинхронизация треда…</div>
       )}
       <MessageFeed
         messages={detail?.messages ?? []} threadId={selectedId} meUserId={props.meUserId}
@@ -113,18 +124,19 @@ export default function CenterWorkspace(props: Props) {
         hasMoreBefore={detail?.has_more_before} loadingMore={props.loadingMore} canMarkReply={props.canMarkReply}
         onConnectMm={props.onConnectMm} onMarkAnswered={() => props.onTriage('answered')}
         onMarkNoReply={() => props.onTriage('no_reply_needed')} onLoadMore={props.onLoadMore}
+        onReplyToPost={(post) => {
+          if (!selectedId) return;
+          setReplyTarget({ postId: post.id, threadId: selectedId, author: post.author, excerpt: post.text.slice(0, 80) });
+          document.querySelector<HTMLTextAreaElement>('[data-testid="draft-composer-input"]')?.focus();
+        }}
         mentionContext={props.mentionContext} onNotice={props.onNotice}
       />
       {detail?.has_more_after && (
         <div className="feed-load-more feed-load-after">
-          <button type="button" data-testid="feed-load-after-btn" onClick={props.onLoadAfter} disabled={props.loadingMore}>
-            {props.loadingMore ? 'Загрузка…' : 'Загрузить новее'}
-          </button>
+          <button type="button" data-testid="feed-load-after-btn" onClick={props.onLoadAfter} disabled={props.loadingMore}>{props.loadingMore ? 'Загрузка…' : 'Загрузить новее'}</button>
         </div>
       )}
-      {selectedId && (
-        <DraftComposer threadId={selectedId} mmUrl={props.mmUrl} disabled={props.mmConnected === false} onSent={props.onSent} />
-      )}
+      {selectedId && <DraftComposer threadId={selectedId} mmUrl={props.mmUrl} disabled={false} sendDisabled={props.mmConnected === false} replyTarget={replyTarget} onClearReplyTarget={() => setReplyTarget(null)} onSent={props.onSent} />}
     </main>
   );
 }

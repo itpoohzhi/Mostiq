@@ -6,7 +6,8 @@ import {
   PRESET_IDS, SIDEBAR_MODES, FEED_STYLES, DENSITIES, BUBBLE_RADII, CONTRASTS,
   isCanonicalPreset, aliasToCanonical, legacyProject, getPreset,
 } from './ui-presets.js';
-import { OVERRIDES_ENABLED, sanitizeAndValidateOverrides } from './ui-overrides.js';
+import { OVERRIDES_ENABLED, SPACING_KEYS, sanitizeAndValidateOverrides } from './ui-overrides.js';
+import { BURST_WINDOW_MS } from './bursts.js';
 
 export const UI_THEMES = Object.freeze(['mattermost', 'sber']);
 export const DEFAULT_UI_THEME = 'mattermost';
@@ -69,8 +70,8 @@ function shapeAppearance(src) {
   return out;
 }
 
-function sanitizeOverrides(overrides, theme) {
-  return sanitizeAndValidateOverrides(overrides, theme, { hasSecretMarker, badRequest });
+function sanitizeOverrides(overrides, theme, density = 'cozy') {
+  return sanitizeAndValidateOverrides(overrides, theme, { hasSecretMarker, badRequest, density });
 }
 
 // Чтение сохранённого v2: null при отсутствии/поломке (без записей в БД).
@@ -101,7 +102,7 @@ export function getUiSettingsV2(db) {
   }
   return {
     settings: { schema_version: 2, theme, appearance },
-    capabilities: { schema: 2, overrides: OVERRIDES_ENABLED, presets: PRESET_IDS },
+    capabilities: { schema: 2, overrides: OVERRIDES_ENABLED, presets: PRESET_IDS, group_window_ms: BURST_WINDOW_MS },
     rev: stored ? stored.rev : 0,
   };
 }
@@ -168,10 +169,17 @@ function mergeAppearance(base, patchApp, theme, themeChanged) {
   }
   if (Object.hasOwn(src, 'bubble_tails') && src.bubble_tails !== undefined) merged.bubble_tails = src.bubble_tails;
   if (typeof merged.bubble_tails !== 'boolean') throw badRequest('INVALID_APPEARANCE', 'bubble_tails должен быть boolean');
+  const densityChanged = Object.hasOwn(src, 'density') && src.density !== undefined && src.density !== base.density;
   if (Object.hasOwn(src, 'overrides') && src.overrides !== undefined) {
-    merged.overrides = sanitizeOverrides(src.overrides, theme);
+    merged.overrides = sanitizeOverrides(src.overrides, theme, merged.density);
   } else if (themeChanged) {
     merged.overrides = {};
+  } else if (densityChanged && merged.overrides) {
+    const nextOverrides = { ...merged.overrides };
+    for (const sk of SPACING_KEYS) delete nextOverrides[sk];
+    merged.overrides = nextOverrides;
+  } else if (merged.overrides) {
+    merged.overrides = sanitizeOverrides(merged.overrides, theme, merged.density);
   }
   return shapeAppearance(merged);
 }

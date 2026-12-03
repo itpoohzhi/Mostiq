@@ -4,7 +4,7 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding-bottom: calc(var(--feed-gap) + 2px);
+  padding-bottom: var(--feed-gap);
   padding-inline: var(--bubble-tail-size);
 }
 
@@ -12,7 +12,7 @@
 :root[data-feed="bubbles"] .feed-row[data-group-position="middle"],
 :root[data-feed="bubbles"] .feed-row:has(> .message[data-group-position="first"]),
 :root[data-feed="bubbles"] .feed-row:has(> .message[data-group-position="middle"]) {
-  padding-bottom: var(--space-1);
+  padding-bottom: var(--group-gap);
 }
 
 :root[data-feed="bubbles"] .feed-row[data-self="true"],
@@ -40,6 +40,9 @@ button.reply-quote:hover:not(:disabled) { background: var(--quote-bg-hover); }
 .reply-quote__excerpt { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .reply-quote__missing { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .message-body-wrap--quoted { margin-top: var(--space-1); padding-top: var(--space-1); border-top: 1px solid var(--message-divider); }
+.message-body-wrap--meta { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--message-divider); }
+.feed-day-separator { margin: calc(var(--feed-gap) * 1.5) 0 var(--space-2); display: flex; align-items: center; gap: var(--space-2); color: var(--text-muted); font-size: 11px; }
+.feed-day-separator::before, .feed-day-separator::after { content: ""; flex: 1 1 auto; border-top: 1px solid var(--message-divider); }
 
 :root[data-feed="bubbles"] .feed-row[data-self="true"] .message,
 :root[data-feed="bubbles"] .message[data-self="true"],
@@ -171,7 +174,7 @@ button.reply-quote:hover:not(:disabled) { background: var(--quote-bg-hover); }
   border: none;
   border-bottom: 1px solid var(--border-subtle);
   border-radius: 0;
-  padding: var(--bubble-pad-y) var(--space-4);
+  padding: var(--bubble-pad-y) var(--bubble-pad-x);
   background: var(--surface-primary);
   box-shadow: none;
 }

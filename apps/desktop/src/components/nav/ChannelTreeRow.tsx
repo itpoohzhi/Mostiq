@@ -1,9 +1,11 @@
 import { memo, useCallback, useMemo, useState, type ReactNode } from 'react';
 import { apiFetch } from '../../api/client';
 import type { ChannelSummary } from '../../api';
-import { AlertTriangleIcon, BellOffIcon, GlobeIcon, LockIcon, MessageSquareIcon, PencilIcon } from '../icons';
+import { AlertTriangleIcon, GlobeIcon, LockIcon, MessageSquareIcon, PencilIcon } from '../icons';
 import { DotMenu } from '../menu/DotMenu';
 import { buildChannelMenuItems, buildSafeChannelUrl, formatChannelName } from './ChannelRows';
+import { RowNotifyToggles } from './RowNotifyToggles';
+import { useRowNotify } from './useRowNotify';
 
 export interface ChannelTreeRowProps {
   channel: ChannelSummary;
@@ -27,6 +29,7 @@ export const ChannelTreeRow = memo(function ChannelTreeRow({
 }: ChannelTreeRowProps) {
   const [localNotify, setLocalNotify] = useState<{ id: string; base: number | undefined; enabled: boolean } | null>(null);
   const notifyEnabled = localNotify && localNotify.id === channel.id && localNotify.base === channel.notify_enabled ? localNotify.enabled : channel.notify_enabled !== 0;
+  const rowNotify = useRowNotify({ scope: 'channel', id: channel.id, initialNotify: notifyEnabled, initialSound: channel.sound_enabled !== 0, onReload, onNotice });
   const unread = Math.max(Number(channel.unread_count ?? 0), Number(channel.unread_threads ?? 0));
   const isUnread = unread > 0;
   const name = formatChannelName(channel);
@@ -47,17 +50,17 @@ export const ChannelTreeRow = memo(function ChannelTreeRow({
   const ariaLabel = `Канал ${name}${isUnread ? `, непрочитано ${unread}` : ''}, топиков: ${channel.threads_count}`;
 
   return (
-    <div className={`rail-row channel-item channel-tree-row${isUnread ? ' is-unread' : ''}`} data-row-key={rowKey}>
+    <div className={`rail-row rail-row-grid channel-item channel-tree-row${isUnread ? ' is-unread' : ''}`} data-row-key={rowKey}>
       <button type="button" data-testid={`channel-item-${channel.id}`} className="rail-row__open channel-item__open" title={ariaLabel} aria-label={ariaLabel} onClick={() => onSelect(channel)}>
         <span className="channel-item__icon" aria-hidden="true"><ChannelTypeGlyph type={channel.type} /></span>
         <span className="channel-item__name thread-title">{name}</span>
         {hasDraft && <span className="channel-draft-icon" data-testid={`channel-draft-icon-${channel.id}`} title="Есть черновик" aria-hidden="true"><PencilIcon size={12} aria-hidden /></span>}
         {channel.is_alert ? <span className="alert-badge" title="Alert-канал" aria-hidden="true"><AlertTriangleIcon size={12} aria-hidden /></span> : null}
-        {!notifyEnabled ? <span className="muted-badge" title="Уведомления отключены" aria-hidden="true"><BellOffIcon size={12} aria-hidden /></span> : null}
         {isUnread ? <span className="channel-unread-pill tabular-nums" data-testid={`channel-unread-${channel.id}`}>{unread}</span>
           : <span className="channel-count tabular-nums">{channel.threads_count}</span>}
       </button>
       <div className="rail-row__actions">
+        <RowNotifyToggles rowKey={rowKey} notifyEnabled={rowNotify.notifyEnabled} soundEnabled={rowNotify.soundEnabled} onToggleNotify={rowNotify.toggleNotify} onToggleSound={rowNotify.toggleSound} />
         {rightActionSlot ?? <DotMenu items={menuItems} label={`Меню канала ${name}`} rowKey={rowKey} testId={`channel-dot-menu-${channel.id}`} menuTestId={`channel-dot-menu-surface-${channel.id}`} />}
       </div>
     </div>

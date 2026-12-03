@@ -51,8 +51,8 @@ test('Burst Coalescing: серия <=90с склеена, раскрытие в 
   assert.equal(ctx.db.prepare('SELECT burst_id FROM posts WHERE id=?').get('p5').burst_id, null);
   const recomputed = computeBursts(ctx.db, { windowMs: 1000 });
   assert.equal(recomputed.bursts, 0);
-  assert.equal(groupSeries([{ user_id: 'a', create_at: 0 }, { user_id: 'a', create_at: 90_000 }]).length, 1);
-  assert.equal(groupSeries([{ user_id: 'a', create_at: 0 }, { user_id: 'a', create_at: 90_001 }]).length, 2);
+  assert.equal(groupSeries([{ user_id: 'a', create_at: 0 }, { user_id: 'a', create_at: 120_000 }]).length, 1);
+  assert.equal(groupSeries([{ user_id: 'a', create_at: 0 }, { user_id: 'a', create_at: 120_001 }]).length, 2);
 });
 
 test('импорт JSONL из каталога индекса', (t) => {

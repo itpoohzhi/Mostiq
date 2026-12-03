@@ -1,0 +1,84 @@
+import { useCallback, useEffect, useState } from 'react';
+import { subscribeEvents } from '../api/client';
+import { fetchChannelPosts } from '../api/channelFeed';
+import type { ThreadMessage } from '../api/types';
+
+export interface ReplyTarget {
+  postId: string;
+  threadId: string;
+  author: string;
+  excerpt: string;
+}
+
+export interface UseChannelFeedResult {
+  posts: ThreadMessage[];
+  hasMoreBefore: boolean;
+  loading: boolean;
+  error: string | null;
+  replyTarget: ReplyTarget | null;
+  setReplyTarget: (target: ReplyTarget | null) => void;
+  clearReplyTarget: () => void;
+  reload: () => void;
+}
+
+export function useChannelFeed(channelId: string | null): UseChannelFeedResult {
+  const [posts, setPosts] = useState<ThreadMessage[]>([]);
+  const [hasMoreBefore, setHasMoreBefore] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [replyTarget, setReplyTarget] = useState<ReplyTarget | null>(null);
+  const [nonce, setNonce] = useState(0);
+
+  const reload = useCallback(() => setNonce((n) => n + 1), []);
+  const clearReplyTarget = useCallback(() => setReplyTarget(null), []);
+
+  useEffect(() => {
+    setReplyTarget(null);
+  }, [channelId]);
+
+  useEffect(() => {
+    if (!channelId) {
+      setPosts([]);
+      setHasMoreBefore(false);
+      setError(null);
+      return;
+    }
+    let alive = true;
+    setLoading(true);
+    void fetchChannelPosts(channelId, { limit: 100 })
+      .then((res) => {
+        if (!alive) return;
+        setPosts(Array.isArray(res.posts) ? res.posts : []);
+        setHasMoreBefore(Boolean(res.has_more_before));
+        setError(null);
+      })
+      .catch((err) => {
+        if (alive) setError(err instanceof Error ? err.message : String(err));
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => { alive = false; };
+  }, [channelId, nonce]);
+
+  useEffect(() => {
+    if (!channelId) return undefined;
+    return subscribeEvents((ev) => {
+      const t = ev?.type;
+      if (t !== 'posts.created' && t !== 'thread_updated' && t !== 'threads.updated' && t !== 'reaction.updated') return;
+      const evCh = (ev as { channel_id?: string }).channel_id;
+      if (!evCh || evCh === channelId) reload();
+    });
+  }, [channelId, reload]);
+
+  return {
+    posts,
+    hasMoreBefore,
+    loading,
+    error,
+    replyTarget,
+    setReplyTarget,
+    clearReplyTarget,
+    reload,
+  };
+}

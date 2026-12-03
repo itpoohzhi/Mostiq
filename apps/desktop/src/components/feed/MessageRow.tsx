@@ -20,6 +20,8 @@ export interface MessageRowProps {
   canMarkReply?: boolean;
   onMarkAnswered?: () => void;
   onMarkNoReply?: () => void;
+  onReplyToPost?: (message: ThreadMessage) => void;
+  onOpenReactionPicker?: (message: ThreadMessage) => void;
   threadId?: string | null;
   mmUrl?: string;
   pinned?: boolean;
@@ -41,6 +43,8 @@ export const MessageRow = memo(function MessageRow({
   highlighted = false,
   onMarkAnswered,
   onMarkNoReply,
+  onReplyToPost,
+  onOpenReactionPicker,
   threadId = null,
   mmUrl = '',
   pinned = false,
@@ -67,8 +71,8 @@ export const MessageRow = memo(function MessageRow({
 
   const menuItems = useMemo(() => buildPostMenuItems({
     message, threadId: threadKey, mmUrl, pinned, status: threadStatus, onReload, onNotice,
-    onUndoNotice: emitUndo,
-  }), [message, threadKey, mmUrl, pinned, threadStatus, onReload, onNotice, emitUndo]);
+    onUndoNotice: emitUndo, onReplyToPost, onOpenReactionPicker,
+  }), [message, threadKey, mmUrl, pinned, threadStatus, onReload, onNotice, emitUndo, onReplyToPost, onOpenReactionPicker]);
 
   const handleAnswered = useCallback(() => {
     if (onMarkAnswered) { onMarkAnswered(); return; }

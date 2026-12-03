@@ -23,6 +23,8 @@ const TABLE_OWNERS = Object.freeze({
   triage_state: { owner: 'triage.js' }, mute_rules: { owner: 'anti-noise.js' }, search_visited: { owner: 'visited.js' },
   llm_config: { owner: 'llm.js' }, channel_categories: { owner: 'mm-thread-backfill.js' },
   notification_events: { owner: 'notifications.js', migrations: ['migrations.js'] },
+  reactions: { owner: 'reactions-store.js' },
+  thread_notification_overrides: { owner: 'thread-notify-overrides.js' },
 });
 
 const SPEC_RE = /(?:\b(?:import|export)\s+(?:[^'"\n]*?\bfrom\s+)?|\bimport\s*\(\s*|\brequire\s*\(\s*)['"]([^'"\n]+)['"]/g;

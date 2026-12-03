@@ -1,0 +1,20 @@
+[
+  {"id":"heart","char":"❤️","name":"Красное сердце","keywords":["сердце","любовь","нравится","love"],"category":"symbols"},
+  {"id":"orange_heart","char":"🧡","name":"Оранжевое сердце","keywords":["сердце","тепло"],"category":"symbols"},
+  {"id":"yellow_heart","char":"💛","name":"Жёлтое сердце","keywords":["сердце","дружба"],"category":"symbols"},
+  {"id":"green_heart","char":"💚","name":"Зелёное сердце","keywords":["сердце","сбер","ок"],"category":"symbols"},
+  {"id":"blue_heart","char":"💙","name":"Синее сердце","keywords":["сердце","море"],"category":"symbols"},
+  {"id":"purple_heart","char":"💜","name":"Фиолетовое сердце","keywords":["сердце"],"category":"symbols"},
+  {"id":"white_check_mark","char":"✅","name":"Готово","keywords":["готово","сделано","ок","check","checkmark"],"category":"symbols"},
+  {"id":"heavy_check_mark","char":"✔️","name":"Галочка","keywords":["да","принято","done"],"category":"symbols"},
+  {"id":"x","char":"❌","name":"Крестик / нет","keywords":["нет","отмена","ошибка","no"],"category":"symbols"},
+  {"id":"warning","char":"⚠️","name":"Предупреждение","keywords":["риск","внимание","варнинг"],"category":"symbols"},
+  {"id":"question","char":"❓","name":"Вопрос","keywords":["вопрос","неясно","help"],"category":"symbols"},
+  {"id":"exclamation","char":"❗","name":"Важно","keywords":["срочно","блокер","важно"],"category":"symbols"},
+  {"id":"100","char":"💯","name":"100 баллов","keywords":["сотка","идеально","точняк","hundred"],"category":"symbols"},
+  {"id":"plus1","char":"➕","name":"Плюс","keywords":["плюс","добавить"],"category":"symbols"},
+  {"id":"arrows_counterclockwise","char":"🔄","name":"Обновить","keywords":["синк","повтор","ретрай"],"category":"symbols"},
+  {"id":"checkered_flag","char":"🏁","name":"Финиш","keywords":["финал","сдано","готово"],"category":"flags"},
+  {"id":"triangular_flag_on_post","char":"🚩","name":"Красный флаг","keywords":["блокер","флаг","тревога"],"category":"flags"},
+  {"id":"ru","char":"🇷🇺","name":"Россия","keywords":["рф","россия","ru"],"category":"flags"}
+]
