@@ -1,7 +1,15 @@
+import { useState } from 'react';
 import type { CoreStatus } from '../api';
+import type { PresenceStatus } from '../api/types-presence';
+import { DISPLAY_BRAND_NAME, DISPLAY_BRAND_SUB } from '../lib/displayBrand';
 import { formatCoreStatusLabel } from '../lib/statusLabels';
 import type { UiTheme, UiThemeInput } from '../theme';
 import { TeamSwitcher } from './TeamSwitcher';
+import { StatusMenu } from './status/StatusMenu';
+
+type StatusBridge = {
+  setMyStatus?: (status: string) => Promise<{ ok?: boolean; cancelled?: boolean; status?: PresenceStatus }>;
+};
 
 export interface TopBarProps {
   status: CoreStatus | null;
@@ -24,12 +32,30 @@ export function TopBar({ status, meName, mmUrl, themeStatusText, reloadKey = 0 }
   const cleanMe = (meName || '').replace(/^@+/, '').trim();
   const meLabel = !cleanMe || cleanMe === 'me' ? 'Профиль не определён' : `@${cleanMe}`;
   const coreReady = status?.state === 'ready';
+  const [myStatus, setMyStatus] = useState<PresenceStatus>('offline');
+  const [statusPending, setStatusPending] = useState(false);
+  const [statusError, setStatusError] = useState('');
+  const bridge = window.mostiq as StatusBridge | undefined;
+  const selectStatus = async (next: PresenceStatus) => {
+    if (!bridge?.setMyStatus || statusPending) return;
+    setStatusPending(true);
+    setStatusError('');
+    try {
+      const result = await bridge.setMyStatus(next);
+      if (result.ok && result.status) setMyStatus(result.status);
+      else if (!result.cancelled) setStatusError('Не удалось сменить статус');
+    } catch {
+      setStatusError('Не удалось сменить статус');
+    } finally {
+      setStatusPending(false);
+    }
+  };
 
   return (
     <header className="topbar">
       <div className="topbar-left">
         <span className="brand">
-          <strong>Mostiq</strong> <span className="brand-sub">Мостик</span>
+          <strong>{DISPLAY_BRAND_NAME}</strong> <span className="brand-sub">{DISPLAY_BRAND_SUB}</span>
         </span>
         <span className="core-status" data-testid="core-status">
           <span className={`status-dot status-dot--${coreMeta.tone}`} aria-hidden="true" />
@@ -53,6 +79,8 @@ export function TopBar({ status, meName, mmUrl, themeStatusText, reloadKey = 0 }
         </details>
         <TeamSwitcher coreReady={coreReady} reloadKey={reloadKey} />
         <span className="topbar-me" data-testid="me-indicator">{meLabel}</span>
+        <StatusMenu status={myStatus} onSelectStatus={selectStatus} disabled={!coreReady || !bridge?.setMyStatus || statusPending} />
+        {statusError ? <span role="alert">{statusError}</span> : null}
       </div>
       {themeStatusText ? <span className="sr-only" role="status">{themeStatusText}</span> : null}
     </header>

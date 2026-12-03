@@ -1,4 +1,4 @@
-/* Sber Corporate (light theme with soft green sidebar & corporate accent) */
+/* Sber Corporate (light theme with muted gray sidebar & corporate accent) */
 :root[data-theme="sber-corporate"],
 :root[data-theme="sber"],
 [data-theme-preview="sber-corporate"] {
@@ -62,10 +62,10 @@
   --topbar-toggle-active-fg: #202428;
 
   /* Rail / sidebar */
-  --rail-bg: #f2fbf5;
-  --rail-bg-top: #ffffff;
-  --rail-bg-mid: #f2fbf5;
-  --rail-bg-bottom: #eaf7ee;
+  --rail-bg: #f4f5f7;
+  --rail-bg-top: #f4f5f7;
+  --rail-bg-mid: var(--rail-bg);
+  --rail-bg-bottom: var(--rail-bg);
   --rail-border: #d7ebe0;
   --rail-text: #44505a;
   --rail-text-muted: #546069;

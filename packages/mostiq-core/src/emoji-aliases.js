@@ -31,6 +31,9 @@ export const EMOJI_SHORTCODE_ALIASES = Object.freeze({
   lol: 'joy',
   '100': '100',
   hundred: '100',
+  salute: 'salute',
+  saluting_face: 'salute',
+  '146': '146',
   x: 'x',
   no: 'x',
 });

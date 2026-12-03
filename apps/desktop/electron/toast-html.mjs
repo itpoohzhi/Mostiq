@@ -146,7 +146,7 @@ export function normalizeToastPayload(raw, { now = Date.now() } = {}) {
   const author_name = str(data.author_name ?? data.authorName).trim();
   const rawTitle = author_name && channel_name
     ? `${author_name} · ${channel_name}`
-    : (author_name || channel_name || str(data.title || data.subject).trim() || 'Mostiq');
+    : (author_name || channel_name || str(data.title || data.subject).trim() || 'MostIQ');
   const { names, count, line } = resolveAttachments(data);
   const rawBody = resolveToastBody(data, names, count, thread_title);
   const reason = str(base.reason ?? data.reason).trim().toLowerCase();
@@ -172,7 +172,7 @@ export function normalizeToastPayload(raw, { now = Date.now() } = {}) {
 export function renderToastHtml(raw, themeCss = '', { now = Date.now() } = {}) {
   const p = normalizeToastPayload(raw, { now });
   const metaText = [p.channel_name, p.thread_title].map((v) => str(v).trim()).filter(Boolean).join(' · ');
-  const heading = str(p.author_name).trim() || str(p.title).trim() || 'Mostiq';
+  const heading = str(p.author_name).trim() || str(p.title).trim() || 'MostIQ';
   const textContent = str(p.body).trim() || str(p.thread_title).trim() || heading || 'Новое уведомление';
   const attText = str(p.attachments_line).trim();
   const timeHtml = p.time_label ? `<span class="toast-time">${escapeHtml(p.time_label)}</span>` : '';

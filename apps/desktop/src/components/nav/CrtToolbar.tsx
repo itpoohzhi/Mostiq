@@ -1,6 +1,8 @@
 import type { ThreadsViewMode } from '../../hooks/useThreadSession';
 import { DotMenu } from '../menu/DotMenu';
 import { CrtModeIcon } from './CrtModeIcon';
+import { ThreadFilterTabs, type ThreadFilterMode, type ThreadFilterTabsProps } from './ThreadFilterTabs';
+import { RailSearchField } from './RailSearchField';
 
 const CRT_BAR_STYLE = {
   flexShrink: 0, padding: 'var(--space-2)', display: 'flex', alignItems: 'center', gap: 'var(--space-1)',
@@ -12,15 +14,24 @@ export interface CrtToolbarProps {
   threadsMode: ThreadsViewMode;
   onRefresh: () => void;
   onToggleMode: () => void;
+  threadFilters?: ThreadFilterTabsProps;
+  filter?: ThreadFilterMode;
+  onFilterChange?: (filter: ThreadFilterMode) => void;
+  query?: string;
+  onQueryChange?: (query: string) => void;
 }
 
-export function CrtToolbar({ statusText, refreshing, threadsMode, onRefresh, onToggleMode }: CrtToolbarProps) {
+export function CrtToolbar({
+  statusText, refreshing, threadsMode, onRefresh, onToggleMode,
+  threadFilters, filter, onFilterChange, query, onQueryChange,
+}: CrtToolbarProps) {
   const isCrt = threadsMode === 'crt';
   const modeTitle = isCrt
     ? 'CRT. Показать все локальные треды (не MM CRT)'
     : 'Все локальные треды (не MM CRT). Показать CRT';
 
   return (
+    <>
     <div className="feed-load-more" data-testid="crt-toolbar" style={CRT_BAR_STYLE}>
       <span className="muted-text" data-testid="crt-status" title={statusText || modeTitle}>
         {isCrt ? 'CRT' : 'Локальные'}
@@ -46,5 +57,25 @@ export function CrtToolbar({ statusText, refreshing, threadsMode, onRefresh, onT
         />
       </div>
     </div>
+    {(threadFilters || onFilterChange || filter !== undefined) && (
+      <ThreadFilterTabs
+        value={threadFilters?.value ?? filter ?? 'all'}
+        unreadCount={threadFilters?.unreadCount ?? 0}
+        onChange={threadFilters?.onChange ?? onFilterChange ?? (() => {})}
+      />
+    )}
+    {query !== undefined && onQueryChange && (
+      <RailSearchField
+        query={query}
+        placeholder="Найти канал"
+        ariaLabel="Найти канал"
+        matchedCount={0}
+        totalCount={0}
+        onChange={onQueryChange}
+        onClear={() => onQueryChange('')}
+        onKeyDown={() => {}}
+      />
+    )}
+    </>
   );
 }

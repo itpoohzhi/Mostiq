@@ -23,6 +23,7 @@ import { UX_V6_ROUTES, registerUxV6Routes } from './ux-v6-routes.js';
 import { UX_V7_ROUTES, registerUxV7Routes } from './api-extra-routes.js';
 import { listRepliedChannelThreads } from './channel-feed.js';
 import { queryCrtThreadsPage } from './crt-projection.js';
+import { PRESENCE_ROUTES, registerPresenceRoutes } from './api-presence.js';
 
 export const ROUTES = [
   { method: 'GET', pattern: /^\/api\/v1\/health$/, name: 'health' },
@@ -69,6 +70,7 @@ export const ROUTES = [
   ...CHANNEL_FEED_ROUTES,
   ...UX_V6_ROUTES,
   ...UX_V7_ROUTES,
+  ...PRESENCE_ROUTES,
 ];
 
 export function matchRoute(pathname, method) {
@@ -291,5 +293,6 @@ export function createHandlers(deps) {
     ...registerChannelFeedRoutes(deps),
     ...registerUxV6Routes(deps),
     ...registerUxV7Routes(deps),
+    ...registerPresenceRoutes(deps),
   };
 }

@@ -123,6 +123,10 @@ async function handleRequest(req, res, { handlers, token, clients, deps }) {
   if (match.methodMismatch) return sendJson(res, 405, { error: 'METHOD_NOT_ALLOWED', path: url.pathname });
   const body = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) ? await readJsonBody(req) : {};
   const out = await handlers[match.route.name]({ params: match.params, query: url.searchParams, body, req });
+  if (out && Buffer.isBuffer(out.body)) {
+    res.writeHead(out.status || 200, { ...out.headers, 'x-content-type-options': 'nosniff', 'content-length': out.body.length });
+    return res.end(out.body);
+  }
   return sendJson(res, (out && out.status) || 200, out ? out.body : null);
 }
 

@@ -113,6 +113,7 @@ export default function ThreadOrContext(props: ThreadOrContextProps) {
         messages={detail?.messages ?? []} threadId={selectedId} meUserId={props.meUserId}
         highlightMessageId={props.targetMessageId} scrollNonce={props.scrollNonce} totalPosts={detail?.total_posts}
         hasMoreBefore={detail?.has_more_before} loadingMore={props.loadingMore} canMarkReply={props.canMarkReply}
+        pinned={Boolean(selectedThread?.pinned)} threadStatus={props.threadStatus} onTriageThread={props.onTriage}
         onConnectMm={props.onConnectMm} onMarkAnswered={() => props.onTriage('answered')}
         onMarkNoReply={() => props.onTriage('no_reply_needed')} onLoadMore={props.onLoadMore}
         onReplyToPost={(post) => {

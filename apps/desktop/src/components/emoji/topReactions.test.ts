@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   FALLBACK_TOP8, invalidateTopReactionsCache, loadTopReactions, mergeTopReactions, TOP_REACTIONS_CACHE_KEY, TOP_REACTIONS_URL,
 } from './topReactions';
+import { resolveEmoji } from '../../lib/emojiResolve';
 
 beforeEach(() => {
   const bag = new Map<string, string>();
@@ -75,5 +76,37 @@ describe('top reactions', () => {
 
     await loadTopReactions(fetcher as unknown as typeof fetch);
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+});
+
+// UX v8 (red-фаза, Wave 0): корпоративные реакции :salute:, :100:, :146:.
+describe('corporate reactions :salute: / :100: / :146:', () => {
+  it('resolves :salute: and :100: to unicode glyphs', () => {
+    expect(resolveEmoji(':salute:')).toMatchObject({ kind: 'glyph', char: '🫡' });
+    expect(resolveEmoji(':100:')).toMatchObject({ kind: 'glyph', char: '💯' });
+  });
+
+  it('resolves :146: to the custom badge 146%', () => {
+    expect(resolveEmoji(':146:')).toMatchObject({ kind: 'badge', text: '146%' });
+  });
+
+  it('keeps salute, 100 and 146 in the merged top list without dropping defaults', () => {
+    const names = mergeTopReactions(['salute', '100', '146']);
+    expect(names).toHaveLength(8);
+    expect(names.slice(0, 3)).toEqual(['salute', '100', '146']);
+    expect(new Set(names).size).toBe(8);
+    expect(names).toEqual(expect.arrayContaining(['+1', 'heart']));
+  });
+
+  it('accepts colon-wrapped and aliased names from the endpoint', () => {
+    const names = mergeTopReactions({ reactions: [{ emoji_name: ':salute:' }, { emoji_name: 'hundred' }, { emoji_name: '146' }] });
+    expect(names.slice(0, 3)).toEqual(['salute', '100', '146']);
+  });
+
+  it('exposes the three reactions in the fallback list while keeping eight unique slots', () => {
+    expect(FALLBACK_TOP8).toEqual(expect.arrayContaining(['salute', '100', '146']));
+    expect(FALLBACK_TOP8).toHaveLength(8);
+    expect(new Set(FALLBACK_TOP8).size).toBe(8);
+    expect(FALLBACK_TOP8).toEqual(expect.arrayContaining(['+1', 'heart']));
   });
 });

@@ -101,15 +101,15 @@ test('fetchAndSyncMmCrtThreads: allowlist GET, extended upsert, D/G, unread, COA
   assert.equal(all.crt_source, 'mm_crt');
   assert.equal(all.stale_or_empty, false);
   assert.equal(all.fallback_all_threads, false);
-  // Canonical last_post_at DESC: 9999 (reply_count=0 включён), 5000, 3000, 2000.
-  assert.deepEqual(all.items.map((r) => r.thread_id), ['t_zero_replies', 't_dm_1', 't_gm_a', 't_gm_z']);
+  // CRT требует ответы; при равном last_reply_at порядок задаёт thread_id DESC.
+  assert.deepEqual(all.items.map((r) => r.thread_id), ['t_gm_z', 't_gm_a', 't_dm_1']);
   assert.equal(all.items.find((r) => r.thread_id === 't_dm_1').unread, 3);
 
   const unreadOnly = queryCrtThreadsPage(ctx.db, { filterUnread: true, now: T0 + 100 });
-  assert.deepEqual(unreadOnly.items.map((r) => r.thread_id), ['t_zero_replies', 't_dm_1', 't_gm_z']);
+  assert.deepEqual(unreadOnly.items.map((r) => r.thread_id), ['t_gm_z', 't_dm_1']);
 });
 
-test('CRT orders by last_post_at DESC then thread_id DESC, ignoring later replies', (t) => {
+test('CRT сортирует по last_reply_at DESC независимо от last_post_at', (t) => {
   const ctx = testDb();
   t.after(ctx.close);
   const rows = [
@@ -127,27 +127,28 @@ test('CRT orders by last_post_at DESC then thread_id DESC, ignoring later replie
     [100, 200, 200],
   );
   const page = queryCrtThreadsPage(ctx.db, { now: T0 + 2 });
-  assert.deepEqual(page.items.map((row) => row.thread_id), ['t_c', 't_b', 't_a']);
+  assert.deepEqual(page.items.map((row) => row.thread_id), ['t_c', 't_a', 't_b']);
 });
 
-test('CRT zero last_post_at: tie-breaker строго thread_id DESC без last_reply_at', (t) => {
+test('CRT при нулевом last_post_at сортирует по last_reply_at DESC, затем thread_id DESC', (t) => {
   const ctx = testDb();
   t.after(ctx.close);
   const rows = [
-    { id: 'b', last_post_at: 0, last_reply_at: 100 },
+    { id: 'b', last_post_at: 0, last_reply_at: 200 },
     { id: 'a', last_post_at: 0, last_reply_at: 200 },
+    { id: 'z', last_post_at: 0, last_reply_at: 100 },
   ].map((row) => normalizeCrtThread({
     ...row, channel_id: 'c1', reply_count: 1, is_following: true,
   }, TEAM_ID));
-  assert.deepEqual(rows.map((row) => row.activity_at), [0, 0]);
+  assert.deepEqual(rows.map((row) => row.activity_at), [0, 0, 0]);
   materializeCrtThreads(ctx.db, rows, { now: T0 });
   materializeCrtThreads(ctx.db, rows, { now: T0 + 1 });
   assert.deepEqual(
     ctx.db.prepare('SELECT activity_at FROM mm_crt_threads ORDER BY thread_id').all().map((row) => row.activity_at),
-    [0, 0],
+    [0, 0, 0],
   );
   const page = queryCrtThreadsPage(ctx.db, { now: T0 + 2 });
-  assert.deepEqual(page.items.map((row) => row.thread_id), ['b', 'a']);
+  assert.deepEqual(page.items.map((row) => row.thread_id), ['b', 'a', 'z']);
 });
 
 test('100-страничная устойчивость при фоновом reorder в mm_crt_threads', (t) => {

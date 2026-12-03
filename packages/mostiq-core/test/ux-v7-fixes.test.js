@@ -5,15 +5,15 @@ import { materializeCrtThreads, normalizeCrtThread, queryCrtThreadsPage } from '
 import { upsertMmPost } from '../src/mm-post-upsert.js';
 import { seededDb, testDb, T0 } from './helpers.js';
 
-test('buildInbox(threads & all_threads) и queryCrtThreadsPage включают треды с reply_count = 0', (t) => {
+test('CRT исключает reply_count = 0, включает reply_count = 1; all_threads сохраняет корневые посты', (t) => {
   const ctx = seededDb();
   t.after(ctx.close);
 
   // p6 в seededDb — корневой пост в c_dm без ответов (reply_count = 0).
-  const threadsInbox = buildInbox(ctx.db, { view: 'threads', now: T0 + 1_000_000 });
+  const threadsInbox = buildInbox(ctx.db, { tab: 'threads', now: T0 + 1_000_000 });
   assert.ok(threadsInbox.items.some((item) => item.thread_id === 'p6'));
 
-  const allThreadsInbox = buildInbox(ctx.db, { view: 'all_threads', now: T0 + 1_000_000 });
+  const allThreadsInbox = buildInbox(ctx.db, { tab: 'all_threads', now: T0 + 1_000_000 });
   assert.ok(allThreadsInbox.items.some((item) => item.thread_id === 'p6'));
 
   materializeCrtThreads(ctx.db, [
@@ -30,9 +30,14 @@ test('buildInbox(threads & all_threads) и queryCrtThreadsPage включают 
   ], { now: T0 + 1_000_000 });
 
   const crtPage = queryCrtThreadsPage(ctx.db, { now: T0 + 1_000_000 });
-  const item = crtPage.items.find((row) => row.thread_id === 'p6');
-  assert.ok(item);
-  assert.equal(item.last_post_at, T0 + 500_000);
+  assert.equal(crtPage.items.some((row) => row.thread_id === 'p6'), false);
+  assert.equal(buildInbox(ctx.db, { tab: 'threads', now: T0 + 1_000_000 }).items.some((row) => row.thread_id === 'p6'), false);
+  assert.ok(buildInbox(ctx.db, { tab: 'all_threads', now: T0 + 1_000_000 }).items.some((row) => row.thread_id === 'p6'));
+
+  ctx.db.prepare('UPDATE mm_crt_threads SET reply_count = 1 WHERE thread_id = ?').run('p6');
+  const eligiblePage = queryCrtThreadsPage(ctx.db, { refresh: true, now: T0 + 1_000_001 });
+  assert.ok(eligiblePage.items.some((row) => row.thread_id === 'p6'));
+  assert.ok(buildInbox(ctx.db, { tab: 'threads', now: T0 + 1_000_001 }).items.some((row) => row.thread_id === 'p6'));
 });
 
 test('upsertMmPost синхронизирует mm_crt_threads и crt_page_snapshot при новом посте', (t) => {
@@ -91,8 +96,6 @@ test('upsertMmPost синхронизирует mm_crt_threads и crt_page_snaps
   }, { meId: 'u_me', now: t2 });
 
   const newCrt = ctx.db.prepare('SELECT thread_id, last_post_at, activity_at, unread FROM mm_crt_threads WHERE thread_id = ?').get('th_new');
-  assert.ok(newCrt);
-  assert.equal(newCrt.last_post_at, t2);
-  assert.equal(newCrt.activity_at, t2);
-  assert.equal(newCrt.unread, 1);
+  assert.equal(newCrt, undefined);
+  assert.equal(queryCrtThreadsPage(ctx.db, { refresh: true, now: t2 }).items.some((row) => row.thread_id === 'th_new'), false);
 });

@@ -122,7 +122,7 @@ describe('themes, sidebar modes, message alignment, XSS safety & read-only menus
     const { container, rerender } = render(<MessageFeed messages={msgs} threadId="t1" meUserId="u-me" />);
     expect(screen.queryByTestId('self-unknown-banner')).toBeNull(); const selfOf = (id: string) => container.querySelector(`[data-row-key="${id}"]`)?.getAttribute('data-self');
     expect([selfOf('m1'), selfOf('m2'), selfOf('m3')]).toEqual(['true', 'false', 'unknown']);
-    expect([container.querySelector('img'), container.querySelector('[onerror]')]).toEqual([null, null]); expect(screen.getByText(/<img src=x onerror=alert\(1\)>/)).toBeTruthy();
+    expect([container.querySelector('img[src="x"]'), container.querySelector('[onerror]')]).toEqual([null, null]); expect(screen.getByText(/<img src=x onerror=alert\(1\)>/)).toBeTruthy();
     rerender(<MessageFeed messages={msgs} threadId="t1" meUserId={null} />); expect(screen.getByTestId('self-unknown-banner')).toBeTruthy();
     expect(['m1', 'm2', 'm3'].map(selfOf)).toEqual(['unknown', 'unknown', 'unknown']);
   });
