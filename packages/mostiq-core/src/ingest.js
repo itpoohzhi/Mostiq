@@ -1,11 +1,12 @@
 // RO-импорт: дедупликация по id, автосоздание тредов, пересчёт агрегатов, бурсты, уведомления.
 import { openReadOnlySnapshot, withTransaction, getMeta, setMeta } from './db.js';
-import { normalizeUser, normalizeChannel, normalizePost, normalizeThread, dmPeerId, userDisplayName } from './normalize.js';
+import { normalizeUser, normalizeChannel, normalizePost, normalizeThread } from './normalize.js';
 import { normalizeBundle, readIndexDir, readSnapshot } from './sources.js';
 import { computeBursts, BURST_WINDOW_MS } from './bursts.js';
 import { generateNotifications } from './notifications.js';
 import { resolveIndexPath } from './paths.js';
 import { extractPostMentions, recomputeThreadReplyState } from './reply-state-projector.js';
+import { upsertIngestChannels } from './ingest-channel-upsert.js';
 import { str, num, lower, jsonText, preview } from './util.js';
 
 export function upsertUser(db, u, now) {
@@ -175,27 +176,7 @@ export function ingestSnapshotFast(
           if (!chSeen.has(r.channel_id)) chSeen.set(r.channel_id, r);
         }
       }
-      const chStmt = db.prepare(`INSERT INTO channels(id,team_id,type,name,display_name,resolved_display_name,peer_user_id,is_muted,raw_json,updated_at)
-        VALUES(?,?,?,?,?,?,?,0,'{}',?)
-        ON CONFLICT(id) DO UPDATE SET type=excluded.type, name=excluded.name,
-          display_name=excluded.display_name, resolved_display_name=excluded.resolved_display_name,
-          peer_user_id=excluded.peer_user_id, updated_at=excluded.updated_at`);
-      for (const rawCh of chSeen.values()) {
-        const type = str(rawCh.channel_type || rawCh.type, 'O').toUpperCase();
-        const name = str(rawCh.channel_name || rawCh.name);
-        const display = str(rawCh.channel_display_name || rawCh.display_name);
-        let peer = null;
-        let resolved = display || name || rawCh.channel_id;
-        if (type === 'D') {
-          peer = dmPeerId({ channel_name: name }, resolvedMe) || null;
-          const peerLabel = userDisplayName(usersMap.get(peer));
-          const candidate = (display && lower(display) !== 'me') ? display : peerLabel;
-          resolved = candidate && lower(candidate) !== 'me' ? candidate : (peer ? `ЛС ${peer}` : 'Личные сообщения');
-          if (peer && resolvedMe && peer === resolvedMe) resolved = 'Заметки (вы)';
-        }
-        chStmt.run(str(rawCh.channel_id), str(rawCh.team_id), type, name, display, resolved, peer, now);
-        stats.channels += 1;
-      }
+      stats.channels += upsertIngestChannels(db, { chSeen, usersMap, resolvedMe, now });
     });
 
     const meUsername = resolvedMe ? str(db.prepare('SELECT username FROM users WHERE id = ?').get(resolvedMe)?.username) : '';

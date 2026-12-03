@@ -20,3 +20,17 @@ export async function fetchTeams(signal?: AbortSignal): Promise<WorkspaceTeamSum
       unread_threads: Number(t.unread_threads ?? 0),
     }));
 }
+
+export interface SyncTeamChannelsResult {
+  ok: boolean;
+  channels_synced?: number;
+  truncated?: boolean;
+  error?: string;
+}
+
+export function syncTeamChannels(teamId: string): Promise<SyncTeamChannelsResult> {
+  return apiFetch<SyncTeamChannelsResult>('/mm/sync', {
+    method: 'POST',
+    body: { team_id: teamId },
+  });
+}

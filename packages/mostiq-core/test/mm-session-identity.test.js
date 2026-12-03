@@ -38,7 +38,7 @@ function baseFetch(scenarios) {
     assert.equal(init.method, 'GET');
     if (url.endsWith('/api/v4/users/me')) return scenarios.me();
     if (url.endsWith('/api/v4/users/me/teams')) return scenarios.teams();
-    if (url.endsWith('/api/v4/users/me/teams/team1/channels')) return scenarios.channels();
+    if (url.includes('/api/v4/users/me/teams/team1/channels')) return scenarios.channels();
     if (url.includes('/api/v4/channels/ch1/posts')) return scenarios.posts();
     return new Response('{}', { status: 404 });
   };
@@ -125,7 +125,7 @@ test('delayed A response after clearMmSession returns STALE_SESSION_EPOCH withou
       return usersMe('uA', 'alice');
     }
     if (url.endsWith('/api/v4/users/me/teams')) return teamsList();
-    if (url.endsWith('/api/v4/users/me/teams/team1/channels')) return channelsList();
+    if (url.includes('/api/v4/users/me/teams/team1/channels')) return channelsList();
     if (url.includes('/api/v4/channels/ch1/posts')) {
       await new Promise((r) => setTimeout(r, 40));
       return postsPage({

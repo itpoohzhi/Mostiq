@@ -52,6 +52,11 @@
   --message-divider: color-mix(in srgb, var(--border-default, currentColor) 85%, transparent);
   --bubble-divider-border: color-mix(in srgb, var(--border-default, currentColor) 85%, transparent);
   --bubble-shadow: 0 1px 2px color-mix(in srgb, var(--text-primary, currentColor) 6%, transparent);
+  --zone-hairline: 1px solid var(--border-subtle);
+  --zone-shadow-left-pane: 2px 0 8px -6px rgba(20, 28, 34, 0.14);
+  --zone-shadow-right-pane: -2px 0 8px -6px rgba(20, 28, 34, 0.14);
+  --zone-shadow-header: 0 2px 6px -4px rgba(20, 28, 34, 0.16);
+  --zone-shadow-composer: 0 -2px 8px -6px rgba(20, 28, 34, 0.14);
   --group-gap: 4px;
   --feed-avatar-size: 32px;
   --feed-line-height: 1.45;

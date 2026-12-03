@@ -10,6 +10,7 @@ import './styles/themes/telegram.css';
 import './styles/menu.css';
 import './styles/bubbles.css';
 import './styles.css';
+import './styles/zones.css';
 import './components/nav/rowLayout.css';
 import { initFirstFrameTheme } from './theme';
 import './styles/bubble-density.css';

@@ -1,4 +1,5 @@
 // Единая санитизация отображаемых имён каналов, авторов и тредов (spec §1.4).
+import { formatThreadSubject } from '../components/threadSubject';
 
 export const RAW_DM_RE = /^\S+__\S+$/;
 export const RAW_MM_ID_RE = /^[a-z0-9]{26}$/;
@@ -63,12 +64,11 @@ export function displayAuthorLabel(
 }
 
 export function displayThreadTitle(input: ThreadTitleInput): string {
-  return (
-    cleanDisplayText(input?.passport_title) ||
-    cleanDisplayText(input?.title) ||
-    cleanDisplayText(input?.preview) ||
-    (input?.is_dm ? 'Личный диалог' : 'Тред без заголовка')
-  );
+  const fallback = input?.is_dm ? 'Личный диалог' : 'Тред без заголовка';
+  const source = cleanDisplayText(input?.passport_title)
+    || cleanDisplayText(input?.title)
+    || cleanDisplayText(input?.preview);
+  return source ? formatThreadSubject(source, { maxLen: 64, fallback }) : fallback;
 }
 
 /** Явная метка размещения сообщения: # канал / Группа / ЛС · собеседник. */

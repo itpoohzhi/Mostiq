@@ -2,7 +2,7 @@ import { useMemo, type ReactNode } from 'react';
 import type { ChannelCategory, ChannelSummary } from '../../api';
 import { ChevronIcon } from '../icons';
 import { ChannelTreeRow } from './ChannelTreeRow';
-
+import { sortChannelsAlphabetically } from './channelSort';
 export type TreeFlatRow =
   | { kind: 'category'; key: string; id: string; title: string; collapsed: boolean; count: number }
   | { kind: 'channel'; key: string; categoryId: string; channel: ChannelSummary };
@@ -23,13 +23,13 @@ export function buildTreeRows(
       const ch = byId.get(cid);
       if (ch && !used.has(ch.id)) { used.add(ch.id); items.push(ch); }
     }
-    if (items.length > 0) sections.push({ id: cat.id, title: cat.display_name, collapsedDefault: Boolean(cat.collapsed), items });
+    if (items.length > 0) sections.push({ id: cat.id, title: cat.display_name, collapsedDefault: Boolean(cat.collapsed), items: sortChannelsAlphabetically(items) });
   }
 
   const remaining = channels.filter((ch) => !used.has(ch.id));
   if (remaining.length > 0) {
-    const pubs = remaining.filter((c) => c.type !== 'D' && c.type !== 'G');
-    const dms = remaining.filter((c) => c.type === 'D' || c.type === 'G');
+    const pubs = sortChannelsAlphabetically(remaining.filter((c) => c.type !== 'D' && c.type !== 'G'));
+    const dms = sortChannelsAlphabetically(remaining.filter((c) => c.type === 'D' || c.type === 'G'));
     if (pubs.length > 0) sections.push({ id: 'channels', title: 'Каналы', collapsedDefault: false, items: pubs });
     if (dms.length > 0) sections.push({ id: 'direct_messages', title: 'Личные сообщения', collapsedDefault: false, items: dms });
   }

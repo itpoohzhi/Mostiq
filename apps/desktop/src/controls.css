@@ -202,7 +202,7 @@ button.mention-chip:focus-visible { outline-offset: 0; }
 .style-knob__toggle.is-selected:hover:not(:disabled) { border-color: var(--accent-bar); background: var(--surface-active); color: var(--accent-text); }
 
 .draft-composer { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--border-subtle); padding-top: 6px; flex-shrink: 0; }
-.draft-composer__input { width: 100%; resize: vertical; min-height: 40px; height: 42px; padding: 6px var(--space-2); }
+.draft-composer__input { width: 100%; resize: vertical; min-height: var(--composer-min-h, 112px); max-height: var(--composer-max-h, 320px); height: auto; font-size: var(--composer-font-size, 14px); line-height: var(--composer-line-height, 1.45); overflow-y: auto; padding: 6px var(--space-2); }
 .draft-composer__actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
 .draft-composer__actions button { min-height: 26px; padding: 2px var(--space-3); font-size: 12px; }
 .draft-composer__caption, .draft-composer__status { margin: 0; font-size: 11px; color: var(--text-muted); }
@@ -212,3 +212,10 @@ button.mention-chip:focus-visible { outline-offset: 0; }
 .empty-card.error { border-color: var(--status-danger); background: var(--badge-danger-bg); color: var(--badge-danger-fg); }
 .empty-card p { margin: 0; }
 .empty-hint { font-size: 12px; color: var(--text-muted); }
+
+.micro-toggle { width: var(--micro-hit); height: var(--micro-hit); min-height: var(--micro-hit); padding: 0; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+.micro-toggle svg { width: var(--micro-icon); height: var(--micro-icon); }
+.thread-header-title { flex: 1 1 0%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thread-header-place { flex: 0 0 auto; max-width: 180px; min-height: 24px; padding: 2px var(--space-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thread-header-meta { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-1); margin-left: auto; min-width: 0; flex: 0 0 auto; white-space: nowrap; }
+.thread-header-source, .thread-header-activity, .thread-header-count { flex: 0 0 auto; }

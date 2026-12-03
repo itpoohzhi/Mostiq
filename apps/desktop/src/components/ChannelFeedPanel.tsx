@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import type { ChannelSummary, MentionInteraction } from '../api/types';
+import { resolvePostContext } from '../api/channelFeed';
 import { useChannelFeed } from '../hooks/useChannelFeed';
 import { displayChannelLabel } from '../lib/displayLabel';
 import { ComposerShell } from './ComposerShell';
@@ -13,6 +14,9 @@ export interface ChannelFeedPanelProps {
   mmConnected?: boolean;
   mentionContext?: MentionInteraction;
   onSelectThread?: (threadId: string, focusPostId?: string) => void;
+  onOpenThread?: (threadId: string, focusPostId?: string) => void;
+  aroundPostId?: string;
+  focusPostId?: string;
   onNotice?: (message: string) => void;
   onSent?: () => void;
 }
@@ -24,11 +28,15 @@ export function ChannelFeedPanel({
   mmConnected = true,
   mentionContext,
   onSelectThread,
+  onOpenThread,
+  aroundPostId,
+  focusPostId,
   onNotice,
   onSent,
 }: ChannelFeedPanelProps) {
-  const feed = useChannelFeed(channel.id);
+  const feed = useChannelFeed(channel.id, aroundPostId);
   const [draft, setDraft] = useState('');
+  const [scrolled, setScrolled] = useState(false);
   const label = displayChannelLabel({
     resolved_display_name: channel.display_name,
     channel_name: channel.name,
@@ -36,14 +44,19 @@ export function ChannelFeedPanel({
     kind: channel.type,
   });
   const prefix = channel.type === 'D' ? '@' : '#';
-  const handleJumpToMessage = useCallback((targetId: string) => {
+  const handleJumpToMessage = useCallback(async (targetId: string) => {
     if (!targetId || feed.posts.some((post) => post.id === targetId)) return;
-    onSelectThread?.(targetId, targetId);
-  }, [feed.posts, onSelectThread]);
+    try {
+      const context = await resolvePostContext(targetId);
+      onSelectThread?.(context.thread_id, targetId);
+    } catch {
+      onNotice?.('Сообщение не найдено локально');
+    }
+  }, [feed.posts, onNotice, onSelectThread]);
 
   return (
     <section className="channel-feed-panel" data-testid="channel-feed-panel" style={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: '1 1 auto' }}>
-      <header className="thread-header channel-feed-header" data-testid="channel-feed-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 var(--space-3)', height: 'var(--thread-head-h, 40px)', borderBottom: '1px solid var(--border-subtle)' }}>
+      <header className="thread-header channel-feed-header" data-testid="channel-feed-header" data-scrolled={scrolled ? 'true' : 'false'} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 var(--space-3)', height: 'var(--thread-head-h, 40px)', borderBottom: '1px solid var(--border-subtle)' }}>
         <strong data-testid="channel-feed-title">{prefix} {label.replace(/^[#@]\s*/, '')}</strong>
         <DotMenu
           items={[{ id: 'channel-feed-reload', label: 'Обновить ленту канала', onSelect: feed.reload }]}
@@ -57,6 +70,8 @@ export function ChannelFeedPanel({
         messages={feed.posts}
         threadId={null}
         meUserId={meUserId}
+        highlightMessageId={focusPostId}
+        onScrolledChange={setScrolled}
         hasMoreBefore={feed.hasMoreBefore}
         loadingMore={feed.loading}
         onLoadMore={feed.loadMore}
@@ -74,7 +89,7 @@ export function ChannelFeedPanel({
           document.querySelector<HTMLTextAreaElement>('[data-testid="draft-composer-input"]')?.focus();
         }}
         onReload={feed.reload}
-        onOpenThread={onSelectThread}
+        onOpenThread={onOpenThread ?? onSelectThread}
         onNotice={onNotice}
       />
       <ComposerShell

@@ -3,6 +3,7 @@ import { decide, listMuteRules, replay } from './anti-noise.js';
 import { burstSummaries } from './bursts.js';
 import { listChannelsWithTree, matchChannelTeam, teamThreadJoin } from './channel-tree.js';
 import { queryRepliedThreadRows } from './channel-feed.js';
+import { formatThreadSubject } from './thread-subject.js';
 import { getReactionsByPostIds } from './reactions-store.js';
 import { mergeThreadEffectiveNotify } from './thread-notify-overrides.js';
 import { readMeUserId, resolveSelf } from './identity.js';
@@ -122,12 +123,14 @@ function inboxItem(db, t, decision, triage, { meId = '', includeBursts = false, 
   const focusPostId = resolveInboxFocusPostId(db, t, { mode, meId, meUsername });
   const lastIsMe = Boolean(lastUid && (lastUid === 'me' || (meId && lastUid === meId)));
   const replyDto = buildConsistentReplyDtoFields(replyEval, triage, passport, { lastIsMe });
+  const rawTitle = str(passport && passport.title) || cleanLabel(t.title) || preview(last && last.message, 80) || 'Тред без заголовка';
   return {
     thread_id: t.id, channel_id: t.channel_id, channel_name: channelLabel, resolved_display_name: channelLabel,
     channel_type: channel ? str(channel.type) : '',
     ...mergeThreadEffectiveNotify(db, t.id, effectiveNotify(channel, decision, notifySettings || getNotificationSettings(db))),
     author_id: str(t.author_id), author_name: authorLabel,
-    title: str(passport && passport.title) || cleanLabel(t.title) || preview(last && last.message, 80) || 'Тред без заголовка',
+    title: rawTitle,
+    subject: formatThreadSubject(rawTitle, { maxLen: 96, fallback: isDm ? 'Личный диалог' : 'Тред без заголовка' }),
     title_source: passport ? passport.title_source : 'auto', title_locked: passport ? passport.title_locked : 0,
     ...replyDto, reply_revision: num(triage.reply_revision ?? t.revision, 0),
     snooze_until: triage.snooze_until, pinned: triage.pinned,
@@ -158,10 +161,9 @@ const threadVisible = (decision, triage, { includeHidden, includeDone, now }) =>
 function collectThreadsRows(db, rules, opts, need) {
   const picked = [], tj = teamThreadJoin(db, opts.teamId, 't');
   let cursor = null;
-  const sortExpr = 'COALESCE(NULLIF(t.last_reply_at, 0), t.last_post_at)';
-  const tail = ` ORDER BY ${sortExpr} DESC, t.id DESC LIMIT ?`;
+  const tail = ' ORDER BY t.last_post_at DESC, t.id DESC LIMIT ?';
   const head = db.prepare(`SELECT t.* FROM threads t${tj.joinSql} WHERE t.reply_count > 0${tj.whereSql}${tail}`);
-  const keyset = db.prepare(`SELECT t.* FROM threads t${tj.joinSql} WHERE t.reply_count > 0${tj.whereSql} AND ((${sortExpr} < ?) OR (${sortExpr} = ? AND t.id < ?))${tail}`);
+  const keyset = db.prepare(`SELECT t.* FROM threads t${tj.joinSql} WHERE t.reply_count > 0${tj.whereSql} AND (t.last_post_at < ? OR (t.last_post_at = ? AND t.id < ?))${tail}`);
   for (;;) {
     const batch = cursor ? keyset.all(...tj.args, cursor.ts, cursor.ts, cursor.id, 200) : head.all(...tj.args, 200);
     if (!batch.length) break;
@@ -172,7 +174,7 @@ function collectThreadsRows(db, rules, opts, need) {
       if (picked.length >= need) return picked;
     }
     const last = batch[batch.length - 1];
-    cursor = { ts: num(last.last_reply_at) || num(last.last_post_at), id: last.id };
+    cursor = { ts: num(last.last_post_at), id: last.id };
     if (batch.length < 200) break;
   }
   return picked;
@@ -185,14 +187,14 @@ function buildThreadsInbox(db, { tab = 'threads', now, max, offset, includeHidde
   const filtered = !includeHidden || !includeDone;
   let total, page, hasMore;
   if (hasCrt) {
-    const allCrt = db.prepare(`SELECT t.* FROM mm_crt_threads c JOIN threads t ON t.id = c.thread_id${tj.joinSql} WHERE c.is_following = 1 AND c.reply_count > 0${tj.whereSql} ORDER BY COALESCE(NULLIF(c.last_reply_at,0), c.last_post_at) DESC, c.thread_id DESC`).all(...tj.args);
+    const allCrt = db.prepare(`SELECT t.* FROM mm_crt_threads c JOIN threads t ON t.id = c.thread_id${tj.joinSql} WHERE c.is_following = 1 AND c.reply_count > 0${tj.whereSql} ORDER BY t.last_post_at DESC, t.id DESC`).all(...tj.args);
     total = allCrt.length;
     const mapped = allCrt.map((t) => ({ t, decision: decideRow(rules, t, now), triage: getTriage(db, t.id) })).filter((r) => !filtered || threadVisible(r.decision, r.triage, { includeHidden, includeDone, now }));
     page = mapped.slice(offset, offset + max);
     hasMore = offset + page.length < mapped.length;
   } else {
     total = num(db.prepare(`SELECT COUNT(*) AS c FROM threads t${tj.joinSql} WHERE t.reply_count > 0${tj.whereSql}`).get(...tj.args)?.c);
-    const picked = filtered ? collectThreadsRows(db, rules, { now, includeHidden, includeDone, teamId }, offset + max + 1) : db.prepare(`SELECT t.* FROM threads t${tj.joinSql} WHERE t.reply_count > 0${tj.whereSql} ORDER BY COALESCE(NULLIF(t.last_reply_at, 0), t.last_post_at) DESC, t.id DESC LIMIT ? OFFSET ?`).all(...tj.args, max, offset).map((t) => ({ t, decision: decideRow(rules, t, now), triage: getTriage(db, t.id) }));
+    const picked = filtered ? collectThreadsRows(db, rules, { now, includeHidden, includeDone, teamId }, offset + max + 1) : db.prepare(`SELECT t.* FROM threads t${tj.joinSql} WHERE t.reply_count > 0${tj.whereSql} ORDER BY t.last_post_at DESC, t.id DESC LIMIT ? OFFSET ?`).all(...tj.args, max, offset).map((t) => ({ t, decision: decideRow(rules, t, now), triage: getTriage(db, t.id) }));
     page = filtered ? picked.slice(offset, offset + max) : picked;
     hasMore = filtered ? picked.length > offset + page.length : offset + page.length < total;
   }
@@ -243,24 +245,22 @@ export function threadView(db, threadId, { now = Date.now(), expandBursts = fals
   ensureChannelNotifyColumns(db);
   const t = db.prepare('SELECT * FROM threads WHERE id = ?').get(str(threadId));
   if (!t) return null;
-  const meInfo = getMeInfo(db); const meId = str(meInfo.me_id); const meUsername = str(meInfo.user?.username);
+  const meInfo = getMeInfo(db), meId = str(meInfo.me_id), meUsername = str(meInfo.user?.username);
   const channel = db.prepare('SELECT * FROM channels WHERE id = ?').get(t.channel_id);
   const win = loadThreadWindow(db, t.id, { limit, beforeSeq, afterSeq, aroundSeq, focusPostId });
   const posts = win.posts;
   const replyMetaIndex = enrichReplyMeta(db, posts, { usersById: new Map(posts.map((p) => [str(p.user_id), { display_name: str(p.author_name) }])), includeRootFallback: true });
   const reactionsByPostId = getReactionsByPostIds(db, posts.map((p) => p.id), meId);
   const decision = decide(db, { threadId: t.id, channelId: t.channel_id, userId: t.author_id }, { now });
-  const existingPassport = getPassport(db, t.id);
-  const triage = getTriage(db, t.id);
-  const lastUid = win.tailPost ? str(win.tailPost.user_id) : '';
-  const lastIsMe = Boolean(lastUid && (lastUid === 'me' || (meId && lastUid === meId)));
+  const existingPassport = getPassport(db, t.id), triage = getTriage(db, t.id);
+  const lastUid = win.tailPost ? str(win.tailPost.user_id) : '', lastIsMe = Boolean(lastUid && (lastUid === 'me' || (meId && lastUid === meId)));
   const needsReply = evaluateNeedsReply(db, t, channel, { meId, meUsername, triage, passport: existingPassport, lastUid, now });
   const cleanChannel = cleanLabel(resolveChannelDisplay(db, channel, meId, cleanLabel(str(posts[0]?.author_name)))) || (str(channel?.type) === 'D' ? 'Личные сообщения' : 'Канал');
   const passport = buildAutoPassport(db, t, channel, posts, { meId, meLabel: userDisplayName(meInfo.user), replyEval: needsReply, triage, existing: existingPassport, channelDisplay: cleanChannel });
   return {
-    thread: mapThread(t),
+    thread: { ...mapThread(t), subject: passport.subject, locked: num(passport.title_locked, 0) },
     channel: channel ? { id: channel.id, type: channel.type, name: str(channel.type) === 'D' ? cleanChannel : channel.name, resolved_display_name: cleanChannel, ...mergeThreadEffectiveNotify(db, t.id, { notify_enabled: num(channel.notify_enabled, 1), sound_enabled: num(channel.sound_enabled, 0), is_alert: num(channel.is_alert, 0) }) } : null,
-    passport, triage, decision, needs_reply: needsReply, last_is_me: lastIsMe,
+    passport: { ...passport, locked: num(passport.title_locked, 0) }, triage, decision, needs_reply: needsReply, last_is_me: lastIsMe,
     items: collapsePosts(posts, expandBursts, meId, replyMetaIndex, win.focusBurstId, reactionsByPostId),
     posts_count: win.totalPosts, window_count: posts.length, oldest_seq: win.oldestSeq, newest_seq: win.newestSeq,
     has_more_before: win.hasMoreBefore, has_more_after: win.hasMoreAfter, focus_post_id: win.focusPostId, focus_found: win.focusFound,

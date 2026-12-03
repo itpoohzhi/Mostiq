@@ -66,25 +66,26 @@ function queryNeedsReplyFallback(db, { meId, meUsername, afterActivity, afterId,
   return picked;
 }
 
-export function queryNeedsReplyRows(db, { meId = '', meUsername = '', afterActivity = null, afterId = '', limit = 200 } = {}) {
+export function queryNeedsReplyRows(db, { meId = '', meUsername = '', afterLastPostAt = null, afterActivity = null, afterId = '', limit = 200 } = {}) {
   const uid = str(meId);
   if (!uid) return [];
   const max = clampInt(limit, 1, 500, 200);
   const uname = str(meUsername);
+  const cursorActivity = afterLastPostAt ?? afterActivity;
   if (!hasTable(db, 'thread_reply_state')) {
-    return queryNeedsReplyFallback(db, { meId: uid, meUsername: uname, afterActivity, afterId, max });
+    return queryNeedsReplyFallback(db, { meId: uid, meUsername: uname, afterActivity: cursorActivity, afterId, max });
   }
   ensureReplyStateProjected(db, uid, uname);
-  const hasCursor = afterActivity !== null && afterActivity !== undefined;
-  const ts = hasCursor ? num(afterActivity, 0) : 0;
+  const hasCursor = cursorActivity !== null && cursorActivity !== undefined;
+  const ts = hasCursor ? num(cursorActivity, 0) : 0;
   const id = str(afterId);
-  const cursorSql = hasCursor ? 'AND (trs.activity_at < ? OR (trs.activity_at = ? AND trs.thread_id < ?))' : '';
+  const cursorSql = hasCursor ? 'AND (t.last_post_at < ? OR (t.last_post_at = ? AND t.id < ?))' : '';
   const args = hasCursor ? [ts, ts, id, max] : [max];
   return db.prepare(`SELECT t.*, trs.activity_at AS activity_at, trs.answered_at AS answered_at, trs.revision AS revision
     FROM thread_reply_state trs
     JOIN threads t ON t.id = trs.thread_id
     WHERE trs.needs_reply = 1 ${cursorSql}
-    ORDER BY trs.activity_at DESC, trs.thread_id DESC
+    ORDER BY t.last_post_at DESC, t.id DESC
     LIMIT ?`).all(...args);
 }
 

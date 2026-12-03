@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { popoverManager, restoreMenuFocus, type PopoverCloseReason } from './popoverManager';
 import { MenuSurface, type MenuActionItem, type MenuItem, type MenuSeparatorItem } from './MenuSurface';
+import { usePointAnchor } from './usePointAnchor';
 import type { MenuPlacement } from './useAnchoredMenu';
 
 export type { MenuActionItem, MenuItem, MenuSeparatorItem };
@@ -10,7 +11,8 @@ export interface DotMenuProps {
   postId?: string | null; rowKey?: string | null; rowRef?: RefObject<HTMLElement | null>;
   ownerScrollRef?: RefObject<HTMLElement | null>; bindRowContextMenu?: boolean; disabled?: boolean;
   className?: string; menuClassName?: string; testId?: string; menuTestId?: string;
-  triggerContent?: ReactNode; onOpenChange?: (open: boolean, reason?: PopoverCloseReason) => void;
+  triggerContent?: ReactNode; headerSlot?: ReactNode;
+  onOpenChange?: (open: boolean, reason?: PopoverCloseReason) => void;
 }
 
 const ROW_SELECTOR = '[data-row-key], [data-message-id], [data-post-id], .rail-row, .message, .feed-row';
@@ -23,19 +25,14 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 function DotsIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <circle cx="5" cy="12" r="2" />
-      <circle cx="12" cy="12" r="2" />
-      <circle cx="19" cy="12" r="2" />
-    </svg>
-  );
+  return <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /></svg>;
 }
 
 export function DotMenu(props: DotMenuProps) {
   const {
     items, label, placement = 'bottom-end', postId = null, rowKey = null, rowRef, ownerScrollRef,
-    bindRowContextMenu = true, disabled = false, className, menuClassName, testId, menuTestId, triggerContent, onOpenChange,
+    bindRowContextMenu = true, disabled = false, className, menuClassName, testId, menuTestId,
+    triggerContent, headerSlot, onOpenChange,
   } = props;
   const menuId = `mostiq-dot-menu-${useId()}`;
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -48,13 +45,15 @@ export function DotMenu(props: DotMenuProps) {
   const [open, setOpen] = useState(false);
   const [initialFocus, setInitialFocus] = useState<'first' | 'last'>('first');
   const identityRef = useRef({ postId, rowKey });
+  const { anchorMode, pointRect, openFromContextMenu, openFromTrigger } = usePointAnchor();
 
-  const openMenu = useCallback((focus: 'first' | 'last' = 'first') => {
+  const openMenu = useCallback((focus: 'first' | 'last' = 'first', point?: { x: number; y: number }) => {
     if (disabledRef.current || itemsRef.current.length === 0) return;
+    if (point) openFromContextMenu(point.x, point.y); else openFromTrigger();
     setInitialFocus(focus);
     setOpen(true);
     onOpenChangeRef.current?.(true);
-  }, []);
+  }, [openFromContextMenu, openFromTrigger]);
 
   const handleClose = useCallback((reason: PopoverCloseReason) => {
     setOpen(false);
@@ -72,9 +71,7 @@ export function DotMenu(props: DotMenuProps) {
   useEffect(() => {
     const prev = identityRef.current;
     identityRef.current = { postId, rowKey };
-    if (open && (prev.postId !== postId || prev.rowKey !== rowKey)) {
-      popoverManager.close(menuId, 'programmatic', { restoreFocus: false });
-    }
+    if (open && (prev.postId !== postId || prev.rowKey !== rowKey)) popoverManager.close(menuId, 'programmatic', { restoreFocus: false });
   }, [open, menuId, postId, rowKey]);
 
   useEffect(() => {
@@ -86,12 +83,11 @@ export function DotMenu(props: DotMenuProps) {
       const selected = typeof window !== 'undefined' ? window.getSelection()?.toString() : '';
       if (selected && selected.trim().length > 0) return;
       event.preventDefault(); event.stopPropagation();
-      openMenu('first');
+      openMenu('first', { x: event.clientX, y: event.clientY });
     };
     const onRowKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || !isContextMenuKey(event) || isEditableTarget(event.target)) return;
-      event.preventDefault(); event.stopPropagation();
-      openMenu('first');
+      event.preventDefault(); event.stopPropagation(); openMenu('first');
     };
     rowEl.addEventListener('contextmenu', onRowContextMenu);
     rowEl.addEventListener('keydown', onRowKeyDown);
@@ -109,29 +105,15 @@ export function DotMenu(props: DotMenuProps) {
   const handleTriggerContextMenu = (event: ReactMouseEvent<HTMLButtonElement>) => {
     if (disabled || items.length === 0) return;
     event.preventDefault(); event.stopPropagation();
-    openMenu('first');
+    openMenu('first', { x: event.clientX, y: event.clientY });
   };
 
   return (
     <>
-      <button
-        ref={triggerRef}
-        type="button"
-        className={className ? `dot-trigger ${className}` : 'dot-trigger'}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        aria-label={label}
-        title={label}
-        disabled={disabled}
-        data-testid={testId}
-        onClick={handleTriggerClick}
-        onKeyDown={handleTriggerKeyDown}
-        onContextMenu={handleTriggerContextMenu}
-      >
+      <button ref={triggerRef} type="button" className={className ? `dot-trigger ${className}` : 'dot-trigger'} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined} aria-label={label} title={label} disabled={disabled} data-testid={testId} onClick={handleTriggerClick} onKeyDown={handleTriggerKeyDown} onContextMenu={handleTriggerContextMenu}>
         {triggerContent ?? <DotsIcon />}
       </button>
-      <MenuSurface id={menuId} open={open} items={items} label={label} triggerRef={triggerRef} placement={placement} postId={postId} rowKey={rowKey} ownerScrollRef={ownerScrollRef} initialFocus={initialFocus} className={menuClassName} testId={menuTestId} onClose={handleClose} />
+      <MenuSurface id={menuId} open={open} items={items} label={label} triggerRef={triggerRef} anchorRect={pointRect} anchorMode={anchorMode} placement={anchorMode === 'point' ? undefined : placement} postId={postId} rowKey={rowKey} ownerScrollRef={ownerScrollRef} initialFocus={initialFocus} className={menuClassName} testId={menuTestId} headerSlot={headerSlot} onClose={handleClose} />
     </>
   );
 }

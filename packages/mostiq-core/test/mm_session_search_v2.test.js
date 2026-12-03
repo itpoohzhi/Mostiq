@@ -34,7 +34,7 @@ test('mm-session stores token 0600, blocks write methods, restores and syncs rea
     if (url.endsWith('/api/v4/users/me/teams')) {
       return new Response(JSON.stringify([{ id: 'team1', name: 'sberdevices' }]), { status: 200 });
     }
-    if (url.endsWith('/api/v4/users/me/teams/team1/channels')) {
+    if (url.includes('/api/v4/users/me/teams/team1/channels')) {
       return new Response(JSON.stringify([{ id: 'ch1', type: 'O', name: 'devops', display_name: 'DevOps' }]), { status: 200 });
     }
     if (url.includes('/api/v4/channels/ch1/posts')) {
@@ -115,7 +115,7 @@ test('mm-session rejects 401 without persisting token, blocks origin switch with
   const okFetch = async (url) => {
     if (url.endsWith('/api/v4/users/me')) return new Response(JSON.stringify({ id: 'u2', username: 'bob' }), { status: 200 });
     if (url.endsWith('/api/v4/users/me/teams')) return new Response(JSON.stringify([{ id: 't1' }]), { status: 200 });
-    if (url.endsWith('/api/v4/users/me/teams/t1/channels')) return new Response(JSON.stringify([{ id: 'c1', name: 'ch', display_name: 'Ch' }]), { status: 200 });
+    if (url.includes('/api/v4/users/me/teams/t1/channels')) return new Response(JSON.stringify([{ id: 'c1', name: 'ch', display_name: 'Ch' }]), { status: 200 });
     if (url.includes('/api/v4/channels/c1/posts')) {
       return new Response(JSON.stringify({
         order: ['p2', 'p1'],

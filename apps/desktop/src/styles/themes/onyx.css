@@ -121,6 +121,11 @@
   --radius-modal: 8px;
   --radius-pill: 12px;
   --shadow-card: none;
+  --zone-hairline: 1px solid rgba(235, 237, 240, 0.16);
+  --zone-shadow-left-pane: 2px 0 10px -5px rgba(0, 0, 0, 0.42);
+  --zone-shadow-right-pane: -2px 0 10px -5px rgba(0, 0, 0, 0.42);
+  --zone-shadow-header: 0 2px 8px -3px rgba(0, 0, 0, 0.46);
+  --zone-shadow-composer: 0 -2px 10px -5px rgba(0, 0, 0, 0.42);
   --shadow-raised: 0 2px 8px rgba(0, 0, 0, 0.36);
   --shadow-modal: 0 18px 40px rgba(0, 0, 0, 0.52);
   --shadow-focus: 0 0 0 3px rgba(110, 160, 255, 0.32);
