@@ -18,6 +18,12 @@ describe('railFilter (REQ-03)', () => {
     expect(hit.channels.map((c) => c.id)).toEqual(['c2']);
     expect(hit.categories[0].channel_ids).toEqual(['c2']);
     expect(hit.derivedExpandedIds.has('cat1')).toBe(true);
+
+    const catHit = filterChannelTree(channels, cats, 'избранное');
+    expect(catHit.categories.map((c) => c.id)).toEqual(['cat1']);
+    expect(catHit.categories[0].channel_ids).toEqual(['c1', 'c2']);
+    expect(catHit.channels.map((c) => c.id)).toEqual(['c1', 'c2']);
+    expect(catHit.derivedExpandedIds.has('cat1')).toBe(true);
   });
 
   it('filters threads list by title, preview, channel or id', () => {

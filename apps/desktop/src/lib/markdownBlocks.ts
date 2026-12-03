@@ -8,6 +8,7 @@ export type MarkdownBlock =
   | { kind: 'list'; ordered: boolean; items: InlineNode[][] }
   | { kind: 'paragraph'; nodes: InlineNode[] };
 
+const MAX_MARKDOWN_INPUT_CHARS = 64 * 1024;
 const HEADING_RE = /^(#{1,6})\s+(.+)$/;
 const QUOTE_RE = /^>\s?(.*)$/;
 const UL_RE = /^[-*+]\s+(.+)$/;
@@ -20,6 +21,9 @@ export function parseMarkdownBlocks(
 ): MarkdownBlock[] {
   const normalized = (typeof text === 'string' ? text : '').replace(/\r\n?/g, '\n');
   if (!normalized.trim()) return [];
+  if (normalized.length > MAX_MARKDOWN_INPUT_CHARS) {
+    return [{ kind: 'paragraph', nodes: [{ kind: 'text', text: normalized }] }];
+  }
   const lines = normalized.split('\n');
   const blocks: MarkdownBlock[] = [];
   let i = 0;
@@ -82,11 +86,36 @@ export function parseMarkdownBlocks(
   return blocks;
 }
 
+function stripTripleBacktickFences(text: string): string {
+  let out = '';
+  let pos = 0;
+  while (pos < text.length) {
+    const open = text.indexOf('```', pos);
+    if (open === -1) {
+      out += text.slice(pos);
+      break;
+    }
+    out += text.slice(pos, open);
+    const closeAfter = open + 3;
+    const close = text.indexOf('```', closeAfter);
+    if (close === -1) {
+      out += text.slice(open);
+      break;
+    }
+    const nl = text.indexOf('\n', closeAfter);
+    const bodyStart = nl !== -1 && nl < close ? nl + 1 : closeAfter;
+    out += ` ${text.slice(bodyStart, close)} `;
+    pos = close + 3;
+  }
+  return out;
+}
+
 export function stripMarkdownBlocksToInlineText(rawText: string): string {
-  const s = (typeof rawText === 'string' ? rawText : '').replace(/\r\n?/g, '\n');
+  const raw = typeof rawText === 'string' ? rawText : '';
+  const capped = raw.length > MAX_MARKDOWN_INPUT_CHARS ? raw.slice(0, MAX_MARKDOWN_INPUT_CHARS) : raw;
+  const s = capped.replace(/\r\n?/g, '\n');
   if (!s) return '';
-  return s
-    .replace(/```[^\n]*\n?([\s\S]*?)```/g, ' $1 ')
+  return stripTripleBacktickFences(s)
     .split('\n')
     .map((line) => line.replace(/^\s*(?:#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)/, '').trim())
     .filter((line) => line !== '`')

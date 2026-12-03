@@ -10,4 +10,14 @@ describe('markdownCompact (REQ-01)', () => {
     expect(nodes.some((n) => n.kind === 'link' && n.text === 'TPDZO-83344')).toBe(true);
     expect(nodes.some((n) => n.kind === 'text' && n.text.includes('Уточнение'))).toBe(true);
   });
+
+  it('caps and strips huge unclosed triple-backtick input in linear time without ReDoS', () => {
+    const start = Date.now();
+    const evil = '```' + 'a'.repeat(200_000);
+    const nodes = parseCompactMarkdown(evil);
+    const elapsedMs = Date.now() - start;
+    expect(elapsedMs).toBeLessThan(250);
+    expect(nodes).toHaveLength(1);
+    expect(nodes[0].kind).toBe('text');
+  });
 });

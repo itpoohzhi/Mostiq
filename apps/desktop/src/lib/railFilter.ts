@@ -43,6 +43,7 @@ export function filterChannelTree(
     }
   }
   const derivedExpandedIds = new Set<string>();
+  const visibleChannelIds = new Set(matchedChannelIds);
   const filteredCats: ChannelCategory[] = [];
   for (const cat of categories) {
     const catMatched = matchesFilterTokens(tokens, [cat.display_name, cat.id]);
@@ -50,11 +51,14 @@ export function filterChannelTree(
       ? cat.channel_ids.filter((id) => byId.has(id))
       : cat.channel_ids.filter((id) => matchedChannelIds.has(id));
     if (!matchingIds.length) continue;
+    if (catMatched) {
+      for (const id of matchingIds) visibleChannelIds.add(id);
+    }
     derivedExpandedIds.add(cat.id);
     filteredCats.push({ ...cat, channel_ids: matchingIds });
   }
   return {
-    channels: channels.filter((c) => matchedChannelIds.has(c.id)),
+    channels: channels.filter((c) => visibleChannelIds.has(c.id)),
     categories: filteredCats,
     derivedExpandedIds,
   };
