@@ -62,11 +62,11 @@
   justify-content: space-between;
   gap: var(--space-2);
 }
+.composer-actions-left,
 .composer-actions-right {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  margin-left: auto;
 }
 .composer-link-popover {
   display: flex;
@@ -78,4 +78,4 @@
   background: var(--surface-raised);
 }
 .composer-link-popover input { flex: 1 1 140px; min-width: 120px; font-size: 12px; padding: 4px 6px; }
-.composer-hint { font-size: 11px; color: var(--text-muted); }
+.composer-hint { font-size: 11px; color: var(--text-muted); margin-left: auto; text-align: right; }

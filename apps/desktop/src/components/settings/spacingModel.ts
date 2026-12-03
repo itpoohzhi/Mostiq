@@ -16,10 +16,33 @@ export const SPACING_SPECS: readonly SpacingSpec[] = Object.freeze([
 ]);
 
 export const DENSITY_DEFAULT_SPACING: Readonly<Record<UiDensity, Record<SpacingSpec['key'], number>>> = Object.freeze({
-  compact: { '--feed-gap': 10, '--group-gap': 2, '--bubble-pad-y': 4, '--bubble-pad-x': 8 },
-  cozy: { '--feed-gap': 18, '--group-gap': 4, '--bubble-pad-y': 8, '--bubble-pad-x': 12 },
-  roomy: { '--feed-gap': 30, '--group-gap': 8, '--bubble-pad-y': 14, '--bubble-pad-x': 16 },
+  compact: { '--feed-gap': 10, '--group-gap': 2, '--bubble-pad-y': 3, '--bubble-pad-x': 7 },
+  cozy: { '--feed-gap': 18, '--group-gap': 4, '--bubble-pad-y': 5, '--bubble-pad-x': 9 },
+  roomy: { '--feed-gap': 30, '--group-gap': 8, '--bubble-pad-y': 8, '--bubble-pad-x': 12 },
 });
+
+export const MESSAGE_FONT_SIZE_SPEC = Object.freeze({
+  key: '--message-font-size',
+  testId: 'font-size-slider',
+  label: 'Размер текста сообщений',
+  min: 12,
+  max: 22,
+});
+
+const DENSITY_DEFAULT_FONT_SIZE: Readonly<Record<UiDensity, number>> = Object.freeze({
+  compact: 14,
+  cozy: 15,
+  roomy: 16,
+});
+
+export function resolveMessageFontSize(density: UiDensity, overrides: Record<string, string> = {}): number {
+  const raw = overrides[MESSAGE_FONT_SIZE_SPEC.key];
+  const parsed = raw ? Number.parseInt(raw, 10) : NaN;
+  if (Number.isFinite(parsed) && parsed >= MESSAGE_FONT_SIZE_SPEC.min && parsed <= MESSAGE_FONT_SIZE_SPEC.max) {
+    return parsed;
+  }
+  return DENSITY_DEFAULT_FONT_SIZE[density] ?? DENSITY_DEFAULT_FONT_SIZE.cozy;
+}
 
 export function resolveSpacingValues(density: UiDensity, overrides: Record<string, string> = {}) {
   const defaults = DENSITY_DEFAULT_SPACING[density] ?? DENSITY_DEFAULT_SPACING.cozy;

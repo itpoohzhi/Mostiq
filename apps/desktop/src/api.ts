@@ -17,6 +17,7 @@ import {
   setTriage,
   updatePassport,
 } from './api/threads';
+import { resolvePostContext } from './api/channelFeed';
 import {
   clearSearchVisited,
   fetchSearchVisited,
@@ -59,6 +60,7 @@ export const api = {
   resolveUsers: resolveMentionUsers,
   channels: fetchChannels,
   channelThreads: fetchChannelThreads,
+  resolvePostContext,
   thread: fetchThread,
   search: searchMessages,
   passport: fetchPassport,

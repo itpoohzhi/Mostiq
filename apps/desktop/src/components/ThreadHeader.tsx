@@ -1,7 +1,7 @@
 import type { ExtendedPassport } from '../api';
-import { displayChannelLabel, displayThreadTitle } from '../lib/displayLabel';
+import { displayThreadTitle, formatPlaceBadge } from '../lib/displayLabel';
 import { formatThreadStatusLabel } from '../lib/statusLabels';
-import { AlertTriangleIcon, BellOffIcon, HashIcon, LockIcon, MessageSquareIcon, UnlockIcon } from './icons';
+import { AlertTriangleIcon, BellOffIcon, LockIcon, UnlockIcon } from './icons';
 import { DotMenu } from './menu/DotMenu';
 import { buildThreadMenuItems } from './menu/threadMenuItems';
 import type { ThreadMenuAction, UndoNoticeFn } from './menu/menuActions';
@@ -15,6 +15,7 @@ export interface ThreadHeaderProps {
   onTriage?: (action: ThreadMenuAction) => void;
   onSummarize?: () => void; onOpenPassport: () => void;
   onSavePassport?: (patch: Record<string, unknown>) => void; onExplain?: () => void;
+  onOpenChannel?: (channelId: string) => void;
   mmUrl?: string; postId?: string; channelId?: string; userId?: string;
   pinned?: boolean; channelNotifyEnabled?: boolean; quoteAuthor?: string; quoteText?: string;
   onReload?: () => void; onNotice?: (message: string) => void; onUndoNotice?: UndoNoticeFn;
@@ -34,11 +35,13 @@ export default function ThreadHeader(props: ThreadHeaderProps) {
 
   const locked = Boolean(passport.title_locked);
   const title = displayThreadTitle({ passport_title: passport.title, is_dm: passport.is_dm });
-  const place = displayChannelLabel(passport);
+  const place = formatPlaceBadge(passport);
   const statusMeta = formatThreadStatusLabel(passport.status);
   const explainText = resolveTriageExplainText({ status: passport.status, lastIsMe, needsReplyReason });
   const alertActive = Boolean(isAlert ?? passport.is_alert);
   const mutedActive = Boolean(isMuted ?? passport.is_muted);
+  const targetChannelId = props.channelId || passport.channel_id || '';
+  const canOpenChannel = Boolean(targetChannelId && props.onOpenChannel);
   const menuItems = buildThreadMenuItems({
     threadId: passport.thread_id, mmUrl: props.mmUrl, postId: props.postId, llmAvailable, llmStatusReason,
     channelId: props.channelId ?? passport.channel_id ?? '', userId: props.userId, pinned: props.pinned,
@@ -58,9 +61,16 @@ export default function ThreadHeader(props: ThreadHeaderProps) {
           {locked ? <LockIcon size={14} /> : <UnlockIcon size={14} />}
         </button>
         <strong className="thread-header-title" data-testid="thread-header-title" title={title}>{title}</strong>
-        <span className="thread-header-place" data-testid="thread-header-place">
-          {passport.is_dm ? <MessageSquareIcon size={12} /> : <HashIcon size={12} />}<span>{place}</span>
-        </span>
+        <button
+          type="button"
+          className="thread-header-place thread-header-place-btn"
+          data-testid="thread-header-place"
+          disabled={!canOpenChannel}
+          title={canOpenChannel ? `Перейти в ${place}` : place}
+          onClick={() => { if (canOpenChannel) props.onOpenChannel?.(targetChannelId); }}
+        >
+          {place}
+        </button>
         {isCriticalThreadStatus(passport.status) ? (
           <span className={`status-pill status-pill--${statusMeta.tone}`} data-testid="thread-status-badge" title={explainText}>
             {statusMeta.label}

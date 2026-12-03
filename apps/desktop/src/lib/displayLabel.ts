@@ -70,3 +70,19 @@ export function displayThreadTitle(input: ThreadTitleInput): string {
     (input?.is_dm ? 'Личный диалог' : 'Тред без заголовка')
   );
 }
+
+/** Явная метка размещения сообщения: # канал / Группа / ЛС · собеседник. */
+export function formatPlaceBadge(input: ChannelLabelInput | string | null | undefined): string {
+  const label = displayChannelLabel(input);
+  if (typeof input === 'string' || !input) return `# ${label}`;
+  const kind = typeof input.kind === 'string' ? input.kind.trim().toLowerCase() : '';
+  const isDm =
+    Boolean(input.is_dm) ||
+    kind === 'dm' ||
+    kind === 'd' ||
+    kind === 'direct' ||
+    (typeof input.channel_name === 'string' && RAW_DM_RE.test(input.channel_name.trim()));
+  if (isDm) return label === 'Личные сообщения' ? label : `ЛС · ${label}`;
+  if (kind === 'g' || kind === 'group') return `Группа · ${label}`;
+  return `# ${label.replace(/^#\s*/, '')}`;
+}

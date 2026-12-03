@@ -67,6 +67,7 @@ export interface ChannelCategory {
 export interface PostReactionSummary { emoji_name: string; count: number; me: boolean; users?: string[]; first_at?: number; }
 export interface ThreadSummary {
   id: string; title: string; channel_id?: string | null; channel_name?: string | null; resolved_display_name?: string | null;
+  channel_type?: string | null;
   is_dm?: boolean; unread?: number; unread_count?: number; reply_count?: number;
   notify_enabled?: number | boolean | null; sound_enabled?: number | boolean | null; is_alert?: number | boolean | null;
   status?: string; triage_status?: string; pinned?: boolean; muted?: boolean;
@@ -160,12 +161,18 @@ export type ThreadView = ThreadDetail;
 export interface MentionInteraction {
   /** Кэш локального справочника пользователей (useUsersDirectory). */
   users: DirectoryUser[];
+  /** Кэш каналов для перекрёстных ссылок #канал / ~канал. */
+  channels?: ChannelSummary[];
   /** Локальный fallback GET /api/v1/users/resolve?q=... при промахе кэша (0 MM calls). */
   resolveUsers?: (q: string) => Promise<DirectoryUser[]>;
   /** «Найти сообщения»: локальный GET /api/v1/search?q=@username. */
   onSearchMention: (user: DirectoryUser) => void;
   /** «Открыть ЛС»: переключение на локальный dm_channel_id. */
   onOpenDm?: (user: DirectoryUser) => void;
+  /** Переход в локальный канал по id или slug (#канал). */
+  onOpenChannel?: (channelIdOrSlug: string) => void;
+  /** Переход в тред по ссылке /pl/<postId> с безопасным внешним fallback. */
+  onOpenPostLink?: (postId: string, externalUrl: string) => void;
 }
 
 export interface SearchHit {

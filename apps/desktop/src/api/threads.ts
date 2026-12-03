@@ -1,15 +1,7 @@
 import { apiFetch } from './client';
 import type {
-  ChannelCategory,
-  ChannelSummary,
-  ExplainResult,
-  MeInfo,
-  Passport,
-  TabKey,
-  ThreadDetail,
-  ThreadMessage,
-  ThreadPassport,
-  ThreadSummary,
+  ChannelCategory, ChannelSummary, ExplainResult, MeInfo, Passport,
+  TabKey, ThreadDetail, ThreadMessage, ThreadPassport, ThreadSummary,
 } from './types';
 
 const enc = encodeURIComponent;
@@ -37,6 +29,7 @@ function normalizeSummary(value: Record<string, unknown>): ThreadSummary {
     channel_id: value.channel_id ? String(value.channel_id) : null,
     channel_name: value.channel_name ? String(value.channel_name) : null,
     resolved_display_name: value.resolved_display_name ? String(value.resolved_display_name) : null,
+    channel_type: value.channel_type ? String(value.channel_type) : null,
     is_dm: value.channel_type === 'D' || Boolean(value.is_dm),
     status: value.status ? String(value.status) : undefined,
     triage_status: String(value.triage_status ?? value.status ?? 'needs_reply'),

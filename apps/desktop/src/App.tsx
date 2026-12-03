@@ -12,6 +12,7 @@ import { UNDO_WINDOW_MS, type UndoNotice, type UndoNoticeFn } from './components
 import { buildThreadMenuItems } from './components/menu/threadMenuItems';
 import type { ChannelSettings } from './components/SettingsPanel';
 import { useLlmAvailability } from './hooks/useLlmAvailability';
+import { useCrossLinkNav } from './hooks/useCrossLinkNav';
 import { useThreadSession } from './hooks/useThreadSession';
 import { useUiSettings } from './hooks/useUiSettings';
 import { useUsersDirectory } from './hooks/useUsersDirectory';
@@ -79,15 +80,18 @@ export default function App() {
     if (msg === 'Цитата добавлена в локальный черновик' && selectedId) syncDraftInput(selectedId);
   }, [selectedId, session.setNotice]);
   const reactions = useReactions(handleNotice);
-  const handleSelectThread = useCallback((id: string) => { setSelectedChannel(null); session.selectThread(id); setDrawerLeftOpen(false); }, [session.selectThread]);
+  const handleSelectThread = useCallback((id: string, targetMsgId?: string) => { setSelectedChannel(null); session.selectThread(id, targetMsgId); setDrawerLeftOpen(false); }, [session.selectThread]);
   const handleSent = useCallback(() => { handleNotice('Сообщение отправлено в Mattermost'); session.reload(); }, [handleNotice, session.reload]);
   const searchMention = useCallback((user: DirectoryUser) => { session.openSearch(); session.setSearchQuery(`@${user.username}`); setDrawerLeftOpen(false); }, [session.openSearch, session.setSearchQuery]);
+  const openChannelsNav = useCallback(() => { session.setNavMode('channels'); }, [session.setNavMode]);
+  const openSearchQuery = useCallback((q: string) => { setSelectedChannel(null); session.openSearch(); session.setSearchQuery(q); setDrawerLeftOpen(false); }, [session.openSearch, session.setSearchQuery]);
+  const crossNav = useCrossLinkNav({ coreReady, reloadKey: session.reloadKey, onSelectThread: handleSelectThread, onSelectChannel: setSelectedChannel, onOpenChannelsNav: openChannelsNav, onOpenSearch: openSearchQuery, onNotice: handleNotice });
   const openDm = useCallback((user: DirectoryUser) => {
     if (!user.dm_channel_id) return;
     session.setNavMode('channels'); setDrawerLeftOpen(true);
     setDmRequest((p) => ({ channelId: user.dm_channel_id as string, nonce: (p?.nonce ?? 0) + 1 }));
   }, [session.setNavMode]);
-  const mentionContext = useMemo<MentionInteraction>(() => ({ users: directory.users, resolveUsers: directory.resolve, onSearchMention: searchMention, onOpenDm: openDm }), [directory.users, directory.resolve, searchMention, openDm]);
+  const mentionContext = useMemo<MentionInteraction>(() => ({ users: directory.users, channels: crossNav.channels, resolveUsers: directory.resolve, onSearchMention: searchMention, onOpenDm: openDm, onOpenChannel: crossNav.openChannel, onOpenPostLink: crossNav.openPostLink }), [directory.users, crossNav.channels, directory.resolve, searchMention, openDm, crossNav.openChannel, crossNav.openPostLink]);
   const leftRail = session.navMode === 'channels' ? (
     <ChannelBrowser selectedThreadId={selectedId} onSelectThread={handleSelectThread} onSelectChannel={setSelectedChannel} mmUrl={session.mmUrl} onReload={session.reload} onNotice={handleNotice} onShowTechDetails={showChannelTech} openDmRequest={dmRequest}
       renderTopicMenu={(topic) => (
@@ -115,7 +119,7 @@ export default function App() {
     <CenterWorkspace mode={session.navMode === 'search' ? 'search' : 'thread'} cameFromSearch={session.cameFromSearch} onReturnToSearch={session.returnToSearch}
       searchQuery={session.searchQuery} searchLlm={session.searchLlm} searchFastMode={session.searchFastMode} searchLatencyMs={session.searchLatencyMs} searchHits={session.searchHits} searchLlmAnswer={session.searchLlmAnswer} visitedIds={session.visitedIds} searchLoading={session.searchLoading}
       searchError={session.searchError} searchFocusSignal={session.searchFocusSignal} searchInputRef={session.searchInputRef} onSearchQueryChange={session.setSearchQuery} onSearchLlmChange={session.setSearchLlm} onSelectHit={session.handleSelectHit}
-      selectedId={selectedId} selectedChannel={session.navMode === 'channels' ? selectedChannel : null} onSelectThread={handleSelectThread} selectedThread={selectedThread} detail={detail} passport={passport} isAlert={isAlert} isMuted={isMuted} enriching={session.enriching} rightPanelOpen={ws.rightPanelOpen} mmUrl={session.mmUrl} channelKey={channelKey}
+      selectedId={selectedId} selectedChannel={session.navMode === 'channels' ? selectedChannel : null} onSelectThread={handleSelectThread} onOpenChannel={crossNav.openChannel} selectedThread={selectedThread} detail={detail} passport={passport} isAlert={isAlert} isMuted={isMuted} enriching={session.enriching} rightPanelOpen={ws.rightPanelOpen} mmUrl={session.mmUrl} channelKey={channelKey}
       channelNotifyEnabled={channelCfg ? channelCfg.notify_enabled : !isMuted} meUserId={meUserId} mentionContext={mentionContext} targetMessageId={session.targetMessageId} scrollNonce={session.scrollNonce} loadingMore={session.loadingMore}
       canMarkReply={session.canMarkReply} threadStatus={session.threadStatus} lastIsMe={session.lastIsMe} onSummarize={session.enrich} onOpenPassport={openPassport} onSavePassport={session.savePassport} onExplain={openSettings}
       onTriage={session.triage} onLoadMore={session.loadMoreMessages} onLoadAfter={session.loadAfterMessages} onReload={session.reload} onNotice={handleNotice} onUndoNotice={showUndoToast} onConnectMm={openSettings}
@@ -125,7 +129,7 @@ export default function App() {
     <SidePanel activeTab={ws.activeRightTab} onTabChange={ws.setActiveRightTab} passport={passport} enriching={session.enriching}
       coreReady={coreReady} llmAvailable={llm.llmAvailable} llmStatusReason={llm.llmStatusReason}
       onSavePassport={session.savePassport} onEnrichPassport={session.enrich} onNotice={handleNotice} onOpenThread={session.selectThread} threadId={selectedId}
-      theme={activeTheme} themeStatusText={uiSettings.statusText} onThemeChange={(t) => void uiSettings.setPreset(t)} uiSettings={uiSettings}
+      theme={activeTheme} themeStatusText={uiSettings.statusText} onThemeChange={(t) => void uiSettings.setPreset(t)} uiSettings={uiSettings} mentionContext={mentionContext}
       onChannelUpdated={(cfg) => setChannelOverrides((p) => ({ ...p, ...(cfg.channel_id ? { [cfg.channel_id]: cfg } : {}), ...(cfg.channel_name ? { [cfg.channel_name]: cfg } : {}) }))} />
   );
   return (

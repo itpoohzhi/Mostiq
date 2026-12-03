@@ -1,4 +1,4 @@
-import type { ExtendedPassport } from '../api';
+import type { ExtendedPassport, MentionInteraction } from '../api';
 import { useLlmAvailability } from '../hooks/useLlmAvailability';
 import type { UseUiSettingsResult } from '../hooks/useUiSettings';
 import type { UiTheme, UiThemeInput } from '../theme';
@@ -26,6 +26,7 @@ export interface SidePanelProps {
   coreReady?: boolean;
   llmAvailable?: boolean;
   llmStatusReason?: string | null;
+  mentionContext?: MentionInteraction;
 }
 
 const SIDE_TABS: { key: SidePanelTab; label: string }[] = [
@@ -69,6 +70,7 @@ export default function SidePanel(props: SidePanelProps) {
               busy={props.enriching}
               llmAvailable={resolvedLlmAvailable}
               llmStatusReason={resolvedLlmReason}
+              mentionContext={props.mentionContext}
               onSave={props.onSavePassport}
               onEnrich={props.onEnrichPassport}
               onNotice={props.onNotice}

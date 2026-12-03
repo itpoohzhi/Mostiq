@@ -23,7 +23,7 @@ export function ChannelFeedPanel({
   mmUrl = '',
   mmConnected = true,
   mentionContext,
-  onSelectThread: _onSelectThread,
+  onSelectThread,
   onNotice,
   onSent,
 }: ChannelFeedPanelProps) {
@@ -68,6 +68,7 @@ export function ChannelFeedPanel({
           document.querySelector<HTMLTextAreaElement>('[data-testid="draft-composer-input"]')?.focus();
         }}
         onReload={feed.reload}
+        onOpenThread={onSelectThread}
         onNotice={onNotice}
       />
       <ComposerShell

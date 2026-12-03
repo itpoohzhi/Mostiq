@@ -82,7 +82,7 @@ describe('Slim Header & Панель Паспорта с кликабельны�
     expect(within(panel).getByTestId('passport-summary-view')).toBeTruthy();
     expect(within(panel).getByTestId('passport-overview').textContent).toContain('Общий контекст выпуска SDK 2.0');
     expect(within(panel).getByTestId('passport-gist').textContent).toContain('Суть (последние 20 сообщений)');
-    expect(within(panel).getByTestId('passport-place').textContent).toBe('sdk-dev');
+    expect(within(panel).getByTestId('passport-place').textContent).toBe('# sdk-dev');
 
     fireEvent.click(within(panel).getByTestId('passport-menu'));
     fireEvent.click(await screen.findByTestId('menu-item-passport-edit'));
@@ -168,8 +168,10 @@ describe('Группировка ленты, отправка в MM и Поис�
     expect(rows[0]?.getAttribute('data-self')).toBe('false');
     expect(rows[4]?.getAttribute('data-self')).toBe('true');
 
-    fireEvent.change(screen.getByTestId('draft-composer-input'), { target: { value: 'Отправляю ответ' } });
-    fireEvent.click(screen.getByTestId('mm-send-btn'));
+    expect(screen.queryByTestId('mm-send-btn')).toBeNull();
+    const input = screen.getByTestId('draft-composer-input');
+    fireEvent.change(input, { target: { value: 'Отправляю ответ' } });
+    fireEvent.keyDown(input, { key: 'Enter', shiftKey: false });
     await waitFor(() => expect(mock.confirmSendCalls).toEqual([{ thread_id: 't1', text: 'Отправляю ответ' }]));
     expect(screen.getByTestId('mm-send-status').textContent).toBe('Отправлено в Mattermost');
   });

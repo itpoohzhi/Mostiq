@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import type { ExtendedPassport } from '../api';
-import { displayChannelLabel, displayThreadTitle } from '../lib/displayLabel';
+import type { ExtendedPassport, MentionInteraction } from '../api';
+import { displayThreadTitle, formatPlaceBadge } from '../lib/displayLabel';
 import { formatLlmReason, formatThreadStatusLabel } from '../lib/statusLabels';
 import { LockIcon, UnlockIcon } from './icons';
 import { DotMenu } from './menu/DotMenu';
@@ -12,6 +12,7 @@ import {
 interface Props {
   passport: ExtendedPassport | null; busy: boolean;
   llmAvailable?: boolean; llmStatusReason?: string | null;
+  mentionContext?: MentionInteraction;
   onSave: (patch: Record<string, unknown>) => void; onEnrich: () => void; onNotice?: (message: string) => void;
 }
 const toList = (v?: string[] | string | null) =>
@@ -19,7 +20,7 @@ const toList = (v?: string[] | string | null) =>
     : typeof v === 'string' ? v.split(/[\n,]/).map((s) => s.trim()).filter(Boolean) : [];
 const splitInput = (raw: string, sep: RegExp) => raw.split(sep).map((s) => s.trim()).filter(Boolean);
 
-export default function PassportPanel({ passport, busy, llmAvailable = true, llmStatusReason = null, onSave, onEnrich, onNotice }: Props) {
+export default function PassportPanel({ passport, busy, llmAvailable = true, llmStatusReason = null, mentionContext, onSave, onEnrich, onNotice }: Props) {
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(() => passport?.title ?? '');
   const [locked, setLocked] = useState(() => Boolean(passport?.title_locked));
@@ -48,8 +49,9 @@ export default function PassportPanel({ passport, busy, llmAvailable = true, llm
     return <section className="passport-panel" data-testid="passport-panel" aria-label="Паспорт треда"><p className="empty">Выберите тред для просмотра паспорта</p></section>;
   }
 
-  const place = displayChannelLabel(passport);
+  const place = formatPlaceBadge(passport);
   const viewTitle = displayThreadTitle({ passport_title: title, is_dm: passport.is_dm });
+  const canJumpPlace = Boolean(passport.channel_id && mentionContext?.onOpenChannel);
   const statusMeta = formatThreadStatusLabel(status);
   const tags = splitInput(tagsText, /,/);
   const points = splitInput(pointsText, /\n/);
@@ -66,7 +68,7 @@ export default function PassportPanel({ passport, busy, llmAvailable = true, llm
     <section className="passport-panel" data-testid="passport-panel" aria-label="Паспорт треда">
       <div className="passport-row">
         {editing ? <input className="passport-title" aria-label="Заголовок треда" value={title} onChange={(e) => { setTitle(e.target.value); setLocked(true); }} />
-          : <strong className="passport-title"><PassportLinksText text={viewTitle} onNotice={onNotice} /></strong>}
+          : <strong className="passport-title"><PassportLinksText text={viewTitle} onNotice={onNotice} mentionContext={mentionContext} /></strong>}
         <button type="button" className="lock" aria-label="Замок заголовка" aria-pressed={locked}
           onClick={() => { const next = !locked; setLocked(next); onSave({ title_locked: next ? 1 : 0 }); }}>
           {locked ? <LockIcon size={15} /> : <UnlockIcon size={15} />}
@@ -83,7 +85,9 @@ export default function PassportPanel({ passport, busy, llmAvailable = true, llm
       </div>
       {locked && <p className="lock-hint" data-testid="title-lock-hint">Заголовок защищён — фоновый LLM его не перезапишет</p>}
       <div className="passport-meta">
-        <span data-testid="passport-place">{place}</span>
+        {canJumpPlace ? (
+          <button type="button" className="thread-header-place-btn" data-testid="passport-place" onClick={() => { if (passport.channel_id) mentionContext?.onOpenChannel?.(passport.channel_id); }}>{place}</button>
+        ) : <span data-testid="passport-place">{place}</span>}
         <span className="muted-text">{sourceBadge}</span>
         <span className={`status-pill status-pill--${statusMeta.tone}`}>{statusMeta.label}</span>
       </div>
@@ -96,17 +100,17 @@ export default function PassportPanel({ passport, busy, llmAvailable = true, llm
       {enrichHint && <p className="muted-text" data-testid="passport-llm-hint">{enrichHint}</p>}
       {!editing ? (
         <div className="passport-card" data-testid="passport-summary-view">
-          <PassportOverviewSection overview={overview} gist={gist} summaryWindow={summaryWindow} onNotice={onNotice} />
+          <PassportOverviewSection overview={overview} gist={gist} summaryWindow={summaryWindow} onNotice={onNotice} mentionContext={mentionContext} />
           {points.length > 0 && (
             <div className="passport-block">
               <h4 className="caption">Ключевые пункты</h4>
               <ul className="pains" data-testid="passport-points">
-                {points.map((pt, idx) => <li key={`${idx}-${pt}`}><PassportLinksText text={pt} onNotice={onNotice} /></li>)}
+                {points.map((pt, idx) => <li key={`${idx}-${pt}`}><PassportLinksText text={pt} onNotice={onNotice} mentionContext={mentionContext} /></li>)}
               </ul>
             </div>
           )}
           {tags.length > 0 && <div className="tag-list" data-testid="passport-tags">{tags.map((tag, idx) => <span className="tag" key={`${idx}-${tag}`}>#{tag}</span>)}</div>}
-          <PassportSummaryMeta passport={passport} nextStep={nextStep} owner={owner} onNotice={onNotice} />
+          <PassportSummaryMeta passport={passport} nextStep={nextStep} owner={owner} onNotice={onNotice} mentionContext={mentionContext} />
         </div>
       ) : (
         <PassportEditFields status={status} owner={owner} nextStep={nextStep} overview={overview} gist={gist} tagsText={tagsText} pointsText={pointsText}
