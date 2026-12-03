@@ -46,4 +46,23 @@ describe('agent-home-defaults & ensure-agent-home (REQ-08)', () => {
     assert.equal(explicit.source, 'explicit');
     assert.throws(() => resolveEffectiveAgentHome('/Users/me/Мой диск/agents'));
   });
+
+  it('rejects symlinked home or dangling/valid AGENTS.md symlink BEFORE mutating FS', (t) => {
+    const tmpRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mostiq-sym-')));
+    t.after(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
+    const driveTarget = path.join(tmpRoot, 'Mobile Documents');
+    fs.mkdirSync(driveTarget, { recursive: true });
+    const fakeHome = path.join(tmpRoot, 'home-sym');
+    fs.symlinkSync(driveTarget, fakeHome);
+    assert.throws(() => ensureAgentHome({ homedir: fakeHome }));
+    assert.equal(fs.existsSync(path.join(driveTarget, '.mostiq')), false);
+
+    const safeHome = path.join(tmpRoot, 'safe-home');
+    const safeAgentsDir = path.join(safeHome, '.mostiq', 'agents');
+    fs.mkdirSync(safeAgentsDir, { recursive: true, mode: 0o700 });
+    const outsideTarget = path.join(tmpRoot, 'outside-agents.md');
+    fs.symlinkSync(outsideTarget, path.join(safeAgentsDir, 'AGENTS.md'));
+    assert.throws(() => ensureAgentHome({ homedir: safeHome }));
+    assert.equal(fs.existsSync(outsideTarget), false);
+  });
 });

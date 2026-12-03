@@ -3,7 +3,12 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { validateAgentHomeDir } from '../packages/mostiq-core/src/path-containment.js';
+import {
+  assertNotDrivePath,
+  resolveAgentsFileInHome,
+  resolveCanonicalNearestParent,
+  validateAgentHomeDir,
+} from '../packages/mostiq-core/src/path-containment.js';
 
 const DEFAULT_AGENTS_MD = `# Правила ассистента Mostiq
 
@@ -29,27 +34,46 @@ const DEFAULT_AGENTS_MD = `# Правила ассистента Mostiq
 
 export function ensureAgentHome({ homedir = os.homedir(), verifyOnly = false } = {}) {
   const dir = path.join(homedir, '.mostiq', 'agents');
+  assertNotDrivePath(dir, 'AGENT_HOME_DRIVE_FORBIDDEN');
+  assertNotDrivePath(resolveCanonicalNearestParent(dir), 'AGENT_HOME_DRIVE_FORBIDDEN');
   if (!verifyOnly) {
-    if (/(?:мой\s*диск|my\s*drive|google\s*drive)/i.test(dir)) {
-      throw new Error(`Refusing Drive path: ${dir}`);
-    }
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     fs.chmodSync(dir, 0o700);
   }
   const validated = validateAgentHomeDir(dir);
-  const file = path.join(validated, 'AGENTS.md');
+  const file = resolveAgentsFileInHome(validated);
+  const noFollow = fs.constants.O_NOFOLLOW || 0;
   if (!verifyOnly) {
-    if (!fs.existsSync(file)) {
-      fs.writeFileSync(file, DEFAULT_AGENTS_MD, { encoding: 'utf8', mode: 0o600 });
+    let exists = false;
+    try {
+      exists = Boolean(fs.lstatSync(file));
+    } catch (err) {
+      if (err?.code !== 'ENOENT') throw err;
+    }
+    if (!exists) {
+      const flags = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | noFollow;
+      const fd = fs.openSync(file, flags, 0o600);
+      try {
+        fs.writeFileSync(fd, DEFAULT_AGENTS_MD, 'utf8');
+      } finally {
+        fs.closeSync(fd);
+      }
     } else {
       fs.chmodSync(file, 0o600);
     }
+    resolveAgentsFileInHome(validated);
   }
-  const dirStat = fs.statSync(validated);
-  const fileStat = fs.statSync(file);
-  if (!dirStat.isDirectory()) throw new Error(`Expected directory: ${validated}`);
-  if (!fileStat.isFile()) throw new Error(`Expected file: ${file}`);
-  const content = fs.readFileSync(file, 'utf8');
+  const dirStat = fs.lstatSync(validated);
+  const fileStat = fs.lstatSync(file);
+  if (!dirStat.isDirectory() || dirStat.isSymbolicLink()) throw new Error(`Expected directory: ${validated}`);
+  if (!fileStat.isFile() || fileStat.isSymbolicLink()) throw new Error(`Expected file: ${file}`);
+  const rfd = fs.openSync(file, fs.constants.O_RDONLY | noFollow);
+  let content = '';
+  try {
+    content = fs.readFileSync(rfd, 'utf8');
+  } finally {
+    fs.closeSync(rfd);
+  }
   return { dir: validated, file, dirMode: dirStat.mode & 0o777, fileMode: fileStat.mode & 0o777, bytes: Buffer.byteLength(content, 'utf8') };
 }
 
