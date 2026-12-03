@@ -57,8 +57,8 @@ describe('REQ-01..REQ-02: TopBar без ThemeQuickToggle и TopicRow', () => {
     const topic: ThreadSummary = { id: 'th-1', title: 'Инцидент', first_preview: 'Первое сообщение треда', notify_enabled: 1, sound_enabled: 0, last_post_at: 1700000000000 };
     const row = render(<TopicRowItem topic={topic} selected={false} onSelect={vi.fn()} sidebarMode="normal" />);
     expect(row.container.querySelector('.thread-preview')?.textContent).toBe('Первое сообщение треда');
-    expect(row.getByLabelText('Уведомления включены')).toBeTruthy();
-    expect(row.getByLabelText('Звук отключён')).toBeTruthy();
+    expect(row.getByLabelText(/Уведомления включены/)).toBeTruthy();
+    expect(row.getByLabelText(/Звук отключён/)).toBeTruthy();
     expect((row.container.querySelector('[data-row-key="topic-th-1"]') as HTMLElement).style.height).toMatch(/^\d+px$/);
     expect(row.container.querySelectorAll('button button')).toHaveLength(0);
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -131,7 +131,8 @@ describe('REQ-06, REQ-08: SSOT llm_available и Паспорт overview/20..50',
     act(() => (screen.getByTestId('chat-header-dot-menu') as HTMLElement).click());
     await waitFor(() => expect(screen.getByTestId('menu-item-ai-summary').getAttribute('aria-disabled')).toBe('true'));
     expect(screen.getByTestId('menu-item-ai-summary').querySelector('.dot-menu__hint')?.textContent).toBe('LLM отключён в настройках');
-    expect((screen.getByRole('button', { name: 'Обновить паспорт' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByTestId('passport-menu'));
+    expect((await screen.findByTestId('menu-item-passport-enrich')).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByTestId('passport-llm-hint').textContent).toBe('LLM отключён в настройках');
     expect((screen.getByTestId('center-search-llm') as HTMLInputElement).disabled).toBe(true);
     const aiItem = buildThreadMenuItems({ threadId: 'th-1', llmAvailable: false, llmStatusReason: 'LLM_DISABLED' }).find((i) => i.id === 'ai-summary') as ThreadMenuItem;
@@ -143,13 +144,14 @@ describe('REQ-06, REQ-08: SSOT llm_available и Паспорт overview/20..50',
     await waitFor(() => expect(screen.getByTestId('menu-item-ai-summary').getAttribute('aria-disabled')).not.toBe('true'));
     expect((screen.getByTestId('center-search-llm') as HTMLInputElement).disabled).toBe(false);
   });
-  it('Паспорт показывает overview и окно 20..50 (clampSummaryWindow) и сохраняет правку overview', () => {
+  it('Паспорт показывает overview и окно 20..50 (clampSummaryWindow) и сохраняет правку overview', async () => {
     expect([clampSummaryWindow(5), clampSummaryWindow(35), clampSummaryWindow(99)]).toEqual([20, 35, 50]);
     const onSave = vi.fn();
     const { container } = render(<PassportPanel passport={BASE_PASSPORT} busy={false} onSave={onSave} onEnrich={vi.fn()} />);
     expect(screen.getByTestId('passport-overview').textContent).toContain('Запуск real-time клиента');
     expect(screen.getByTestId('passport-gist').textContent).toContain('Суть (последние 35 сообщений)');
-    fireEvent.click(screen.getByTestId('passport-edit-btn'));
+    fireEvent.click(screen.getByTestId('passport-menu'));
+    fireEvent.click(await screen.findByTestId('menu-item-passport-edit'));
     fireEvent.change(screen.getByLabelText('Общее описание'), { target: { value: 'Новое описание треда' } });
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ overview: 'Новое описание треда' }));

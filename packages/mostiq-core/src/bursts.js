@@ -1,8 +1,9 @@
-// Burst Coalescing: серии одного автора с шагом <= 90с склеиваются, раскрытие в 1 клик.
+// Burst Coalescing: серии одного автора с шагом <= 120с (единый GROUP_WINDOW_MS для Core и UI).
 import { withTransaction } from './db.js';
 import { num, str, preview } from './util.js';
 
-export const BURST_WINDOW_MS = 90_000;
+export const BURST_WINDOW_MS = 120_000;
+export const GROUP_WINDOW_MS = BURST_WINDOW_MS;
 
 export function groupSeries(rows, windowMs = BURST_WINDOW_MS) {
   const groups = [];

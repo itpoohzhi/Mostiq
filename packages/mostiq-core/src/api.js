@@ -18,6 +18,8 @@ import { getMeta } from './db.js';
 import { str, num, clampInt, fail } from './util.js';
 import { registerRealtimeLlmRoutes, REALTIME_LLM_ROUTES } from './api-realtime-llm.js';
 import { BATCH2_ROUTES, registerBatch2Routes } from './api-batch2-router.js';
+import { CHANNEL_FEED_ROUTES, registerChannelFeedRoutes } from './api-channel-feed.js';
+import { listRepliedChannelThreads } from './channel-feed.js';
 import { queryCrtThreadsPage } from './crt-projection.js';
 
 export const ROUTES = [
@@ -62,6 +64,7 @@ export const ROUTES = [
   { method: 'POST', pattern: /^\/api\/v1\/notifications\/([^/]+)\/action$/, name: 'notificationAction' },
   ...REALTIME_LLM_ROUTES,
   ...BATCH2_ROUTES,
+  ...CHANNEL_FEED_ROUTES,
 ];
 
 export function matchRoute(pathname, method) {
@@ -200,23 +203,13 @@ export function createHandlers(deps) {
       return ok(explanation);
     },
     channels: ({ query }) => ok(listChannels(db, { limit: intParam(query, 'limit', 500, 1, 2000) })),
-    channelThreads: ({ params, query }) => ok(listChannelThreads(db, params[0], { now: now(), limit: intParam(query, 'limit', 200, 1, 500) })),
-    channelNotifications: ({ params, body }) => {
-      const channel = updateChannelNotifications(db, params[0], body);
-      emit('settings.updated', { scope: 'channel_notifications', channel_id: channel.id, channel });
-      return ok({ channel });
-    },
-    detectAlerts: ({ body }) => {
-      const result = detectAlertChannels(db, { masks: body.masks, apply: Boolean(body.apply) });
-      if (result.apply) emit('settings.updated', { scope: 'detect_alerts', updated: result.updated });
-      return ok(result);
-    },
+    channelThreads: ({ params, query }) => ok(query.get('filter') === 'replied'
+      ? listRepliedChannelThreads(db, params[0], { limit: intParam(query, 'limit', 200, 1, 500) })
+      : listChannelThreads(db, params[0], { now: now(), limit: intParam(query, 'limit', 200, 1, 500) })),
+    channelNotifications: ({ params, body }) => { const channel = updateChannelNotifications(db, params[0], body); emit('settings.updated', { scope: 'channel_notifications', channel_id: channel.id, channel }); return ok({ channel }); },
+    detectAlerts: ({ body }) => { const result = detectAlertChannels(db, { masks: body.masks, apply: Boolean(body.apply) }); if (result.apply) emit('settings.updated', { scope: 'detect_alerts', updated: result.updated }); return ok(result); },
     getNotificationSettings: () => ok({ settings: getNotificationSettings(db) }),
-    patchNotificationSettings: ({ body }) => {
-      const settings = updateNotificationSettings(db, body, { now: now() });
-      emit('settings.updated', { scope: 'notifications', settings });
-      return ok({ settings });
-    },
+    patchNotificationSettings: ({ body }) => { const settings = updateNotificationSettings(db, body, { now: now() }); emit('settings.updated', { scope: 'notifications', settings }); return ok({ settings }); },
     getUiSettings: ({ query }) => {
       const schema = query.get('schema');
       if (query.has('schema') && schema !== '1' && schema !== '2') {
@@ -290,5 +283,6 @@ export function createHandlers(deps) {
     },
     ...registerRealtimeLlmRoutes(deps),
     ...registerBatch2Routes(deps),
+    ...registerChannelFeedRoutes(deps),
   };
 }

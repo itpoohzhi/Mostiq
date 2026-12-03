@@ -191,10 +191,12 @@ describe('W18: ThreadChatPanel (REQ-05)', () => {
     fireEvent.click(screen.getByTestId('chat-permalink'));
     await waitFor(() => expect(openExternalSafe).toHaveBeenCalledWith('https://mm.example.com/pl/p99'));
 
-    fireEvent.click(screen.getByTestId('chat-compact-btn'));
+    fireEvent.click(screen.getByTestId('thread-chat-menu'));
+    fireEvent.click(await screen.findByTestId('menu-item-thread-compact'));
     await waitFor(() => expect(screen.getByTestId('chat-summary').textContent).toContain('Краткая сводка треда th-42'));
 
-    fireEvent.click(screen.getByTestId('chat-clear-btn'));
+    fireEvent.click(screen.getByTestId('thread-chat-menu'));
+    fireEvent.click(await screen.findByTestId('menu-item-thread-clear'));
     await waitFor(() => expect(screen.queryByTestId('chat-summary')).toBeNull());
     expect(screen.getByTestId('chat-messages').textContent).toContain('Сообщений пока нет');
     expect(container.querySelectorAll('button button').length).toBe(0);
@@ -217,9 +219,10 @@ describe('W18: ThreadChatPanel (REQ-05)', () => {
     expect(screen.getByTestId('thread-chat-panel').getAttribute('data-llm-available')).toBe('false');
     expect(screen.getByTestId('chat-llm-hint').textContent).toContain('LLM отключён в настройках');
     expect((screen.getByTestId('chat-input') as HTMLInputElement).disabled).toBe(true);
-    expect((screen.getByTestId('chat-compact-btn') as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByTestId('chat-send-btn') as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByTestId('chat-clear-btn') as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByTestId('thread-chat-menu'));
+    expect((await screen.findByTestId('menu-item-thread-compact')).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByTestId('menu-item-thread-clear').getAttribute('aria-disabled')).not.toBe('true');
     expect(container.querySelectorAll('button button').length).toBe(0);
 
     const src = readFileSync(resolve(SRC_DIR, 'components/ThreadChatPanel.tsx'), 'utf8');

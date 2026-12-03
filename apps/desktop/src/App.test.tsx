@@ -84,7 +84,8 @@ describe('Slim Header & Панель Паспорта с кликабельны�
     expect(within(panel).getByTestId('passport-gist').textContent).toContain('Суть (последние 20 сообщений)');
     expect(within(panel).getByTestId('passport-place').textContent).toBe('sdk-dev');
 
-    fireEvent.click(within(panel).getByTestId('passport-edit-btn'));
+    fireEvent.click(within(panel).getByTestId('passport-menu'));
+    fireEvent.click(await screen.findByTestId('menu-item-passport-edit'));
     fireEvent.change(within(panel).getByLabelText('Заголовок треда'), { target: { value: 'Мой релиз SDK' } });
     fireEvent.change(within(panel).getByLabelText('Общее описание'), { target: { value: 'Обновлённый контекст SDK' } });
     fireEvent.change(within(panel).getByLabelText('Ответственный'), { target: { value: '@ivan' } });
@@ -102,7 +103,8 @@ describe('Slim Header & Панель Паспорта с кликабельны�
     expect(extLink.getAttribute('href')).toBe('https://docs.example.test/sdk');
     fireEvent.click(extLink);
     await waitFor(() => expect(openSpy).toHaveBeenCalledWith('https://docs.example.test/sdk'));
-    fireEvent.click(within(panel).getByRole('button', { name: 'Обновить паспорт' }));
+    fireEvent.click(within(panel).getByTestId('passport-menu'));
+    fireEvent.click(await screen.findByTestId('menu-item-passport-enrich'));
     await within(panel).findByText('LLM: релиз сдвинут на пятницу');
     const panelLoc = readFileSync(`${process.cwd()}/src/components/PassportPanel.tsx`, 'utf8').split('\n').length;
     expect(panelLoc).toBeLessThanOrEqual(130);
@@ -169,7 +171,7 @@ describe('Группировка ленты, отправка в MM и Поис�
     fireEvent.change(screen.getByTestId('draft-composer-input'), { target: { value: 'Отправляю ответ' } });
     fireEvent.click(screen.getByTestId('mm-send-btn'));
     await waitFor(() => expect(mock.confirmSendCalls).toEqual([{ thread_id: 't1', text: 'Отправляю ответ' }]));
-    expect(screen.getByTestId('mm-send-status').textContent).toBe('Сообщение отправлено в Mattermost');
+    expect(screen.getByTestId('mm-send-status').textContent).toBe('Отправлено в Mattermost');
   });
 
   it('Cmd+K открывает поиск по центру и кнопка «← К результатам поиска» возвращает назад', async () => {
@@ -217,11 +219,14 @@ describe('Настройки: аккордеоны, Anti-Noise, LLM SSOT & Secur
     const noise = within(settings).getByTestId('anti-noise-settings');
     fireEvent.click(within(noise).getByLabelText('Канал'));
     await waitFor(() => expect((within(noise).getByLabelText('Цель правила') as HTMLInputElement).value).toBe('sdk-dev'));
-    fireEvent.click(within(noise).getByRole('button', { name: 'Создать правило' }));
+    fireEvent.click(within(noise).getByTestId('anti-noise-menu'));
+    fireEvent.click(await screen.findByTestId('menu-item-create-rule'));
     await waitFor(() => expect(mock.calls.some((c) => c.method === 'POST' && c.path === '/mute-rules')).toBe(true));
-    fireEvent.click(within(noise).getByRole('button', { name: 'Explain' }));
+    fireEvent.click(within(noise).getByTestId('anti-noise-menu'));
+    fireEvent.click(await screen.findByTestId('menu-item-explain-rule'));
     await screen.findByTestId('decision-trace');
-    fireEvent.click(within(noise).getByRole('button', { name: 'Replay (dry-run)' }));
+    fireEvent.click(within(noise).getByTestId('anti-noise-menu'));
+    fireEvent.click(await screen.findByTestId('menu-item-replay-dry-run'));
     expect((await screen.findByTestId('replay-result')).textContent).toContain('dry-run');
     fireEvent.click(within(noise).getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(mock.calls.some((c) => c.path === '/mute-rules/undo/audit-1')).toBe(true));

@@ -6,6 +6,7 @@ import {
 import { formatLlmReason } from '../lib/statusLabels';
 import { tokenizeUrlSegments } from '../lib/urlSegments';
 import { openSafeExternalDetailed } from './menu/menuActions';
+import { DotMenu } from './menu/DotMenu';
 
 export interface ThreadChatPanelProps {
   scopeKind: ChatScopeKind; scopeId: string | null; channelId?: string | null;
@@ -108,16 +109,15 @@ export default function ThreadChatPanel({
 
   return (
     <section className="thread-chat-panel settings-accordion" data-testid="thread-chat-panel" data-llm-available={llmAvailable} aria-label="Чат по контексту">
-      <button type="button" className="settings-accordion__toggle" data-testid="thread-chat-toggle" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen((v) => !v)}>
-        <span aria-hidden="true">{open ? '▾' : '▸'}</span> <span>{scopeKind === 'dm' ? 'Чат по диалогу' : 'Чат по треду'}</span>
-      </button>
+      <div className="settings-accordion__head" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-1)' }}>
+        <button type="button" className="settings-accordion__toggle" data-testid="thread-chat-toggle" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen((v) => !v)}>
+          <span aria-hidden="true">{open ? '▾' : '▸'}</span> <span>{scopeKind === 'dm' ? 'Чат по диалогу' : 'Чат по треду'}</span>
+        </button>
+        {scopeId && <DotMenu items={[{ id: 'thread-clear', label: 'Очистить', disabled: busy, onSelect: onClear }, { id: 'thread-compact', label: 'Компактизация', disabled: llmBlocked, reason: llmHint || undefined, onSelect: onCompact }]} label="Действия с чатом" testId="thread-chat-menu" menuTestId="thread-chat-menu-surface" />}
+      </div>
       <div id={bodyId} className="settings-accordion__body" hidden={!open}>
         {!scopeId ? <p className="empty">Выберите тред или диалог для чата</p> : (
           <div className="passport-panel">
-            <div className="passport-actions">
-              <button type="button" data-testid="chat-clear-btn" disabled={busy} onClick={onClear}>Очистить</button>
-              <button type="button" className="llm-disabled-control" data-testid="chat-compact-btn" disabled={llmBlocked} title={llmHint} onClick={onCompact}>Компактизация</button>
-            </div>
             {llmHint && <p className="muted-text" data-testid="chat-llm-hint">{llmHint}</p>}
             {error && <p role="alert" className="error" data-testid="chat-error">{error}</p>}
             {summaryText && <div className="passport-block" data-testid="chat-summary"><h4 className="caption">Сводка истории</h4><p><ChatText text={summaryText} onSelectThread={onSelectThread} onNotice={onNotice} /></p></div>}

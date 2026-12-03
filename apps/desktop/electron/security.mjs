@@ -9,7 +9,18 @@ import { isLoopbackAddress } from '../../../packages/mostiq-core/src/egress-poli
 export const CORE_HOST = '127.0.0.1';
 export const DEFAULT_CORE_PORT = 8787;
 export const API_PREFIX = '/api/v1';
-export const ALLOWED_METHODS = ['GET', 'POST', 'PATCH', 'DELETE'];
+export const ALLOWED_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
+export const ALLOWED_PUT_PATHS = Object.freeze([
+  /^\/api\/v1\/settings\/indexer$/,
+  /^\/api\/v1\/settings\/agent-home$/,
+  /^\/api\/v1\/agent-home\/AGENTS\.md$/,
+]);
+const GENERIC_FORBIDDEN_WRITE_PATHS = Object.freeze([
+  /^\/api\/v1\/posts\/[^/]+\/reactions(?:\/.*)?$/,
+  /^\/api\/v1\/mm\/reactions(?:\/.*)?$/,
+  /^\/api\/v1\/(?:threads|channels)\/[^/]+\/send$/,
+  /^\/api\/v1\/mm\/send(?:\/.*)?$/,
+]);
 export const TOKEN_FILES = ['api-token', 'api.token'];
 export const REQUEST_FILTER_URLS = ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'];
 
@@ -201,6 +212,13 @@ export function sanitizeApiRequest(payload = {}) {
   }
   if (!ALLOWED_METHODS.includes(method)) {
     throw new Error(`Метод ${method} запрещён IPC-прокси`);
+  }
+  const pathname = new URL(rawPath, 'http://127.0.0.1').pathname;
+  if (method === 'PUT' && !ALLOWED_PUT_PATHS.some((re) => re.test(pathname))) {
+    throw new Error(`Метод PUT запрещён для пути ${pathname}`);
+  }
+  if (method !== 'GET' && GENERIC_FORBIDDEN_WRITE_PATHS.some((re) => re.test(pathname))) {
+    throw new Error('Прямые запросы отправки/реакций через generic IPC-прокси запрещены; используйте mm:confirm-send / mm:reaction');
   }
   const body = payload.body === undefined ? null : payload.body;
   if (body !== null && typeof body !== 'object') {

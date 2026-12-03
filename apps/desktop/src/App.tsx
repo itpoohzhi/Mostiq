@@ -16,6 +16,7 @@ import { useThreadSession } from './hooks/useThreadSession';
 import { useUiSettings } from './hooks/useUiSettings';
 import { useUsersDirectory } from './hooks/useUsersDirectory';
 import { useWorkspaceLayout } from './hooks/useWorkspaceLayout';
+import { ReactionsContext, useReactions } from './components/feed/useReactions';
 import { normalizeTheme } from './theme';
 
 const UNDO_TOAST_STYLE = { position: 'fixed', right: 'var(--space-4)', bottom: 'var(--space-4)', zIndex: 'var(--z-menu)' } as const;
@@ -41,6 +42,7 @@ export default function App() {
   const [undoToast, setUndoToast] = useState<UndoNotice | null>(null);
   const [techDetails, setTechDetails] = useState<TechDetailsTarget | null>(null);
   const [dmRequest, setDmRequest] = useState<{ channelId: string; nonce: number } | null>(null);
+  const [selectedChannel, setSelectedChannel] = useState<ChannelSummary | null>(null);
   const [mmConnected, setMmConnected] = useState(true);
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const session = useThreadSession();
@@ -76,6 +78,8 @@ export default function App() {
     session.setNotice(msg);
     if (msg === 'Цитата добавлена в локальный черновик' && selectedId) syncDraftInput(selectedId);
   }, [selectedId, session.setNotice]);
+  const reactions = useReactions(handleNotice);
+  const handleSelectThread = useCallback((id: string) => { setSelectedChannel(null); session.selectThread(id); setDrawerLeftOpen(false); }, [session.selectThread]);
   const handleSent = useCallback(() => { handleNotice('Сообщение отправлено в Mattermost'); session.reload(); }, [handleNotice, session.reload]);
   const searchMention = useCallback((user: DirectoryUser) => { session.openSearch(); session.setSearchQuery(`@${user.username}`); setDrawerLeftOpen(false); }, [session.openSearch, session.setSearchQuery]);
   const openDm = useCallback((user: DirectoryUser) => {
@@ -85,20 +89,22 @@ export default function App() {
   }, [session.setNavMode]);
   const mentionContext = useMemo<MentionInteraction>(() => ({ users: directory.users, resolveUsers: directory.resolve, onSearchMention: searchMention, onOpenDm: openDm }), [directory.users, directory.resolve, searchMention, openDm]);
   const leftRail = session.navMode === 'channels' ? (
-    <ChannelBrowser selectedThreadId={selectedId} onSelectThread={(id) => { session.selectThread(id); setDrawerLeftOpen(false); }} mmUrl={session.mmUrl} onReload={session.reload} onNotice={handleNotice} onShowTechDetails={showChannelTech} openDmRequest={dmRequest}
+    <ChannelBrowser selectedThreadId={selectedId} onSelectThread={handleSelectThread} onSelectChannel={setSelectedChannel} mmUrl={session.mmUrl} onReload={session.reload} onNotice={handleNotice} onShowTechDetails={showChannelTech} openDmRequest={dmRequest}
       renderTopicMenu={(topic) => (
         <DotMenu items={buildThreadMenuItems({ threadId: topic.id, mmUrl: session.mmUrl, postId: topic.id, pinned: topic.pinned, status: topic.triage_status ?? topic.status, llmAvailable: llm.llmAvailable, llmStatusReason: llm.llmStatusReason, onReload: session.reload, onNotice: handleNotice, onUndoNotice: showUndoToast, onShowTechDetails: (id) => setTechDetails({ kind: 'thread', id, title: topic.title }) })} label="Действия с топиком" rowKey={`topic-${topic.id}`} testId={`topic-dot-menu-${topic.id}`} menuTestId={`topic-dot-menu-surface-${topic.id}`} />
       )} />
   ) : (
     <div className="rail-stack" style={RAIL_STACK_STYLE}>
       {session.tab === 'threads' && <div className="feed-load-more" data-testid="crt-toolbar" style={CRT_BAR_STYLE}>
-        <span className="muted-text" data-testid="crt-status">{session.crtStatusText}</span>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-1)' }}>
+          <span className="muted-text" data-testid="crt-status">{session.crtStatusText}</span>
+          <DotMenu items={[{ id: 'crt-refresh', label: session.crtRefreshing ? 'Обновление…' : 'Обновить CRT', disabled: session.crtRefreshing, onSelect: () => void session.refreshCrt() }]} label="Действия тредов" testId="threads-menu" menuTestId="threads-menu-surface" />
+        </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-1)' }}>
           <button type="button" className="btn-secondary" data-testid="threads-mode-toggle" onClick={session.toggleThreadsMode}>{session.threadsMode === 'crt' ? 'Все локальные треды (не MM CRT)' : 'MM CRT треды'}</button>
-          <button type="button" className="btn-secondary" data-testid="crt-refresh-btn" aria-label="Обновить MM CRT" disabled={session.crtRefreshing} onClick={() => void session.refreshCrt()}>{session.crtRefreshing ? 'Обновление…' : 'Обновить CRT'}</button>
         </div>
       </div>}
-      <ThreadList threads={session.threads} selectedId={selectedId} onSelect={(id) => { session.selectThread(id); setDrawerLeftOpen(false); }} onShowTechDetails={showThreadTech} />
+      <ThreadList threads={session.threads} selectedId={selectedId} onSelect={handleSelectThread} onShowTechDetails={showThreadTech} />
       {session.tab === 'threads' && (session.crtHasMore || session.crtTotal != null) && <div className="feed-load-more" style={{ flexShrink: 0, padding: 'var(--space-2)' }}>
         {session.crtHasMore && <button type="button" data-testid="threads-load-more-btn" disabled={session.threadsLoadingMore} onClick={() => void session.loadMoreThreads()}>{session.threadsLoadingMore ? 'Загрузка…' : 'Загрузить ещё треды'}</button>}
         {session.crtTotal != null && <p className="muted-text" data-testid="threads-total" style={{ margin: 0 }}>{`Загружено ${session.threads.length} из ${session.crtTotal}`}</p>}
@@ -109,7 +115,7 @@ export default function App() {
     <CenterWorkspace mode={session.navMode === 'search' ? 'search' : 'thread'} cameFromSearch={session.cameFromSearch} onReturnToSearch={session.returnToSearch}
       searchQuery={session.searchQuery} searchLlm={session.searchLlm} searchFastMode={session.searchFastMode} searchLatencyMs={session.searchLatencyMs} searchHits={session.searchHits} searchLlmAnswer={session.searchLlmAnswer} visitedIds={session.visitedIds} searchLoading={session.searchLoading}
       searchError={session.searchError} searchFocusSignal={session.searchFocusSignal} searchInputRef={session.searchInputRef} onSearchQueryChange={session.setSearchQuery} onSearchLlmChange={session.setSearchLlm} onSelectHit={session.handleSelectHit}
-      selectedId={selectedId} selectedThread={selectedThread} detail={detail} passport={passport} isAlert={isAlert} isMuted={isMuted} enriching={session.enriching} rightPanelOpen={ws.rightPanelOpen} mmUrl={session.mmUrl} channelKey={channelKey}
+      selectedId={selectedId} selectedChannel={session.navMode === 'channels' ? selectedChannel : null} onSelectThread={handleSelectThread} selectedThread={selectedThread} detail={detail} passport={passport} isAlert={isAlert} isMuted={isMuted} enriching={session.enriching} rightPanelOpen={ws.rightPanelOpen} mmUrl={session.mmUrl} channelKey={channelKey}
       channelNotifyEnabled={channelCfg ? channelCfg.notify_enabled : !isMuted} meUserId={meUserId} mentionContext={mentionContext} targetMessageId={session.targetMessageId} scrollNonce={session.scrollNonce} loadingMore={session.loadingMore}
       canMarkReply={session.canMarkReply} threadStatus={session.threadStatus} lastIsMe={session.lastIsMe} onSummarize={session.enrich} onOpenPassport={openPassport} onSavePassport={session.savePassport} onExplain={openSettings}
       onTriage={session.triage} onLoadMore={session.loadMoreMessages} onLoadAfter={session.loadAfterMessages} onReload={session.reload} onNotice={handleNotice} onUndoNotice={showUndoToast} onConnectMm={openSettings}
@@ -123,25 +129,15 @@ export default function App() {
       onChannelUpdated={(cfg) => setChannelOverrides((p) => ({ ...p, ...(cfg.channel_id ? { [cfg.channel_id]: cfg } : {}), ...(cfg.channel_name ? { [cfg.channel_name]: cfg } : {}) }))} />
   );
   return (
+    <ReactionsContext.Provider value={reactions}>
     <div className="app">
-      <TopBar status={session.status} meName={session.meName} sidePanelOpen={ws.rightPanelOpen} mmUrl={session.mmUrl} theme={activeTheme} themeStatusText={uiSettings.statusText}
-        onThemeChange={(t) => void uiSettings.setPreset(t)} onConnectMm={openSettings} onToggleSidePanel={() => ws.setRightPanelOpen(!ws.rightPanelOpen)} />
-      <Tabs value={session.tab} navMode={session.navMode}
-        onChange={(nextTab) => { session.setTab(nextTab); session.setNavMode('inbox'); if (ws.layout.drawer) setDrawerLeftOpen(true); }}
-        onToggleChannels={() => { session.setNavMode((m) => (m === 'channels' ? 'inbox' : 'channels')); if (ws.layout.drawer) setDrawerLeftOpen(true); }}
-        onOpenSearch={() => { session.openSearch(); setDrawerLeftOpen(false); }} />
-      <NotificationStack notice={session.notice} error={session.error} notifications={session.notifications}
-        onDismissNotice={() => session.setNotice(null)} onDismissError={() => session.setError(null)} onRetry={session.reload} onDismiss={session.dismissNotification} />
-      <WorkspaceShell containerRef={workspaceRef} layout={ws.layout} leftWidth={ws.leftWidth} rightWidth={ws.rightWidth}
-        rightPanelOpen={ws.rightPanelOpen} drawerLeftOpen={drawerLeftOpen} draggingSide={ws.draggingSide}
-        onStartDrag={ws.startDrag} onStep={ws.stepResize} onReset={ws.resetWidth} onCloseDrawers={() => setDrawerLeftOpen(false)}
-        leftRail={leftRail} center={centerPane} rightPane={rightPane} />
-      {undoToast && <div className="toast" role="status" data-testid="undo-toast" style={UNDO_TOAST_STYLE}>
-        <span className="toast__body">{undoToast.message}</span>
-        <button type="button" className="btn-secondary" data-testid="undo-toast-btn" onClick={handleUndo}>Отменить</button>
-        <button type="button" className="toast__dismiss" aria-label="Скрыть уведомление" onClick={clearUndo}>✕</button>
-      </div>}
+      <TopBar status={session.status} meName={session.meName} sidePanelOpen={ws.rightPanelOpen} mmUrl={session.mmUrl} theme={activeTheme} themeStatusText={uiSettings.statusText} onThemeChange={(t) => void uiSettings.setPreset(t)} onConnectMm={openSettings} onToggleSidePanel={() => ws.setRightPanelOpen(!ws.rightPanelOpen)} />
+      <Tabs value={session.tab} navMode={session.navMode} onChange={(nextTab) => { setSelectedChannel(null); session.setTab(nextTab); session.setNavMode('inbox'); if (ws.layout.drawer) setDrawerLeftOpen(true); }} onToggleChannels={() => { session.setNavMode((m) => (m === 'channels' ? 'inbox' : 'channels')); if (ws.layout.drawer) setDrawerLeftOpen(true); }} onOpenSearch={() => { setSelectedChannel(null); session.openSearch(); setDrawerLeftOpen(false); }} />
+      <NotificationStack notice={session.notice} error={session.error} notifications={session.notifications} onDismissNotice={() => session.setNotice(null)} onDismissError={() => session.setError(null)} onRetry={session.reload} onDismiss={session.dismissNotification} />
+      <WorkspaceShell containerRef={workspaceRef} layout={ws.layout} leftWidth={ws.leftWidth} rightWidth={ws.rightWidth} rightPanelOpen={ws.rightPanelOpen} drawerLeftOpen={drawerLeftOpen} draggingSide={ws.draggingSide} onStartDrag={ws.startDrag} onStep={ws.stepResize} onReset={ws.resetWidth} onCloseDrawers={() => setDrawerLeftOpen(false)} leftRail={leftRail} center={centerPane} rightPane={rightPane} />
+      {undoToast && <div className="toast" role="status" data-testid="undo-toast" style={UNDO_TOAST_STYLE}><span className="toast__body">{undoToast.message}</span><button type="button" className="btn-secondary" data-testid="undo-toast-btn" onClick={handleUndo}>Отменить</button><button type="button" className="toast__dismiss" aria-label="Скрыть уведомление" onClick={clearUndo}>✕</button></div>}
       <TechDetailsModal target={techDetails} onClose={closeTechDetails} onNotice={handleNotice} />
     </div>
+    </ReactionsContext.Provider>
   );
 }

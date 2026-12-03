@@ -171,11 +171,14 @@ describe('W19: SettingsPanel — Indexer (default ON) и Agent Home / AGENTS.md'
     await waitFor(() => expect(checkbox.checked).toBe(false));
     expect(calls.find((c) => c.path === '/settings/indexer' && c.method === 'PUT')?.body).toEqual({ enabled: false, expected_revision: 1 });
 
-    fireEvent.click(screen.getByTestId('indexer-run-btn'));
+    fireEvent.click(screen.getByTestId('indexer-menu'));
+    fireEvent.click(await screen.findByTestId('menu-item-indexer-run'));
     await waitFor(() => expect(screen.getByTestId('indexer-status').textContent).toContain('running'));
-    fireEvent.click(screen.getByTestId('indexer-stop-btn'));
+    fireEvent.click(screen.getByTestId('indexer-menu'));
+    fireEvent.click(await screen.findByTestId('menu-item-indexer-stop'));
     await waitFor(() => expect(screen.getByTestId('indexer-status').textContent).toContain('stopped'));
-    fireEvent.click(screen.getByTestId('indexer-maintenance-btn'));
+    fireEvent.click(screen.getByTestId('indexer-menu'));
+    fireEvent.click(await screen.findByTestId('menu-item-indexer-maintain'));
     await waitFor(() => expect(screen.getByTestId('indexer-msg').textContent).toContain('Оптимизация завершена'));
 
     fireEvent.click(screen.getByTestId('agent-home-accordion-toggle'));
@@ -183,20 +186,24 @@ describe('W19: SettingsPanel — Indexer (default ON) и Agent Home / AGENTS.md'
     await waitFor(() => expect((screen.getByTestId('agents-md-editor') as HTMLTextAreaElement).value).toBe('# Правила v1'));
 
     fireEvent.change(screen.getByTestId('agent-home-input'), { target: { value: '/workspace/agent-2' } });
-    fireEvent.click(screen.getByTestId('agent-home-save-btn'));
+    fireEvent.click(screen.getByTestId('agent-home-menu'));
+    fireEvent.click(await screen.findByTestId('menu-item-agent-home-save'));
     await waitFor(() => expect(screen.getByTestId('agent-home-msg').textContent).toContain('Каталог агента сохранён'));
     expect(calls.find((c) => c.path === '/settings/agent-home' && c.method === 'PUT')?.body).toEqual({ agent_home_dir: '/workspace/agent-2', expected_revision: 2 });
 
     fireEvent.change(screen.getByTestId('agents-md-editor'), { target: { value: '# Мои правила' } });
-    fireEvent.click(screen.getByTestId('agents-md-save-btn'));
+    fireEvent.click(screen.getByTestId('agent-home-menu'));
+    fireEvent.click(await screen.findByTestId('menu-item-agents-md-save'));
     await waitFor(() => expect(screen.getByTestId('agent-home-error').textContent).toContain('409'));
     expect((screen.getByTestId('agents-md-editor') as HTMLTextAreaElement).value).toBe('# Мои правила');
     expect(calls.find((c) => c.path === '/agent-home/AGENTS.md' && c.method === 'PUT')?.body).toEqual({ content: '# Мои правила', base_sha256: 'sha-v1' });
 
-    fireEvent.click(screen.getByTestId('agents-md-reload-btn'));
+    fireEvent.click(screen.getByTestId('agent-home-menu'));
+    fireEvent.click(await screen.findByTestId('menu-item-agents-md-reload'));
     await waitFor(() => expect((screen.getByTestId('agents-md-editor') as HTMLTextAreaElement).value).toBe('# Внешняя правка v2'));
     fireEvent.change(screen.getByTestId('agents-md-editor'), { target: { value: '# Слитые правила' } });
-    fireEvent.click(screen.getByTestId('agents-md-save-btn'));
+    fireEvent.click(screen.getByTestId('agent-home-menu'));
+    fireEvent.click(await screen.findByTestId('menu-item-agents-md-save'));
     await waitFor(() => expect(screen.getByTestId('agent-home-msg').textContent).toContain('AGENTS.md сохранён'));
 
     expect(container.querySelectorAll('button button').length).toBe(0);

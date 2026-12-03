@@ -1,6 +1,8 @@
 import { type ReactNode } from 'react';
 import type { UiAppearance } from '../../api/types';
+import { DotMenu } from '../menu/DotMenu';
 import { SettingsAccordion } from './SettingsAccordion';
+import { SpacingKnobs } from './SpacingKnobs';
 import { StyleKnobs } from './StyleKnobs';
 import { ThemePresetGrid } from './ThemePresetGrid';
 
@@ -14,6 +16,8 @@ export interface AppearanceSectionProps {
   degraded_legacy_core?: boolean;
   knobsSlot?: ReactNode;
   overridesSlot?: ReactNode;
+  onSetOverride?: (name: string, val: string | null) => void;
+  overridesEnabled?: boolean;
   onResetToPreset?: () => void;
   disabled?: boolean;
 }
@@ -29,6 +33,8 @@ export function AppearanceSection({
   degraded_legacy_core = false,
   knobsSlot = null,
   overridesSlot = null,
+  onSetOverride,
+  overridesEnabled = true,
   onResetToPreset,
   disabled = false,
 }: AppearanceSectionProps) {
@@ -43,7 +49,17 @@ export function AppearanceSection({
 
   return (
     <section className="settings-section" data-testid="appearance-settings" aria-labelledby="appearance-heading">
-      <h3 id="appearance-heading" className="caption">Внешний вид</h3>
+      <div className="settings-section__head" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-1)' }}>
+        <h3 id="appearance-heading" className="caption">Внешний вид</h3>
+        {onResetToPreset && (
+          <DotMenu
+            items={[{ id: 'reset-preset', label: 'Сбросить к пресету', disabled: controlsDisabled, onSelect: onResetToPreset }]}
+            label="Действия оформления"
+            testId="appearance-menu"
+            menuTestId="appearance-menu-surface"
+          />
+        )}
+      </div>
       <div className="settings-subsection">
         <h4 id="appearance-themes-heading" className="caption">Темы</h4>
         <ThemePresetGrid
@@ -65,16 +81,13 @@ export function AppearanceSection({
             overridesSlot={overridesContent}
           />
         ) : knobsSlot}
-        {onResetToPreset && (
-          <button
-            type="button"
-            className="settings-action"
-            onClick={onResetToPreset}
+        {appearance && onSetOverride && overridesEnabled && (
+          <SpacingKnobs
+            density={appearance.density}
+            overrides={appearance.overrides}
             disabled={controlsDisabled}
-            data-testid="reset-preset-btn"
-          >
-            Сбросить к пресету
-          </button>
+            onSetOverride={onSetOverride}
+          />
         )}
       </div>
       <p className="settings-status" role="status" aria-live="polite" data-testid="theme-status">{statusText ?? ''}</p>

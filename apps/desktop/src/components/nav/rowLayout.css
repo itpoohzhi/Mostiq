@@ -1,0 +1,74 @@
+/* Grid-наложение иконок уведомлений и звука поверх строки (zero nested <button>) */
+.rail-row-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  align-items: stretch;
+  min-width: 0;
+  width: 100%;
+  border-radius: var(--radius-card);
+}
+.rail-row-grid > .rail-row__open {
+  grid-area: 1 / 1;
+  padding-right: 54px;
+}
+.rail-row-grid > .rail-row__actions {
+  grid-area: 1 / 1;
+  z-index: 1;
+  justify-self: end;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: var(--space-1);
+}
+.row-notify-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--rail-text-muted);
+  cursor: pointer;
+}
+.row-notify-btn:hover { background: var(--rail-hover); color: var(--rail-text); }
+.row-notify-btn[aria-pressed="false"],
+.row-notify-btn.is-off { color: var(--rail-text-muted); opacity: 0.72; }
+
+.channel-crumb-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--thread-head-h, 40px);
+  padding: 0 var(--space-2);
+  border-bottom: 1px solid var(--rail-divider);
+  min-width: 0;
+}
+.channel-crumb-back {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.channel-crumb-back:hover { background: var(--rail-hover); }
+.channel-crumb-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  font-size: 13px;
+}

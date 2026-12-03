@@ -220,7 +220,8 @@ function route(call: MockCall, state: MockState): unknown {
     return { settings, rev };
   }
   if (call.path.startsWith('/settings/ui')) return routeUiSettings(call, state);
-  if (call.path.startsWith('/channels/') && call.path.endsWith('/threads')) return { items: state.threads };
+  if (call.path.startsWith('/channels/') && call.path.includes('/threads')) return { items: state.threads };
+  if (call.path.startsWith('/channels/') && call.path.includes('/posts')) return { channel_id: 'ch-1', posts: state.messages, has_more_before: false, has_more_after: false };
   if (call.path === '/channels') {
     return {
       channels: [{ id: 'ch-1', type: 'O', name: 'sdk-dev', display_name: 'sdk-dev', notify_enabled: 1, sound_enabled: 0, is_alert: 0, threads_count: state.threads.length, unread_count: 1 }],

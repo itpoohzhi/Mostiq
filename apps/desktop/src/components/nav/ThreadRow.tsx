@@ -6,6 +6,8 @@ import { AlertTriangleIcon, BellOffIcon, CheckIcon, HashIcon, MessageSquareIcon,
 import { DotMenu } from '../menu/DotMenu';
 import { buildThreadMenuItems } from '../menu/threadMenuItems';
 import type { UndoNoticeFn } from '../menu/menuActions';
+import { RowNotifyToggles } from './RowNotifyToggles';
+import { useRowNotify } from './useRowNotify';
 
 type PillIcon = 'bell-off' | 'message' | 'alert' | 'pin' | 'check';
 interface ReplyPill { cls: string; tone: ThreadStatusTone; icon: PillIcon; text: string; title?: string }
@@ -108,8 +110,14 @@ export const ThreadRowItem = memo(function ThreadRowItem(props: ThreadRowProps) 
     onShowTechDetails: onShowTechDetails ? () => onShowTechDetails(thread) : undefined,
   }), [thread, mmUrl, channelId, userId, channelNotifyEnabled, title, cleanPreview, onReload, onNotice, onUndoNotice, onShowTechDetails]);
 
+  const rowNotify = useRowNotify({
+    scope: 'thread', id: thread.id,
+    initialNotify: (thread.notify_enabled ?? thread.channel_notify_enabled) !== 0 && !thread.muted,
+    initialSound: (thread.sound_enabled ?? thread.channel_sound_enabled) === 1,
+    onReload, onNotice,
+  });
   return (
-    <div className={`rail-row thread-item rail-row--${mode}${selected ? ' thread-item-active' : ''}`} data-row-key={thread.id} data-sidebar-mode={mode} data-has-focus={thread.focus_post_id ? 'true' : undefined} style={{ minHeight: hasRowOverride ? 'var(--sidebar-row-h)' : `${spec.height}px` }}>
+    <div className={`rail-row rail-row-grid thread-item rail-row--${mode}${selected ? ' thread-item-active' : ''}`} data-row-key={thread.id} data-sidebar-mode={mode} data-has-focus={thread.focus_post_id ? 'true' : undefined} style={{ minHeight: hasRowOverride ? 'var(--sidebar-row-h)' : `${spec.height}px` }}>
       <button type="button" className="rail-row__open" aria-current={selected} onClick={() => onSelect(thread.id)}>
         <span className="thread-title">{title}</span>
         <span className="thread-meta-row">
@@ -123,6 +131,7 @@ export const ThreadRowItem = memo(function ThreadRowItem(props: ThreadRowProps) 
         {unread > 0 ? <span className="badge tabular-nums">{unread}</span> : null}
       </button>
       <div className="rail-row__actions">
+        <RowNotifyToggles rowKey={thread.id} notifyEnabled={rowNotify.notifyEnabled} soundEnabled={rowNotify.soundEnabled} onToggleNotify={rowNotify.toggleNotify} onToggleSound={rowNotify.toggleSound} />
         {rightActionSlot}
         <DotMenu items={menuItems} label="Действия с тредом" rowKey={thread.id} testId={`thread-dot-menu-${thread.id}`} menuTestId={`thread-dot-menu-surface-${thread.id}`} />
       </div>

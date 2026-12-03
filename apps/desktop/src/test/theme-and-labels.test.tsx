@@ -127,10 +127,11 @@ describe('themes, sidebar modes, message alignment, XSS safety & read-only menus
     expect(['m1', 'm2', 'm3'].map(selfOf)).toEqual(['unknown', 'unknown', 'unknown']);
   });
   it('исключает write-действия MM в меню, санитизирует подписи и сохраняет DraftComposer локально', async () => {
-    const forbiddenRe = /\b(edit|delete|remove|react|reaction|forward|report)\b|редактир|удалит|реакц|пересл|пожалов|отправить в (mm|mattermost)/i;
+    const forbiddenRe = /\b(edit|delete|remove|forward|report)\b|редактир|удалит|пересл|пожалов|отправить в (mm|mattermost)/i;
     const postItems = collectMenuEntries(buildPostMenuItems({ message: { id: 'p1', author: 'Иван', text: 'Текст', ts: 1 }, threadId: 't1', mmUrl: 'https://mm.example.test' }));
     const threadItems = collectMenuEntries(buildThreadMenuItems({ threadId: 't1', mmUrl: 'https://mm.example.test', channelId: 'ch1', userId: 'u1' }));
     expect([postItems.length > 0, threadItems.length > 0]).toEqual([true, true]);
+    expect(postItems.some((e) => e.id === 'post-react-menu')).toBe(true);
     for (const e of [...postItems, ...threadItems]) expect(`${e.id} ${e.label}`).not.toMatch(forbiddenRe);
     expect([displayChannelLabel({ channel_name: 'u_alpha123__u_beta456', is_dm: true }), displayAuthorLabel('xyz9876543210xyz9876543210'), displayThreadTitle({ title: 'u_alpha123__u_beta456', is_dm: true })]).toEqual(['Личные сообщения', 'Участник', 'Личный диалог']);
     expect([formatThreadStatusLabel('needs_reply'), formatCoreStatusLabel('ready')]).toEqual([{ label: 'Требует ответа', tone: 'wait' }, { label: 'Ядро: работает', tone: 'success' }]);
@@ -139,8 +140,9 @@ describe('themes, sidebar modes, message alignment, XSS safety & read-only menus
     render(<DraftComposer threadId="t-42" mmUrl="https://mm.example.test" />);
     fireEvent.change(screen.getByTestId('draft-composer-input'), { target: { value: 'Ответил по сборке' } });
     expect(localStorage.getItem('mostiq_draft_t-42')).toBe('Ответил по сборке');
-    fireEvent.click(screen.getByTestId('draft-copy-open-btn'));
-    await waitFor(() => expect(screen.getByTestId('draft-status').textContent).toContain('Черновик скопирован'));
+    fireEvent.click(screen.getByTestId('composer-menu'));
+    fireEvent.click(await screen.findByTestId('menu-item-copy-open'));
+    await waitFor(() => expect(screen.getByTestId('mm-send-status').textContent).toContain('Черновик скопирован'));
     expect(writeText).toHaveBeenCalledWith('Ответил по сборке');
     expect(openExternalSafe).toHaveBeenCalledWith('https://mm.example.test/_redirect/pl/t-42');
   });

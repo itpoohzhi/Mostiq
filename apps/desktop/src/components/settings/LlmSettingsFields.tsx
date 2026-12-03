@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { fetchLlmModels, type LlmModelsResponse, type ReasoningMode } from '../../api';
 import { CheckField, TextField } from '../SettingsSections';
+import { DotMenu } from '../menu/DotMenu';
 import { formatLlmReason } from '../../lib/statusLabels';
 import LlmEffortSelect from './LlmEffortSelect';
 
@@ -73,7 +74,15 @@ export default function LlmSettingsFields({ llm, tokenDraft, availableModels = [
       <TextField label="Интервал автообогащения (мин)" type="number" min={1} ariaLabel="Интервал автообогащения" value={llm.auto_enrich_interval_min} onChange={(v) => onChange({ auto_enrich_interval_min: Number(v) || 1 })} />
       <TextField label="Окно паспорта (последние 20–50 сообщений)" type="number" min={20} ariaLabel="Окно паспорта" value={clampPassportWindow(llm.passport_summary_posts ?? 20)} onChange={(v) => onChange({ passport_summary_posts: clampPassportWindow(Number(v)) })} />
       <CheckField label="LLM-ассистент в поиске" ariaLabel="LLM-ассистент поиска в настройках" checked={llm.search_assist_enabled} onChange={(v) => onChange({ search_assist_enabled: v })} />
-      <div className="noise-actions"><button type="button" onClick={onSave}>Сохранить LLM</button><button type="button" onClick={onTest}>Проверить подключение</button></div>
+      <div className="noise-actions">
+        <button type="button" onClick={onSave}>Сохранить LLM</button>
+        <DotMenu
+          items={[{ id: 'llm-test', label: 'Проверить подключение', onSelect: onTest }]}
+          label="Действия LLM"
+          testId="llm-menu"
+          menuTestId="llm-menu-surface"
+        />
+      </div>
       {testResult && <p data-testid="llm-test-result">{testResult}</p>}
     </section>
   );

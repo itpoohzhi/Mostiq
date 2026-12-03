@@ -86,15 +86,39 @@ function resolveRecipient(db, channel, channelName) {
 }
 
 // Доверенный preview: канал/получатель вычисляются ТОЛЬКО по SQLite (threads/channels/users).
+// Поддерживает ответ в тред (thread_id) или новый корневой пост в канал (channel_id, root_id='').
 export function prepareMmSend(db, payload = {}, { store = getMmSendConsentStore(db) } = {}) {
   const threadId = str(payload.thread_id || payload.threadId).trim();
+  const reqChannelId = str(payload.channel_id || payload.channelId).trim();
+  const reqRootId = str(payload.root_id || payload.rootId).trim();
   const text = str(payload.text);
-  if (!threadId) throw fail(400, 'MM_SEND_THREAD_REQUIRED', 'Нужен thread_id');
+  if (!threadId && !reqChannelId) throw fail(400, 'MM_SEND_THREAD_REQUIRED', 'Нужен thread_id или channel_id');
   if (!text.trim()) throw fail(400, 'MM_SEND_EMPTY_TEXT', 'Текст сообщения пуст');
-  const thread = db.prepare('SELECT id, channel_id, root_post_id FROM threads WHERE id = ?').get(threadId);
-  if (!thread) throw fail(404, 'MM_THREAD_NOT_FOUND', `Тред не найден: ${threadId}`);
-  const channelId = str(thread.channel_id);
-  const rootId = str(thread.root_post_id) || str(thread.id);
+  let channelId = '';
+  let rootId = '';
+  if (threadId) {
+    const thread = db.prepare('SELECT id, channel_id, root_post_id FROM threads WHERE id = ?').get(threadId);
+    if (!thread) throw fail(404, 'MM_THREAD_NOT_FOUND', `Тред не найден: ${threadId}`);
+    channelId = str(thread.channel_id);
+    rootId = str(thread.root_post_id) || str(thread.id);
+  } else {
+    const channelRow = db.prepare('SELECT id FROM channels WHERE id = ?').get(reqChannelId);
+    if (!channelRow) throw fail(404, 'MM_CHANNEL_NOT_FOUND', `Канал не найден: ${reqChannelId}`);
+    channelId = str(channelRow.id);
+    if (reqRootId) {
+      const parent = db.prepare('SELECT id, channel_id, thread_id FROM posts WHERE id = ?').get(reqRootId);
+      if (!parent) throw fail(404, 'MM_ROOT_POST_NOT_FOUND', `Родительский пост не найден: ${reqRootId}`);
+      if (str(parent.channel_id) !== channelId) {
+        throw fail(400, 'MM_ROOT_CHANNEL_MISMATCH', `Пост ${reqRootId} не принадлежит каналу ${channelId}`);
+      }
+      const parentThread = parent.thread_id
+        ? db.prepare('SELECT id, root_post_id FROM threads WHERE id = ?').get(str(parent.thread_id))
+        : null;
+      rootId = str(parentThread?.root_post_id) || str(parent.thread_id) || str(parent.id);
+    } else {
+      rootId = '';
+    }
+  }
   const channel = db.prepare('SELECT * FROM channels WHERE id = ?').get(channelId) || {};
   const channelName = str(channel.display_name) || str(channel.resolved_display_name) || str(channel.name) || channelId;
   const sha = textSha256(text);

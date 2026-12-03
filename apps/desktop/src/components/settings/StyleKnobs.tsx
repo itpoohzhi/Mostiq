@@ -11,6 +11,7 @@ export interface StyleKnobsProps {
   overridesEnabled?: boolean;
   onSetOverride?: (name: string, value: string | null) => void | Promise<void>;
   overridesSlot?: ReactNode;
+  spacingSlot?: ReactNode;
 }
 
 type ChoiceField = 'sidebar_mode' | 'feed_style' | 'density' | 'bubble_radius';
@@ -70,7 +71,7 @@ const RADIUS_OPTIONS: readonly Choice<UiAppearance['bubble_radius']>[] = [
 /** Appearance controls backed by the v2 UI settings contract. */
 export function StyleKnobs({
   appearance, onChange, disabled = false, saving = false, errorText = null,
-  overridesEnabled = true, onSetOverride, overridesSlot = null,
+  overridesEnabled = true, onSetOverride, overridesSlot = null, spacingSlot = null,
 }: StyleKnobsProps) {
   const highContrast = appearance.contrast === 'high';
   return (
@@ -78,6 +79,7 @@ export function StyleKnobs({
       <ChoiceGroup field="sidebar_mode" label="Вид бокового меню" testId="sidebar" value={appearance.sidebar_mode} options={SIDEBAR_OPTIONS} disabled={disabled} onChange={onChange} />
       <ChoiceGroup field="feed_style" label="Вид переписки" testId="feed" value={appearance.feed_style} options={FEED_OPTIONS} disabled={disabled} onChange={onChange} />
       <ChoiceGroup field="density" label="Плотность" testId="density" value={appearance.density} options={DENSITY_OPTIONS} disabled={disabled} onChange={onChange} />
+      {spacingSlot}
       <ChoiceGroup field="bubble_radius" label="Скругление пузырей" testId="radius" value={appearance.bubble_radius} options={RADIUS_OPTIONS} disabled={disabled} onChange={onChange} />
       <label className="style-knob__toggle">
         <input

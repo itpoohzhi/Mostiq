@@ -5,6 +5,7 @@ import { createHandlers } from '../src/api.js';
 import { openReadOnlySnapshot, getSetting } from '../src/db.js';
 import { UI_APPEARANCE_KEY } from '../src/ui-settings.js';
 import { PRESET_IDS, DEFAULT_PRESET_ID } from '../src/ui-presets.js';
+import { BURST_WINDOW_MS } from '../src/bursts.js';
 import { OVERRIDES_ENABLED } from '../src/ui-overrides.js';
 import { testDb } from './helpers.js';
 
@@ -69,7 +70,7 @@ test('GET schema=2 возвращает полный v2 DTO на readOnly snapsh
     },
   });
   assert.deepEqual(res.body.capabilities, {
-    schema: 2, overrides: OVERRIDES_ENABLED, presets: PRESET_IDS,
+    schema: 2, overrides: OVERRIDES_ENABLED, presets: PRESET_IDS, group_window_ms: BURST_WINDOW_MS,
   });
   assert.equal(res.body.rev, 0);
   assert.deepEqual(Object.keys(res.body), ['settings', 'capabilities', 'rev']);

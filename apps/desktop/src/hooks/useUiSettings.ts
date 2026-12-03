@@ -11,6 +11,7 @@ const SAVED_STATUS = 'Тема сохранена';
 const QUEUED_STATUS = 'Тема применена локально. Сохранится при восстановлении связи';
 const LEGACY_MSG = 'Устаревшая версия ядра: расширенные настройки оформления недоступны';
 const WHITELIST_KEYS = [...uiPresets.overrideWhitelist.colors, ...Object.keys(uiPresets.overrideWhitelist.lengths)];
+const SPACING_OVERRIDE_KEYS = ['--feed-gap', '--group-gap', '--bubble-pad-y', '--bubble-pad-x'] as const;
 const CLIENT_ERRORS = new Set(['OVERRIDE_CONTRAST_LOW', 'SETTING_SECRET_FORBIDDEN', 'OVERRIDE_KEY_FORBIDDEN', 'OVERRIDE_VALUE_INVALID', 'INVALID_APPEARANCE', 'INVALID_THEME', 'UNKNOWN_SCHEMA', 'degraded_legacy_core']);
 
 interface UiSnapshot { theme: string; appearance: UiAppearance }
@@ -171,8 +172,20 @@ export function useUiSettings(coreReady: boolean, options?: UseUiSettingsOptions
     return applyAndSync(next, changed ? { theme: nextTheme, appearance: { overrides: {} } } : { theme: nextTheme }, false);
   }, [refs, applyAndSync]);
   const updateAppearance = useCallback((patch: Partial<UiAppearance>) => {
-    const nextApp = normalizeAppearance({ ...refs.current.appearance, ...patch }, refs.current.theme);
-    return applyAndSync({ theme: refs.current.theme, appearance: nextApp }, { theme: refs.current.theme, appearance: patch }, true);
+    const nextOverrides = { ...refs.current.appearance.overrides };
+    const densityChanged = patch.density !== undefined && patch.density !== refs.current.appearance.density;
+    if (densityChanged && patch.overrides === undefined) {
+      for (const sk of SPACING_OVERRIDE_KEYS) delete nextOverrides[sk];
+    }
+    const nextApp = normalizeAppearance({
+      ...refs.current.appearance,
+      ...patch,
+      overrides: patch.overrides ?? nextOverrides,
+    }, refs.current.theme);
+    const wirePatch = densityChanged && patch.overrides === undefined
+      ? { ...patch, overrides: nextOverrides }
+      : patch;
+    return applyAndSync({ theme: refs.current.theme, appearance: nextApp }, { theme: refs.current.theme, appearance: wirePatch }, true);
   }, [refs, applyAndSync]);
   const setOverride = useCallback((key: string, value: string | null) => {
     const overrides = { ...refs.current.appearance.overrides };

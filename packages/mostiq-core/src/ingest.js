@@ -229,7 +229,7 @@ export function ingestSnapshotFast(
     }
 
     withTransaction(db, () => {
-      db.prepare(`INSERT INTO threads(id,channel_id,root_post_id,author_id,title,reply_count,first_post_at,last_post_at,updated_at)
+      db.prepare(`INSERT INTO threads(id,channel_id,root_post_id,author_id,title,reply_count,first_post_at,last_post_at,last_reply_at,updated_at)
         SELECT p.thread_id,
                MAX(p.channel_id),
                p.thread_id,
@@ -238,6 +238,7 @@ export function ingestSnapshotFast(
                MAX(0, COUNT(*) - 1),
                MIN(p.create_at),
                MAX(p.create_at),
+               MAX(CASE WHEN p.id != p.thread_id THEN p.create_at ELSE 0 END),
                ?
         FROM posts p
         GROUP BY p.thread_id
@@ -245,6 +246,7 @@ export function ingestSnapshotFast(
           reply_count = excluded.reply_count,
           first_post_at = excluded.first_post_at,
           last_post_at = excluded.last_post_at,
+          last_reply_at = MAX(threads.last_reply_at, excluded.last_reply_at),
           updated_at = excluded.updated_at`).run(now);
       stats.threads = num(db.prepare('SELECT COUNT(*) AS c FROM threads').get()?.c);
 

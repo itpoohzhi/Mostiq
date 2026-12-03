@@ -3,6 +3,7 @@ import { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import { withTransaction, getMeta } from './db.js';
 import { applyBatch2Migrations } from './migrations-batch2.js';
+import { applySchemaV3 } from './schema-v3.js';
 import { getAppSetting, setAppSetting } from './notification-settings.js';
 import { readSecretFile } from './secret-store.js';
 import { upsertMmPostsBatch } from './mm-post-upsert.js';
@@ -70,16 +71,19 @@ function writeCursor(db, patch, now) {
   const c = { ...patch, channel_id: str(patch.channel_id) };
   db.prepare(`INSERT INTO index_channel_cursor(
     channel_id,team_id,phase,newest_before,next_before,newest_create_at,newest_post_id,
-    oldest_create_at,last_page_hash,stagnant_runs,pages_in_run,revision,last_error_code,updated_at)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,1,?,?) ON CONFLICT(channel_id) DO UPDATE SET
+    oldest_create_at,last_page_hash,stagnant_runs,pages_in_run,revision,last_error_code,
+    next_retry_at,consecutive_failures,updated_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?) ON CONFLICT(channel_id) DO UPDATE SET
     phase=excluded.phase,newest_before=excluded.newest_before,next_before=excluded.next_before,
     newest_create_at=excluded.newest_create_at,newest_post_id=excluded.newest_post_id,
     oldest_create_at=excluded.oldest_create_at,last_page_hash=excluded.last_page_hash,
     stagnant_runs=excluded.stagnant_runs,pages_in_run=excluded.pages_in_run,
-    revision=index_channel_cursor.revision+1,last_error_code=excluded.last_error_code,updated_at=excluded.updated_at`)
+    revision=index_channel_cursor.revision+1,last_error_code=excluded.last_error_code,
+    next_retry_at=excluded.next_retry_at,consecutive_failures=excluded.consecutive_failures,updated_at=excluded.updated_at`)
     .run(c.channel_id, str(c.team_id), str(c.phase, 'idle'), str(c.newest_before), str(c.next_before),
       num(c.newest_create_at), str(c.newest_post_id), num(c.oldest_create_at), str(c.last_page_hash),
-      num(c.stagnant_runs), num(c.pages_in_run), str(c.last_error_code), now);
+      num(c.stagnant_runs), num(c.pages_in_run), str(c.last_error_code),
+      num(c.next_retry_at), num(c.consecutive_failures), now);
 }
 
 export function commitIndexerPage(db, page, { now = Date.now() } = {}) {
@@ -107,12 +111,14 @@ export function createIndexerService({
 } = {}) {
   if (!db) throw new TypeError('db is required');
   applyBatch2Migrations(db, { now: now() });
+  applySchemaV3(db);
   const existingEnabled = db.prepare('SELECT 1 AS present FROM app_settings WHERE key = ?').get('indexer_enabled');
   if (!existingEnabled) setAppSetting(db, 'indexer_enabled', true, now());
-  const state = { phase: 'idle', worker_rss_bytes: 0, pages: 0, last_checkpoint_at: 0, last_error_code: '' };
+  const state = { phase: 'idle', worker_rss_bytes: 0, pages: 0, last_checkpoint_at: 0, last_error_code: '', failed_channels: [] };
   let worker = null;
   let activeRun = null;
   let timer = null;
+  let startTimer = null;
   let stopping = false;
   let generation = 0;
   const enabled = () => getAppSetting(db, 'indexer_enabled', true) === true;
@@ -121,8 +127,11 @@ export function createIndexerService({
     COALESCE(x.newest_create_at,0) AS newest_create_at,COALESCE(x.newest_post_id,'') AS newest_post_id,
     COALESCE(x.oldest_create_at,0) AS oldest_create_at,COALESCE(x.last_page_hash,'') AS last_page_hash,
     COALESCE(x.stagnant_runs,0) AS stagnant_runs,COALESCE(x.pages_in_run,0) AS pages_in_run,
+    COALESCE(x.next_retry_at,0) AS next_retry_at,COALESCE(x.consecutive_failures,0) AS consecutive_failures,
     COALESCE(x.updated_at,0) AS updated_at FROM channels c
-    LEFT JOIN index_channel_cursor x ON x.channel_id=c.id ORDER BY c.id`).all();
+    LEFT JOIN index_channel_cursor x ON x.channel_id=c.id
+    WHERE COALESCE(x.next_retry_at, 0) <= ?
+    ORDER BY COALESCE(x.next_retry_at, 0) ASC, c.id`).all(now());
   const commitPage = (msg) => writer.enqueueWrite(WRITE_PRIORITY.BACKFILL, async () => {
     const result = commitIndexerPage(db, msg, { now: now() });
     state.pages += 1; state.worker_rss_bytes = num(msg.rssBytes);
@@ -156,7 +165,25 @@ export function createIndexerService({
         }
       } else if (msg.type === 'cycle_done' && activeRun?.worker === instance) {
         const run = activeRun;
-        activeRun = null; state.phase = 'idle'; run.resolve(msg);
+        activeRun = null;
+        state.failed_channels = Array.isArray(msg.failed_channels) ? msg.failed_channels : [];
+        const degradedCount = num(db.prepare("SELECT COUNT(*) AS n FROM index_channel_cursor WHERE phase = 'degraded'").get()?.n);
+        if (msg.session_required) {
+          state.phase = 'degraded';
+          state.last_error_code = 'MM_SESSION_REQUIRED';
+        } else if (num(msg.pagesFetched) === 0 && state.failed_channels.length > 0 && msg.results?.length === state.failed_channels.length) {
+          state.phase = 'degraded';
+          state.last_error_code = str(state.failed_channels[0]?.code, 'MM_API_ERROR');
+        } else if (num(msg.pagesFetched) === 0 && (msg.results?.length ?? 0) === 0 && degradedCount > 0) {
+          state.phase = 'degraded';
+          if (!state.last_error_code) {
+            state.last_error_code = str(db.prepare("SELECT last_error_code FROM index_channel_cursor WHERE phase = 'degraded' ORDER BY updated_at DESC LIMIT 1").get()?.last_error_code, 'MM_API_ERROR');
+          }
+        } else {
+          state.phase = 'idle';
+          if (degradedCount === 0 && state.failed_channels.length === 0) state.last_error_code = '';
+        }
+        run.resolve(msg);
       }
     });
     instance.on('error', (err) => {
@@ -195,11 +222,20 @@ export function createIndexerService({
   const start = () => {
     stopping = false;
     if (timer || !enabled()) return;
+    if (!startTimer) {
+      startTimer = setTimeout(() => {
+        startTimer = null;
+        if (!stopping && enabled()) runCycleNow().catch((err) => { state.last_error_code = str(err.code, 'CYCLE_FAILED'); });
+      }, 50);
+      startTimer.unref();
+    }
     timer = setInterval(() => { runCycleNow().catch((err) => { state.last_error_code = str(err.code, 'CYCLE_FAILED'); }); }, cycleMs);
     timer.unref();
   };
   const stop = async () => {
     stopping = true;
+    if (startTimer) clearTimeout(startTimer);
+    startTimer = null;
     if (timer) clearInterval(timer);
     timer = null;
     const instance = worker;
@@ -216,11 +252,15 @@ export function createIndexerService({
     if (typeof value !== 'boolean') throw fail(400, 'INDEXER_ENABLED_BOOLEAN', 'enabled должен быть boolean');
     setAppSetting(db, 'indexer_enabled', value, now());
     if (!value && activeRun) activeRun.worker.postMessage({ type: 'stop' });
-    if (value) start(); else if (timer) { clearInterval(timer); timer = null; }
+    if (value) start(); else {
+      if (startTimer) { clearTimeout(startTimer); startTimer = null; }
+      if (timer) { clearInterval(timer); timer = null; }
+    }
     return value;
   };
   const getStatus = () => ({ enabled: enabled(), phase: state.phase, worker_rss_bytes: state.worker_rss_bytes,
     pages: state.pages, backlog_channels: channels().filter((c) => c.phase !== 'complete' && c.phase !== 'degraded').length,
+    failed_channels: state.failed_channels,
     last_checkpoint_at: state.last_checkpoint_at, last_error_code: state.last_error_code });
   return { enqueueWrite: writer.enqueueWrite, commitPage, start, runCycleNow, stop, getStatus, setEnabled };
 }

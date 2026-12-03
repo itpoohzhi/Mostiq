@@ -24,9 +24,9 @@ export interface MessageFeedProps {
   density?: string;
   feedStyle?: string;
   /** AD-005: единый DTO интерактива @упоминаний (чисто локальный, 0 вызовов к MM). */
-  mentionContext?: MentionInteraction;
-  onQuoteToDraft?: (message: ThreadMessage) => void;
-  onJumpToMessage?: (targetId: string) => void;
+  mentionContext?: MentionInteraction; channelFeed?: boolean;
+  onQuoteToDraft?: (message: ThreadMessage) => void; onReplyToPost?: (message: ThreadMessage) => void;
+  onOpenReactionPicker?: (message: ThreadMessage) => void; onJumpToMessage?: (targetId: string) => void;
   onTriageThread?: (action: ThreadTriageAction) => void;
   onMarkAnswered?: () => void;
   onMarkNoReply?: () => void;
@@ -41,7 +41,10 @@ interface UndoToastState { message: string; onUndo: () => void }
 interface RowMenuProps {
   message: ThreadMessage; threadKey: string; mmUrl: string; pinned: boolean; threadStatus?: string; self: SelfState;
   scrollRef: RefObject<HTMLDivElement | null>;
-  onQuoteToDraft?: (message: ThreadMessage) => void; onTriageThread?: (action: ThreadTriageAction) => void;
+  onQuoteToDraft?: (message: ThreadMessage) => void;
+  onReplyToPost?: (message: ThreadMessage) => void;
+  onOpenReactionPicker?: (message: ThreadMessage) => void;
+  onTriageThread?: (action: ThreadTriageAction) => void;
   onMarkAnswered?: () => void; onMarkNoReply?: () => void;
   onReload?: () => void; onNotice?: (message: string) => void; onUndoNotice: UndoNoticeFn;
 }
@@ -54,10 +57,11 @@ const findGroupedIndex = (items: readonly GroupedFeedItem[], id: string) => item
 
 const PostRowMenu = memo(function PostRowMenu({
   message, threadKey, mmUrl, pinned, threadStatus, self, scrollRef,
-  onQuoteToDraft, onTriageThread, onMarkAnswered, onMarkNoReply, onReload, onNotice, onUndoNotice,
+  onQuoteToDraft, onReplyToPost, onOpenReactionPicker, onTriageThread, onMarkAnswered, onMarkNoReply, onReload, onNotice, onUndoNotice,
 }: RowMenuProps) {
   const items = useMemo<PostMenuEntry[]>(() => buildPostMenuItems({
     message, threadId: threadKey, mmUrl, pinned, status: threadStatus, onReload, onNotice, onUndoNotice,
+    onReplyToPost, onOpenReactionPicker,
   }).map((entry) => {
     if (entry.kind === 'separator') return entry;
     if (entry.id === 'quote-to-draft' && onQuoteToDraft) return { ...entry, onSelect: () => { entry.onSelect?.(); onQuoteToDraft(message); } };
@@ -66,7 +70,7 @@ const PostRowMenu = memo(function PostRowMenu({
     if (entry.id === 'thread-answered' && onMarkAnswered) return { ...entry, onSelect: onMarkAnswered };
     if (entry.id === 'thread-no-reply' && onMarkNoReply) return { ...entry, onSelect: onMarkNoReply };
     return entry;
-  }), [message, threadKey, mmUrl, pinned, threadStatus, onReload, onNotice, onUndoNotice, onQuoteToDraft, onTriageThread, onMarkAnswered, onMarkNoReply]);
+  }), [message, threadKey, mmUrl, pinned, threadStatus, onReload, onNotice, onUndoNotice, onReplyToPost, onOpenReactionPicker, onQuoteToDraft, onTriageThread, onMarkAnswered, onMarkNoReply]);
   return <DotMenu items={items} label="Действия с сообщением" placement={self === true ? 'bottom-end' : 'bottom-start'} postId={message.id} rowKey={message.id} ownerScrollRef={scrollRef} testId={`msg-dot-menu-${message.id}`} menuTestId={`msg-dot-menu-surface-${message.id}`} className="msg-dot-menu" />;
 });
 
@@ -92,11 +96,11 @@ function useLocalUndo(onUndoNotice?: UndoNoticeFn) {
 export default function MessageFeed({
   messages, threadId = null, meUserId = null, highlightMessageId = null, scrollNonce = 0, totalPosts,
   hasMoreBefore = false, loadingMore = false, mmUrl = '', pinned = false, threadStatus, density, feedStyle, mentionContext,
-  onQuoteToDraft, onJumpToMessage, onTriageThread, onMarkAnswered, onMarkNoReply, onLoadMore, onReload, onNotice, onUndoNotice, onConnectMm,
+  channelFeed = false, onQuoteToDraft, onReplyToPost, onOpenReactionPicker, onJumpToMessage, onTriageThread, onMarkAnswered, onMarkNoReply, onLoadMore, onReload, onNotice, onUndoNotice, onConnectMm,
 }: MessageFeedProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [jumpTargetId, setJumpTargetId] = useState<string | null>(null);
-  const items = useMemo(() => buildGroupedFeed(messages, meUserId), [messages, meUserId]);
+  const items = useMemo(() => buildGroupedFeed(messages, meUserId, undefined, undefined, channelFeed), [messages, meUserId, channelFeed]);
   const { virtualizer, virtualItems, totalSize, measureElement } = useFeedVirtualizer({
     items, scrollRef, threadId: threadId ?? (highlightMessageId ? '__feed__' : null), highlightMessageId, scrollNonce, density, feedStyle, findItemIndex: findGroupedIndex,
   });
@@ -126,9 +130,11 @@ export default function MessageFeed({
             const item = items[vRow.index];
             if (!item) return null;
             const threadKey = threadId || item.message.root_id || item.message.id;
-            const rowMenu = <PostRowMenu message={item.message} threadKey={threadKey} mmUrl={mmUrl} pinned={pinned} threadStatus={threadStatus} self={item.self} scrollRef={scrollRef} onQuoteToDraft={onQuoteToDraft} onTriageThread={onTriageThread} onMarkAnswered={onMarkAnswered} onMarkNoReply={onMarkNoReply} onReload={onReload} onNotice={onNotice} onUndoNotice={emitUndo} />;
+            const rowMenu = <PostRowMenu message={item.message} threadKey={threadKey} mmUrl={mmUrl} pinned={pinned} threadStatus={threadStatus} self={item.self} scrollRef={scrollRef} onQuoteToDraft={onQuoteToDraft} onReplyToPost={onReplyToPost} onOpenReactionPicker={onOpenReactionPicker} onTriageThread={onTriageThread} onMarkAnswered={onMarkAnswered} onMarkNoReply={onMarkNoReply} onReload={onReload} onNotice={onNotice} onUndoNotice={emitUndo} />;
+            const dayLabel = item.isDayStart ? new Date(item.message.ts).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' }) : '';
             return (
               <div key={vRow.key} data-index={vRow.index} data-row-key={item.id} data-self={selfAttr(item.self)} data-group-position={item.groupPosition} ref={measureElement} className="feed-row" style={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${vRow.start}px)` }}>
+                {item.isDayStart && <div className="feed-day-separator" data-testid={`day-sep-${item.id}`}>{dayLabel}</div>}
                 <MessageBubble message={item.message} self={item.self} highlighted={item.id === activeHighlightId} groupPosition={item.groupPosition} replyQuote={item.quote} hasMoreBefore={hasMoreBefore} loadingMore={loadingMore} onJumpToMessage={handleJump} onLoadMore={onLoadMore} actionsSlot={rowMenu} mentionContext={mentionContext} onNotice={onNotice} />
               </div>
             );

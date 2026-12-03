@@ -6,6 +6,8 @@ import {
   updateAgentHomeSettings, updateIndexerSettings, type IndexerStatus,
 } from '../../api/batch2';
 import SettingsAccordion from './SettingsAccordion';
+import { DotMenu } from '../menu/DotMenu';
+import { IndexerStatusLine } from './IndexerStatusLine';
 
 export interface IndexerAndHomeSettingsProps {
   llmAvailable?: boolean;
@@ -15,7 +17,6 @@ export interface IndexerAndHomeSettingsProps {
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const isConflict = (e: unknown) =>
   (typeof e === 'object' && e !== null && (e as { status?: number }).status === 409) || /\b409\b|CONFLICT/i.test(errMsg(e));
-const formatRss = (bytes = 0) => `${(Math.max(0, Number(bytes) || 0) / (1024 * 1024)).toFixed(1)} МБ`;
 
 export default function IndexerAndHomeSettings({ llmAvailable = true, onNotice }: IndexerAndHomeSettingsProps) {
   const [enabled, setEnabled] = useState(true);
@@ -115,26 +116,23 @@ export default function IndexerAndHomeSettings({ llmAvailable = true, onNotice }
     <>
       <SettingsAccordion title="Фоновая индексация Mattermost" testId="indexer-accordion">
         <section className="settings-section" data-testid="indexer-settings">
-          <label className="field-inline"><input type="checkbox" data-testid="indexer-enabled-checkbox" aria-label="Фоновая индексация Mattermost" checked={enabled} disabled={indexerBusy} onChange={(e) => void onToggleIndexer(e.target.checked)} />Включить фоновую индексацию</label>
-          <p className="muted-text" data-testid="indexer-status">Статус: {status?.phase ?? 'idle'} · RSS: {formatRss(status?.worker_rss_bytes)} · Бэклог: {status?.backlog_channels ?? 0} · Страниц: {status?.pages ?? 0}{status?.last_error_code ? ` · Ошибка: ${status.last_error_code}` : ''}</p>
-          <div className="noise-actions">
-            <button type="button" data-testid="indexer-run-btn" disabled={indexerBusy} onClick={() => void onRunIndexer()}>Запустить</button>
-            <button type="button" data-testid="indexer-stop-btn" disabled={indexerBusy} onClick={() => void onStopIndexer()}>Остановить</button>
-            <button type="button" data-testid="indexer-maintenance-btn" disabled={indexerBusy} onClick={() => void onMaintainIndexer()}>Оптимизировать</button>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-1)' }}>
+            <label className="field-inline"><input type="checkbox" data-testid="indexer-enabled-checkbox" aria-label="Фоновая индексация Mattermost" checked={enabled} disabled={indexerBusy} onChange={(e) => void onToggleIndexer(e.target.checked)} />Включить фоновую индексацию</label>
+            <DotMenu items={[{ id: 'indexer-run', label: 'Запустить', disabled: indexerBusy, onSelect: () => void onRunIndexer() }, { id: 'indexer-stop', label: 'Остановить', disabled: indexerBusy, onSelect: () => void onStopIndexer() }, { id: 'indexer-maintain', label: 'Оптимизировать', disabled: indexerBusy, onSelect: () => void onMaintainIndexer() }]} label="Действия индексации" testId="indexer-menu" menuTestId="indexer-menu-surface" />
           </div>
+          <IndexerStatusLine enabled={enabled} status={status} />
           {indexerMsg && <p className="settings-status" data-testid="indexer-msg">{indexerMsg}</p>}
           {indexerErr && <p role="alert" className="error" data-testid="indexer-error">{indexerErr}</p>}
         </section>
       </SettingsAccordion>
       <SettingsAccordion title="Домашний каталог агента и AGENTS.md" testId="agent-home-accordion">
         <section className="settings-section" data-testid="agent-home-settings" data-llm-available={llmAvailable}>
-          <label className="field">Домашний каталог агента<input type="text" data-testid="agent-home-input" aria-label="Домашний каталог агента" placeholder="/path/to/agent-home" value={homeDir} disabled={homeBusy} onChange={(e) => setHomeDir(e.target.value)} /></label>
-          <div className="noise-actions"><button type="button" data-testid="agent-home-save-btn" disabled={homeBusy} onClick={() => void onSaveHome()}>Сохранить каталог</button></div>
-          <label className="field">AGENTS.md<textarea rows={6} data-testid="agents-md-editor" aria-label="Редактор AGENTS.md" placeholder="Инструкции для локального агента…" value={agentsContent} disabled={homeBusy} onChange={(e) => setAgentsContent(e.target.value)} /></label>
-          <div className="noise-actions">
-            <button type="button" data-testid="agents-md-save-btn" disabled={homeBusy} onClick={() => void onSaveAgents()}>Сохранить AGENTS.md</button>
-            <button type="button" data-testid="agents-md-reload-btn" disabled={homeBusy} onClick={() => void onReloadAgents()}>Обновить</button>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-1)' }}>
+            <span className="muted-text">Настройки агента</span>
+            <DotMenu items={[{ id: 'agent-home-save', label: 'Сохранить каталог', disabled: homeBusy, onSelect: () => void onSaveHome() }, { id: 'agents-md-save', label: 'Сохранить AGENTS.md', disabled: homeBusy, onSelect: () => void onSaveAgents() }, { id: 'agents-md-reload', label: 'Обновить', disabled: homeBusy, onSelect: () => void onReloadAgents() }]} label="Действия каталога агента" testId="agent-home-menu" menuTestId="agent-home-menu-surface" />
           </div>
+          <label className="field">Домашний каталог агента<input type="text" data-testid="agent-home-input" aria-label="Домашний каталог агента" placeholder="/path/to/agent-home" value={homeDir} disabled={homeBusy} onChange={(e) => setHomeDir(e.target.value)} /></label>
+          <label className="field">AGENTS.md<textarea rows={6} data-testid="agents-md-editor" aria-label="Редактор AGENTS.md" placeholder="Инструкции для локального агента…" value={agentsContent} disabled={homeBusy} onChange={(e) => setAgentsContent(e.target.value)} /></label>
           {homeMsg && <p className="settings-status" data-testid="agent-home-msg">{homeMsg}</p>}
           {homeErr && <p role="alert" className="error" data-testid="agent-home-error">{homeErr}</p>}
         </section>

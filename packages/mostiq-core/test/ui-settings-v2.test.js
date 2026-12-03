@@ -5,6 +5,7 @@ import {
   openDatabase, openReadOnlySnapshot, getSetting, setSetting, withTransaction,
 } from '../src/db.js';
 import { PRESET_IDS, DEFAULT_PRESET_ID } from '../src/ui-presets.js';
+import { BURST_WINDOW_MS } from '../src/bursts.js';
 import { OVERRIDES_ENABLED } from '../src/ui-overrides.js';
 import {
   UI_APPEARANCE_KEY, getUiSettings, getUiSettingsV2, updateUiSettings, updateUiSettingsV2,
@@ -37,7 +38,7 @@ test('getUiSettingsV2 на пустой БД: дефолт бандла прес
       bubble_radius: 'soft', bubble_tails: false, contrast: 'normal', overrides: {},
     },
   });
-  assert.deepEqual(v.capabilities, { schema: 2, overrides: OVERRIDES_ENABLED, presets: PRESET_IDS });
+  assert.deepEqual(v.capabilities, { schema: 2, overrides: OVERRIDES_ENABLED, presets: PRESET_IDS, group_window_ms: BURST_WINDOW_MS });
   assert.equal(v.rev, 0);
   assert.equal(getSetting(ctx.db, 'ui_settings', null), null);
   assert.equal(getSetting(ctx.db, UI_APPEARANCE_KEY, null), null);

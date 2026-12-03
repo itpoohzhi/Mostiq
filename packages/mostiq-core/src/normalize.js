@@ -105,6 +105,7 @@ export function normalizePost(raw) {
     type: str(pick(raw, ['type', 'post_type'])),
     props_json: jsonText(safeProps(raw, rootId), {}),
     file_ids_json: jsonText(safeFileIds(raw), []),
+    reactions: Array.isArray(raw?.metadata?.reactions) ? raw.metadata.reactions : null,
     raw_json: jsonText(raw, {}),
   };
 }
@@ -122,6 +123,7 @@ export function normalizeThread(raw) {
     participants_json: jsonText(pick(raw, ['participants'], []), []),
     first_post_at: num(pick(raw, ['first_post_at', 'create_at']), 0),
     last_post_at: num(pick(raw, ['last_post_at', 'last_reply_at', 'update_at']), 0),
+    last_reply_at: num(pick(raw, ['last_reply_at']), 0),
     unread_count: num(pick(raw, ['unread_count', 'unread_mentions']), 0),
     mentions_count: num(pick(raw, ['mentions_count', 'unread_mentions']), 0),
     is_following: boolInt(pick(raw, ['is_following', 'following'])),

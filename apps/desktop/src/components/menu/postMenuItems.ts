@@ -20,6 +20,8 @@ export interface PostMenuContext {
   onReload?: () => void;
   onNotice?: (message: string) => void;
   onUndoNotice?: UndoNoticeFn;
+  onReplyToPost?: (message: ThreadMessage) => void;
+  onOpenReactionPicker?: (message: ThreadMessage) => void;
 }
 
 const NO_MM_REASON = 'URL Mattermost не настроен или небезопасен';
@@ -40,10 +42,14 @@ function syncAndFocusDraft(value: string): void {
   el.setSelectionRange(end, end);
 }
 
-function buildQuoteItem({ message, threadId, onNotice }: PostMenuContext): PostMenuItem {
+function buildQuoteItem({ message, threadId, onNotice, onReplyToPost }: PostMenuContext): PostMenuItem {
   return {
-    id: 'quote-to-draft', label: 'Цитировать в черновик / Ответить',
+    id: 'quote-to-draft', label: 'Ответить / цитировать',
     onSelect: () => {
+      if (onReplyToPost) {
+        onReplyToPost(message);
+        return;
+      }
       const next = appendReplyQuoteToDraft(threadId, message.author, message.text);
       if (next) {
         if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => syncAndFocusDraft(next));
@@ -105,8 +111,17 @@ function buildUnsupportedItems(): PostMenuEntry[] {
 
 export function buildPostMenuItems(ctx: PostMenuContext): PostMenuEntry[] {
   const permalink = buildSafePermalink(ctx.mmUrl ?? '', ctx.message.id);
+  const reactItem: PostMenuEntry[] = [{
+    id: 'post-react-menu',
+    label: 'Реакция…',
+    disabled: !ctx.onOpenReactionPicker,
+    ariaDisabled: !ctx.onOpenReactionPicker || undefined,
+    reason: ctx.onOpenReactionPicker ? undefined : 'Реакции недоступны в этом просмотре',
+    onSelect: () => { ctx.onOpenReactionPicker?.(ctx.message); },
+  }];
   return [
     buildQuoteItem(ctx),
+    ...reactItem,
     { kind: 'separator', id: 'sep-post-triage' },
     ...buildThreadTriageItems(ctx),
     { kind: 'separator', id: 'sep-post-copy' },

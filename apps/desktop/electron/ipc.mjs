@@ -11,6 +11,7 @@ import {
   sanitizeApiRequest,
   signSendConsent,
 } from './security.mjs';
+import { registerReactionIpc } from './ipc-reactions.mjs';
 
 export const CHANNELS = Object.freeze({
   request: 'mm:request',
@@ -24,6 +25,7 @@ export const CHANNELS = Object.freeze({
   mmAuthLogin: 'mm:auth-login',
   mmAuthLogout: 'mm:auth-logout',
   mmConfirmSend: 'mm:confirm-send',
+  mmReaction: 'mm:reaction',
 });
 
 function isConnRefused(err) {
@@ -181,16 +183,21 @@ function previewOf(raw) {
 // confirmSendDialog инъектируется юнит-тестами; по умолчанию Electron dialog.showMessageBox.
 async function confirmSendViaCore({ client, confirmSendDialog, sendIpcSecret, env }, payload) {
   const threadId = String(payload.thread_id ?? '').trim();
+  const channelId = String(payload.channel_id ?? '').trim();
   const text = String(payload.text ?? '');
-  if (!threadId || !text.trim()) return { ok: false, error_code: 'MM_SEND_INVALID_PAYLOAD' };
-  const preview = previewOf(await client.request('/mm/send/prepare', { method: 'POST', body: { thread_id: threadId, text } }));
+  if ((!threadId && !channelId) || !text.trim()) return { ok: false, error_code: 'MM_SEND_INVALID_PAYLOAD' };
+  const prepBody = threadId
+    ? { thread_id: threadId, text }
+    : { channel_id: channelId, ...(payload.root_id ? { root_id: String(payload.root_id).trim() } : {}), text };
+  const preview = previewOf(await client.request('/mm/send/prepare', { method: 'POST', body: prepBody }));
   const decision = await confirmSendDialog(sendPreviewDialogOptions(preview));
   const response = decision && typeof decision === 'object' ? decision.response : decision;
   if (response !== 1) return { cancelled: true };
   const secret = String((typeof sendIpcSecret === 'string' && sendIpcSecret.trim()) || env.MM_SEND_IPC_SECRET || '').trim();
   if (!secret) return { ok: false, error_code: 'MM_SEND_IPC_REQUIRED' };
   const consent = signSendConsent(secret, preview);
-  const sent = await client.request(`/threads/${encodeURIComponent(threadId)}/send`, {
+  const sendPath = threadId ? `/threads/${encodeURIComponent(threadId)}/send` : `/channels/${encodeURIComponent(channelId)}/send`;
+  const sent = await client.request(sendPath, {
     method: 'POST',
     headers: { [SEND_CONSENT_HEADER]: consent },
     body: { confirm_token: preview.confirm_token, confirmed: true, text, root_id: preview.root_id },
@@ -250,4 +257,23 @@ export function registerIpc({
     return { ok: true };
   });
   handle(CHANNELS.mmConfirmSend, (payload) => confirmSendViaCore({ client, confirmSendDialog, sendIpcSecret, env }, payload));
+  registerReactionIpc(ipcMain, {
+    isTrustedSender,
+    callCore: async (method, reqPath, body, headers) => {
+      try {
+        const clean = String(reqPath || '').replace(/^\/api\/v1/, '');
+        const data = await client.request(clean, { method, body, headers });
+        return { ok: true, data };
+      } catch (err) {
+        const code = err && typeof err === 'object' && 'code' in err ? String(err.code) : 'REACTION_CORE_ERROR';
+        return { ok: false, data: { error: code }, error: code };
+      }
+    },
+    getSecret: () => String((typeof sendIpcSecret === 'string' && sendIpcSecret.trim()) || env.MM_SEND_IPC_SECRET || '').trim(),
+    showConfirm: async (opts) => {
+      const dec = await confirmSendDialog(opts);
+      const resp = dec && typeof dec === 'object' ? dec.response : dec;
+      return resp === 1;
+    },
+  });
 }

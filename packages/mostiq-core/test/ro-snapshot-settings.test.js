@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { createHandlers, matchRoute } from '../src/api.js';
 import { openReadOnlySnapshot } from '../src/db.js';
 import { createCoreServer } from '../src/server.js';
+import { BURST_WINDOW_MS } from '../src/bursts.js';
 import { OVERRIDES_ENABLED } from '../src/ui-overrides.js';
 import { DEFAULT_PRESET_ID, PRESET_IDS, getPreset } from '../src/ui-presets.js';
 import { UI_APPEARANCE_KEY, UI_SETTINGS_KEY, getUiSettings, getUiSettingsV2 } from '../src/ui-settings.js';
@@ -60,7 +61,7 @@ function expectedV2(themeId, appearance = null, rev = 0) {
   const app = appearance ?? { ...getPreset(themeId).bundle, overrides: {} };
   return {
     settings: { schema_version: 2, theme: themeId, appearance: app },
-    capabilities: { schema: 2, overrides: OVERRIDES_ENABLED, presets: PRESET_IDS },
+    capabilities: { schema: 2, overrides: OVERRIDES_ENABLED, presets: PRESET_IDS, group_window_ms: BURST_WINDOW_MS },
     rev,
   };
 }

@@ -26,6 +26,12 @@ const ANCHOR_PAIRS = Object.freeze({
 });
 const FG_KEYS = ['--text-link', '--accent-primary', '--accent-hover'];
 const BG_KEYS = ['--bubble-bg-self', '--bubble-bg-other', '--rail-bg'];
+export const SPACING_KEYS = Object.freeze(['--feed-gap', '--group-gap', '--bubble-pad-y', '--bubble-pad-x']);
+const DENSITY_SPACING_DEFAULTS = Object.freeze({
+  compact: { feedGap: 10, groupGap: 2 },
+  cozy: { feedGap: 18, groupGap: 4 },
+  roomy: { feedGap: 30, groupGap: 8 },
+});
 
 function defaultSecretMarker(text) {
   const low = String(text).toLowerCase();
@@ -98,7 +104,7 @@ function assertColorContrast(colors, anchors, badRequest) {
 export function sanitizeAndValidateOverrides(
   overrides,
   presetId,
-  { hasSecretMarker = defaultSecretMarker, badRequest = defaultBadRequest } = {},
+  { hasSecretMarker = defaultSecretMarker, badRequest = defaultBadRequest, density = 'cozy' } = {},
 ) {
   if (!overrides || typeof overrides !== 'object' || Array.isArray(overrides)) {
     throw badRequest('INVALID_APPEARANCE', 'Ожидается объект overrides');
@@ -125,6 +131,14 @@ export function sanitizeAndValidateOverrides(
     }
     colors[key] = color;
     out[key] = value;
+  }
+  if (out['--feed-gap'] !== undefined || out['--group-gap'] !== undefined) {
+    const base = DENSITY_SPACING_DEFAULTS[density] || DENSITY_SPACING_DEFAULTS.cozy;
+    const feedGap = out['--feed-gap'] !== undefined ? Number.parseInt(out['--feed-gap'], 10) : base.feedGap;
+    const groupGap = out['--group-gap'] !== undefined ? Number.parseInt(out['--group-gap'], 10) : base.groupGap;
+    if (groupGap > feedGap - 4) {
+      throw badRequest('OVERRIDE_VALUE_INVALID', 'Внутри группы должно быть минимум на 4 px плотнее, чем между группами');
+    }
   }
   assertColorContrast(colors, preset.contrastAnchors, badRequest);
   return out;

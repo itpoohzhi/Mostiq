@@ -82,6 +82,7 @@ function normalizeMessage(value: Record<string, unknown>): ThreadMessage {
     reply_to_author: value.reply_to_author == null ? undefined : String(value.reply_to_author),
     reply_to_excerpt: value.reply_to_excerpt == null ? undefined : String(value.reply_to_excerpt),
     reply_to_missing: value.reply_to_missing == null ? undefined : Boolean(value.reply_to_missing),
+    reactions: Array.isArray(value.reactions) ? value.reactions as ThreadMessage['reactions'] : undefined,
   };
 }
 
@@ -292,7 +293,7 @@ export async function fetchChannels(): Promise<{ channels: ChannelSummary[]; cat
 }
 
 export async function fetchChannelThreads(channelId: string): Promise<{ threads: ThreadSummary[] }> {
-  const raw = await apiFetch<unknown>(`/channels/${enc(channelId)}/threads`);
+  const raw = await apiFetch<unknown>(`/channels/${enc(channelId)}/threads?filter=replied`);
   return { threads: list<Record<string, unknown>>(raw, ['items', 'threads']).map(normalizeSummary) };
 }
 export * from './mmRealtime';

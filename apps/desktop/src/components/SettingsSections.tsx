@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { api, getBridge, type ExplainResult, type MuteRule, type ReplayResult } from '../api';
 import { displayChannelLabel } from '../lib/displayLabel';
+import { DotMenu } from './menu/DotMenu';
 
 // LLM-поля вынесены в settings/LlmSettingsFields.tsx (W2-08); реэкспорт сохраняет прежние импорты.
 export { default as LlmSection } from './settings/LlmSettingsFields';
@@ -47,9 +48,16 @@ export function ChannelSection({ channel, onToggle, onDetectAlerts }: { channel:
   const label = channel.channel_name.trim() ? displayChannelLabel(channel.channel_name) : 'текущий';
   return (
     <section className="settings-section" data-testid="channel-settings" aria-labelledby="channel-settings-heading">
-      <h3 id="channel-settings-heading" className="caption">Канал: {label}</h3>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-1)' }}>
+        <h3 id="channel-settings-heading" className="caption">Канал: {label}</h3>
+        <DotMenu
+          items={[{ id: 'detect-alerts', label: 'Определить alert-каналы (alert*/inc*)', onSelect: onDetectAlerts }]}
+          label="Действия канала"
+          testId="channel-settings-menu"
+          menuTestId="channel-settings-menu-surface"
+        />
+      </div>
       {CHANNEL_FIELDS.map(([key, aria, text]) => <CheckField key={key} label={text} ariaLabel={aria} checked={channel[key]} onChange={(v) => onToggle({ [key]: v })} />)}
-      <button type="button" onClick={onDetectAlerts}>Определить alert-каналы (alert*/inc*)</button>
     </section>
   );
 }
@@ -71,8 +79,15 @@ export function MmConnectionSection({ session, syncMsg, onUrlChange, onLogin, on
       <p className="muted-text" data-testid="mm-session-status">{session.has_session ? `Подключено: @${session.user?.username || 'user'}` : 'Сессия не подключена'}</p>
       <div className="noise-actions">
         <button type="button" data-testid="mm-login-otp-btn" onClick={onLogin}>Войти по ссылке (OTP)</button>
-        <button type="button" data-testid="mm-sync-btn" disabled={!session.has_session} onClick={onSync}>Синхронизировать (RO)</button>
-        {session.has_session && <button type="button" onClick={onLogout}>Выйти</button>}
+        <DotMenu
+          items={[
+            { id: 'mm-sync', label: 'Синхронизировать (RO)', disabled: !session.has_session, onSelect: onSync },
+            ...(session.has_session ? [{ id: 'mm-logout', label: 'Выйти', onSelect: onLogout }] : []),
+          ]}
+          label="Действия Mattermost"
+          testId="mm-connection-menu"
+          menuTestId="mm-connection-menu-surface"
+        />
       </div>
       {syncMsg && <p data-testid="mm-sync-result">{syncMsg}</p>}
     </section>
@@ -103,10 +118,17 @@ export function AntiNoiseSection({ threadId, channelName, run }: { threadId: str
       <TextField label="Цель правила" ariaLabel="Цель правила" value={target} onChange={setTarget} />
       <CheckField label="unmute_override" ariaLabel="unmute_override" checked={override} onChange={setOverride} />
       <div className="noise-actions">
-        <button type="button" disabled={!target} onClick={onCreate}>Создать правило</button>
-        <button type="button" disabled={!threadId} onClick={onExplain}>Explain</button>
-        <button type="button" onClick={() => run(async () => setReplay(await api.replay({ scope: scope as never, target })))}>Replay (dry-run)</button>
-        <button type="button" disabled={!auditId} onClick={onUndo}>Undo</button>
+        <DotMenu
+          items={[
+            { id: 'create-rule', label: 'Создать правило', disabled: !target, onSelect: onCreate },
+            { id: 'explain-rule', label: 'Explain', disabled: !threadId, onSelect: onExplain },
+            { id: 'replay-dry-run', label: 'Replay (dry-run)', onSelect: () => run(async () => setReplay(await api.replay({ scope: scope as never, target }))) },
+          ]}
+          label="Действия Anti-Noise"
+          testId="anti-noise-menu"
+          menuTestId="anti-noise-menu-surface"
+        />
+        {auditId && <button type="button" onClick={onUndo}>Undo</button>}
       </div>
       {explain && <div className="trace" data-testid="decision-trace"><strong>DecisionTrace · {explain.decision}</strong><p>{explain.reason}</p><ol>{explain.trace.map((s, i) => <li key={`${s.step}-${i}`}>{s.step} · {s.matched ? 'match' : 'skip'}</li>)}</ol></div>}
       {replay && <div className="replay" data-testid="replay-result"><strong>Replay dry-run</strong><p>dry-run · затронуто {replay.affected} · замьючено {replay.muted} · возвращено {replay.restored}</p></div>}

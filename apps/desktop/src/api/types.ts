@@ -36,6 +36,7 @@ export interface MmBridge {
   status(): Promise<CoreStatus>;
   onEvent(callback: (event: CoreEvent) => void): () => void;
   toast?(payload: { title: string; body: string }): Promise<void> | void;
+  mmReaction?(payload: { postId: string; emojiName: string; action: 'add' | 'remove' }): Promise<{ ok: boolean; reactions?: PostReactionSummary[]; cancelled?: boolean; error?: string; code?: string }>;
 }
 
 export interface ChannelSummary {
@@ -63,28 +64,15 @@ export interface ChannelCategory {
   channel_ids: string[];
 }
 
+export interface PostReactionSummary { emoji_name: string; count: number; me: boolean; users?: string[]; first_at?: number; }
 export interface ThreadSummary {
-  id: string;
-  title: string;
-  channel_name?: string | null;
-  resolved_display_name?: string | null;
-  is_dm?: boolean;
-  unread?: number;
-  unread_count?: number;
-  status?: string;
-  triage_status?: string;
-  pinned?: boolean;
-  muted?: boolean;
-  preview?: string;
-  last_ts?: number;
-  last_post_at?: number;
-  last_is_me?: boolean;
-  focus_post_id?: string | null;
-  target_message_id?: string | null;
-  mentions_count?: number;
-  needs_reply?: boolean;
-  needs_reply_code?: string | null;
-  needs_reply_reason?: string | null;
+  id: string; title: string; channel_id?: string | null; channel_name?: string | null; resolved_display_name?: string | null;
+  is_dm?: boolean; unread?: number; unread_count?: number; reply_count?: number;
+  notify_enabled?: number | boolean | null; sound_enabled?: number | boolean | null; is_alert?: number | boolean | null;
+  status?: string; triage_status?: string; pinned?: boolean; muted?: boolean;
+  first_preview?: string | null; preview?: string; last_ts?: number; last_post_at?: number; last_reply_at?: number;
+  last_is_me?: boolean; focus_post_id?: string | null; target_message_id?: string | null; mentions_count?: number;
+  needs_reply?: boolean; needs_reply_code?: string | null; needs_reply_reason?: string | null;
 }
 
 /** Локальный справочник пользователей из SQLite `users` (GET /api/v1/users, 0 вызовов к MM). */
@@ -108,6 +96,9 @@ export interface ThreadMessage {
   is_me?: boolean | null;
   seq?: number;
   root_id?: string;
+  channel_id?: string;
+  reply_count?: number;
+  reactions?: PostReactionSummary[];
   props?: Record<string, unknown>;
   file_ids?: string[];
   reply_to_post_id?: string;
@@ -275,7 +266,7 @@ export interface UiAppearance {
 }
 export interface UiSettingsV2Response {
   settings: { schema_version: 2; theme: string; appearance: UiAppearance };
-  capabilities: { schema: number; overrides: boolean; presets: string[] }; rev: number;
+  capabilities: { schema: number; overrides: boolean; presets: string[]; group_window_ms?: number }; rev: number;
 }
 export interface UiSettings { theme: UiThemeInput }
 export interface MeInfo {

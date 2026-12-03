@@ -44,6 +44,7 @@ export class LlmHealthMonitor {
   #deps;
   #inflight = null;
   #abortCtrl = null;
+  #stopEpoch = 0;
 
   constructor(deps = {}) {
     this.#deps = deps;
@@ -103,6 +104,7 @@ export class LlmHealthMonitor {
   }
 
   stop() {
+    this.#stopEpoch += 1;
     if (this.#abortCtrl) {
       this.#abortCtrl.abort(new Error('LLM_MONITOR_STOPPED'));
       this.#abortCtrl = null;
@@ -193,15 +195,20 @@ export class LlmHealthMonitor {
 
   async #fetchModels(cfg, opts = {}) {
     if (!cfg.base_url) throw new Error('LLM_BASE_URL_EMPTY');
+    const stopEpoch = this.#stopEpoch;
+    const ctrl = new AbortController();
+    this.#abortCtrl = ctrl;
     const token = opts.token !== undefined
       ? str(opts.token).trim()
       : await readLlmToken({ ...this.#deps, baseUrl: cfg.base_url });
+    if (stopEpoch !== this.#stopEpoch || ctrl.signal.aborted) {
+      if (this.#abortCtrl === ctrl) this.#abortCtrl = null;
+      throw new Error('LLM_MONITOR_STOPPED');
+    }
     const headers = token ? { authorization: `Bearer ${token}` } : {};
     const url = `${cfg.base_url.replace(/[/]+$/, '')}/models`;
     const timeoutMs = Math.min(clampInt(cfg.timeout_ms, 500, 60000, LLM_PROBE_TIMEOUT_MS), LLM_PROBE_TIMEOUT_MS);
     const fetchFn = opts.fetchImpl || this.#deps.llmModelsFetch || this.#deps.fetchImpl;
-    const ctrl = new AbortController();
-    this.#abortCtrl = ctrl;
     const timer = setTimeout(() => ctrl.abort(new Error('LLM_PROBE_TIMEOUT')), timeoutMs);
     if (typeof timer.unref === 'function') timer.unref();
     try {

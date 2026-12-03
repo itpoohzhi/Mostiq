@@ -1,7 +1,7 @@
 // MM backfill worker: только allowlisted GET, нормализация и ACK/backpressure.
 import { isMainThread, parentPort } from 'node:worker_threads';
 import { createHash } from 'node:crypto';
-import { mmAllowlistedGetJson } from './mm-allowlist.js';
+import { assertSafeMmOrigin, mmAllowlistedGetJson } from './mm-allowlist.js';
 import { normalizeMmPost } from './mm-post-upsert.js';
 import { str, num, clampInt } from './util.js';
 
@@ -139,20 +139,60 @@ export async function runWorkerChannelStep(options = {}) {
 }
 
 export async function runWorkerCycle(message, context = {}) {
+  if (message.mmUrl) assertSafeMmOrigin(message.mmUrl);
   const budget = budgetsOf(message.budgets);
   const startedAt = Date.now();
   let pagesFetched = 0;
   const results = [];
+  const failedChannels = [];
+  let sessionRequired = false;
   for (const channel of scheduleWorkerChannels(message.channels, startedAt)) {
     if (pagesFetched >= budget.maxPagesPerCycle || Date.now() - startedAt >= budget.softCapMs || context.stopRequested?.()) break;
-    const result = await runWorkerChannelStep({
-      ...message, ...context, cursor: channel, startedAt, pagesFetched,
-      budgets: { ...budget, maxPagesPerCycle: budget.maxPagesPerCycle },
-    });
-    pagesFetched += result.pages;
-    results.push(result);
+    try {
+      const result = await runWorkerChannelStep({
+        ...message, ...context, cursor: channel, startedAt, pagesFetched,
+        budgets: { ...budget, maxPagesPerCycle: budget.maxPagesPerCycle },
+      });
+      pagesFetched += result.pages;
+      results.push(result);
+    } catch (err) {
+      const httpStatus = num(err?.httpStatus, num(err?.status, 0));
+      const code = httpStatus === 401 ? 'MM_SESSION_REQUIRED' : str(err?.code, 'MM_API_ERROR');
+      if (httpStatus === 401 || code === 'MM_SESSION_REQUIRED') {
+        sessionRequired = true;
+        failedChannels.push({ channel_id: channel.channel_id, code: 'MM_SESSION_REQUIRED', httpStatus: 401 });
+        break;
+      }
+      const nextRetryAt = Date.now() + 5 * 60 * 1000;
+      const cursorPatch = {
+        channel_id: channel.channel_id,
+        phase: 'degraded',
+        last_error_code: code,
+        next_retry_at: nextRetryAt,
+        consecutive_failures: num(channel.consecutive_failures) + 1,
+      };
+      let commitError = null;
+      if (typeof context.commitPage === 'function') {
+        try {
+          await context.commitPage({
+            type: 'commit_page',
+            runId: message.runId,
+            channelId: channel.channel_id,
+            posts: [],
+            cursorPatch,
+            pageHash: '',
+            rssBytes: process.memoryUsage().rss,
+            mode: message.mode || 'backfill',
+          });
+        } catch (commitErr) {
+          commitError = str(commitErr?.message || commitErr || 'COMMIT_PAGE_FAILED');
+        }
+      }
+      failedChannels.push({ channel_id: channel.channel_id, code, httpStatus, ...(commitError ? { commit_error: commitError } : {}) });
+      results.push({ channelId: channel.channel_id, pages: 0, cursor: cursorPatch, error: code, httpStatus, ...(commitError ? { commit_error: commitError } : {}) });
+    }
   }
-  return { runId: message.runId, pagesFetched, results };
+  return { runId: message.runId, pagesFetched, results, failed_channels: failedChannels, session_required: sessionRequired };
 }
 
 function startThread() {

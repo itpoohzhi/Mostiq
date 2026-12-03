@@ -7,6 +7,8 @@ import { formatTopicTimestamp } from '../../lib/formatTopicTime';
 import { BellIcon, BellOffIcon } from '../icons';
 import { VolumeIcon, VolumeOffIcon } from '../SoundIcons';
 import { SIDEBAR_ROW_SPEC } from './ThreadRow';
+import { RowNotifyToggles } from './RowNotifyToggles';
+import { useRowNotify } from './useRowNotify';
 
 export interface TopicRowProps {
   topic: ThreadSummary;
@@ -48,21 +50,18 @@ export const TopicRowItem = memo(function TopicRowItem({ topic, selected, onSele
   const dateTime = topicDate(topic);
   const notifyOn = flagOn(topic.notify_enabled ?? topic.channel_notify_enabled) && !topic.muted;
   const soundOn = notifyOn && flagOn(topic.sound_enabled ?? topic.channel_sound_enabled);
+  const rowNotify = useRowNotify({ scope: 'thread', id: topic.id, initialNotify: notifyOn, initialSound: soundOn });
   const previewLines: 1 | 2 = spec.previewLines >= 2 ? 2 : 1;
   const topicHeight = Math.max(spec.height, previewLines === 2 ? 96 : 76);
   return (
-    <div className={selected ? 'rail-row thread-item thread-item-active' : 'rail-row thread-item'} data-row-key={`topic-${topic.id}`} data-sidebar-mode={mode} style={{ height: `${topicHeight}px` }}>
+    <div className={selected ? 'rail-row rail-row-grid thread-item thread-item-active' : 'rail-row rail-row-grid thread-item'} data-row-key={`topic-${topic.id}`} data-sidebar-mode={mode} style={{ height: `${topicHeight}px` }}>
       <button type="button" data-testid={`channel-topic-${topic.id}`} className="rail-row__open topic-row__open" aria-current={selected} title={title} onClick={() => onSelect(topic.id)}>
         <span className="thread-title">{title}</span>
         <span className="thread-meta-row">
           <span className="thread-meta">
-            <span className="topic-status-icons">
-              {notifyOn
-                ? <BellIcon size={11} aria-label="Уведомления включены" title="Уведомления включены" />
-                : <BellOffIcon size={11} aria-label="Уведомления отключены" title="Уведомления отключены" />}
-              {soundOn
-                ? <VolumeIcon size={11} aria-label="Звук включён" title="Звук включён" />
-                : <VolumeOffIcon size={11} aria-label="Звук отключён" title="Звук отключён" />}
+            <span className="topic-status-icons" aria-hidden="true">
+              {rowNotify.notifyEnabled ? <BellIcon size={11} /> : <BellOffIcon size={11} />}
+              {rowNotify.soundEnabled ? <VolumeIcon size={11} /> : <VolumeOffIcon size={11} />}
             </span>
             {unread > 0 ? <>непрочитано: <span className="tabular-nums">{unread}</span></> : null}
           </span>
@@ -70,7 +69,10 @@ export const TopicRowItem = memo(function TopicRowItem({ topic, selected, onSele
         </span>
         {preview ? <span className="thread-preview topic-preview" data-preview-lines={previewLines} style={PREVIEW_STYLE[previewLines]}>{preview}</span> : null}
       </button>
-      <div className="rail-row__actions">{rightActionSlot ?? null}</div>
+      <div className="rail-row__actions">
+        <RowNotifyToggles rowKey={`topic-${topic.id}`} notifyEnabled={rowNotify.notifyEnabled} soundEnabled={rowNotify.soundEnabled} onToggleNotify={rowNotify.toggleNotify} onToggleSound={rowNotify.toggleSound} />
+        {rightActionSlot ?? null}
+      </div>
     </div>
   );
 });

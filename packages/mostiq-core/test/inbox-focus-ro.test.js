@@ -150,10 +150,23 @@ function assertConsentedMmSend(file, src) {
   assert.ok(/\bassertConfirmedMmWrite\b/.test(clean), `${file} must guard write with assertConfirmedMmWrite`);
 }
 
-test('RO invariant (OPEN-01/AD-001): non-GET /api/v4/ calls are forbidden except consented mm-send.js', () => {
+function assertConsentedMmReaction(file, src) {
+  const clean = stripComments(src);
+  assert.equal(/\bmethod\s*[:=]\s*['"`](PUT|PATCH)['"`]/i.test(clean), false, `Forbidden PUT/PATCH in ${file}`);
+  assert.ok(/\/api\/v4\/reactions\b/.test(clean) && /\bmethod\s*:\s*['"`]POST['"`]/.test(clean), `${file} must fix POST /api/v4/reactions`);
+  assert.ok(/\/api\/v4\/users\/\$\{[^}]+\}\/posts\/\$\{[^}]+\}\/reactions\/\$\{[^}]+\}/.test(clean) && /\bmethod\s*:\s*['"`]DELETE['"`]/.test(clean), `${file} must fix DELETE user post reaction`);
+  assert.ok(/confirmed\s*===\s*true/.test(clean), `${file} must require confirmed === true`);
+  assert.ok(/\bconfirm_token\b/.test(clean), `${file} must enforce two-phase confirm_token`);
+  assert.ok(/x-mostiq-send-consent/i.test(clean), `${file} must verify X-Mostiq-Send-Consent`);
+  assert.ok(/\bMM_SEND_IPC_SECRET\b/.test(clean), `${file} must require MM_SEND_IPC_SECRET`);
+  assert.ok(/\bassertConfirmedMmWrite\b/.test(clean), `${file} must guard write with assertConfirmedMmWrite`);
+}
+
+test('RO invariant (OPEN-01/AD-001): non-GET /api/v4/ calls are forbidden except consented mm-send.js and mm-reactions.js', () => {
   const root = resolve(import.meta.dirname, '../../..');
   const coreSrcDir = join(root, 'packages/mostiq-core/src');
   const mmSendFile = join(coreSrcDir, 'mm-send.js');
+  const mmReactionsFile = join(coreSrcDir, 'mm-reactions.js');
   const nonGetRe = /\bmethod\s*[:=]\s*['"`](POST|PUT|PATCH|DELETE)['"`]/i;
   const mmWriteCall = /\/api\/v4\/[^\n]{0,160}\bmethod\s*[:=]\s*['"`](POST|PUT|PATCH|DELETE)['"`]/i;
   const files = [
@@ -167,6 +180,10 @@ test('RO invariant (OPEN-01/AD-001): non-GET /api/v4/ calls are forbidden except
     if (file === mmSendFile) {
       assertConsentedMmSend(file, src);
       checkedMmSend = true;
+      continue;
+    }
+    if (file === mmReactionsFile) {
+      assertConsentedMmReaction(file, src);
       continue;
     }
     if (file.endsWith('mm-ro.js') || file.endsWith('mm-thread-backfill.js') || file.endsWith('mm-session.js')) {

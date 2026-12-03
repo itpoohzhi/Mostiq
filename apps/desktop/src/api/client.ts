@@ -19,7 +19,7 @@ const SSE_EVENT_TYPES = [
   'hello', 'search.visited', 'passport.updated', 'passport.enriched', 'triage.updated',
   'mute.created', 'mute.undone', 'settings.updated', 'ui.settings.updated', 'ui.workspace.updated',
   'notification.created', 'notification.action', 'posts.created', 'thread_updated', 'threads.updated',
-  'channel_viewed', 'mm.realtime.status', 'mm.session.updated', 'mm.synced', 'core.ready',
+  'reaction.updated', 'channel_viewed', 'mm.realtime.status', 'mm.session.updated', 'mm.synced', 'core.ready',
   'crt.updated', 'llm.status', 'indexer.status', 'chat.updated',
 ] as const;
 

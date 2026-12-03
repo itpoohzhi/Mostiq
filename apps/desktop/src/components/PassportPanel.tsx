@@ -3,6 +3,7 @@ import type { ExtendedPassport } from '../api';
 import { displayChannelLabel, displayThreadTitle } from '../lib/displayLabel';
 import { formatLlmReason, formatThreadStatusLabel } from '../lib/statusLabels';
 import { LockIcon, UnlockIcon } from './icons';
+import { DotMenu } from './menu/DotMenu';
 import PassportLinksText from './PassportLinksText';
 import {
   clampSummaryWindow, PassportEditFields, PassportOverviewSection, PassportSummaryMeta,
@@ -70,6 +71,15 @@ export default function PassportPanel({ passport, busy, llmAvailable = true, llm
           onClick={() => { const next = !locked; setLocked(next); onSave({ title_locked: next ? 1 : 0 }); }}>
           {locked ? <LockIcon size={15} /> : <UnlockIcon size={15} />}
         </button>
+        <DotMenu
+          items={[
+            ...(!editing ? [{ id: 'passport-edit', label: 'Править вручную', onSelect: () => setEditing(true) }] : []),
+            { id: 'passport-enrich', label: busy ? 'Обновляю…' : 'Обновить паспорт', disabled: busy || !llmAvailable, reason: enrichHint || undefined, onSelect: onEnrich },
+          ]}
+          label="Действия с паспортом"
+          testId="passport-menu"
+          menuTestId="passport-menu-surface"
+        />
       </div>
       {locked && <p className="lock-hint" data-testid="title-lock-hint">Заголовок защищён — фоновый LLM его не перезапишет</p>}
       <div className="passport-meta">
@@ -77,12 +87,12 @@ export default function PassportPanel({ passport, busy, llmAvailable = true, llm
         <span className="muted-text">{sourceBadge}</span>
         <span className={`status-pill status-pill--${statusMeta.tone}`}>{statusMeta.label}</span>
       </div>
-      <div className="passport-actions">
-        {editing ? (
-          <><button type="button" onClick={handleSave}>Сохранить</button><button type="button" onClick={() => { reset(passport); setEditing(false); }}>Отмена</button></>
-        ) : <button type="button" data-testid="passport-edit-btn" onClick={() => setEditing(true)}>Править вручную</button>}
-        <button type="button" onClick={onEnrich} disabled={busy || !llmAvailable} title={enrichHint}>{busy ? 'Обновляю…' : 'Обновить паспорт'}</button>
-      </div>
+      {editing && (
+        <div className="passport-actions">
+          <button type="button" onClick={handleSave}>Сохранить</button>
+          <button type="button" onClick={() => { reset(passport); setEditing(false); }}>Отмена</button>
+        </div>
+      )}
       {enrichHint && <p className="muted-text" data-testid="passport-llm-hint">{enrichHint}</p>}
       {!editing ? (
         <div className="passport-card" data-testid="passport-summary-view">

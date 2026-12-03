@@ -1,0 +1,18 @@
+[
+  {"id":"fire","char":"🔥","name":"Огонь","keywords":["огонь","жара","топ","flame"],"category":"nature"},
+  {"id":"sparkles","char":"✨","name":"Искры","keywords":["красота","магия","релиз","sparkle"],"category":"nature"},
+  {"id":"star","char":"⭐","name":"Звезда","keywords":["звезда","избранное","топ","star"],"category":"nature"},
+  {"id":"sunny","char":"☀️","name":"Солнце","keywords":["утро","солнце","день","sun"],"category":"nature"},
+  {"id":"cloud","char":"☁️","name":"Облако","keywords":["облако","cloud"],"category":"nature"},
+  {"id":"zap","char":"⚡","name":"Молния","keywords":["быстро","молния","ускорение","fast"],"category":"nature"},
+  {"id":"herb","char":"🌿","name":"Лист","keywords":["природа","эко","зелень"],"category":"nature"},
+  {"id":"seedling","char":"🌱","name":"Росток","keywords":["рост","старт","новичок"],"category":"nature"},
+  {"id":"coffee","char":"☕","name":"Кофе","keywords":["кофе","перерыв","утро","coffee"],"category":"food"},
+  {"id":"tea","char":"🍵","name":"Чай","keywords":["чай","пауза","tea"],"category":"food"},
+  {"id":"pizza","char":"🍕","name":"Пицца","keywords":["пицца","обед","еда","pizza"],"category":"food"},
+  {"id":"hamburger","char":"🍔","name":"Бургер","keywords":["бургер","обед","burger"],"category":"food"},
+  {"id":"cake","char":"🎂","name":"Торт","keywords":["праздник","др","торт","cake"],"category":"food"},
+  {"id":"beers","char":"🍻","name":"Ура / пятница","keywords":["пиво","пятница","праздник"],"category":"food"},
+  {"id":"apple","char":"🍎","name":"Яблоко","keywords":["фрукт","яблоко","apple"],"category":"food"},
+  {"id":"cookie","char":"🍪","name":"Печенье","keywords":["печенька","куки","cookie"],"category":"food"}
+]
