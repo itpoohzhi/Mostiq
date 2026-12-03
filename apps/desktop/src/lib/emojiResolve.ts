@@ -1,6 +1,7 @@
 // Единый офлайн-резолвер :shortcode: → Unicode глиф или безопасный корпоративный/custom бейдж (REQ-02).
 import { resolveEmojiChar } from '../components/emoji/emojiIndex';
 import { OFFLINE_EMOJI_INDEX } from '../components/emoji/EmojiPicker';
+import { BUILTIN_EMOJI_UNICODE } from '../components/emoji/shortcodeMap';
 import { EXTRA_BUILTIN_GLYPHS, normalizeShortcodeKey } from './shortcodeAliases';
 
 export type ResolvedEmoji =
@@ -27,6 +28,8 @@ export function resolveEmoji(rawName: string): ResolvedEmoji {
     resolved = { kind: 'badge', text: 'INFO', name: key, label, tone: 'info' };
   } else if (key === 'jira_task') {
     resolved = { kind: 'badge', text: 'JIRA', name: key, label, tone: 'task' };
+  } else if (key === '146') {
+    resolved = { kind: 'badge', text: BUILTIN_EMOJI_UNICODE['146'] ?? '146%', name: key, label, tone: 'neutral' };
   } else if (key && Object.hasOwn(EXTRA_BUILTIN_GLYPHS, key)) {
     resolved = { kind: 'glyph', char: EXTRA_BUILTIN_GLYPHS[key], name: key, label };
   } else {

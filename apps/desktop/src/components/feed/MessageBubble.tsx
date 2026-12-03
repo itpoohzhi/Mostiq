@@ -1,5 +1,8 @@
 import { memo, type ReactNode } from 'react';
 import type { MentionInteraction, ThreadMessage } from '../../api/types';
+import type { CustomStatusDto, PresenceStatus } from '../../api/types-presence';
+import { Avatar } from '../avatar/Avatar';
+import { CustomStatusEmoji } from '../status/CustomStatusEmoji';
 import type { FeedGroupPosition } from '../../lib/feedGrouping';
 import type { SelfState } from '../../lib/isSelf';
 import { AuthorChip } from './AuthorChip';
@@ -7,7 +10,7 @@ import { MessageBody } from './MessageBody';
 import { ReactionBar } from './ReactionBar';
 import { ReplyQuote, type ReplyQuoteData } from './ReplyQuote';
 import {
-  authorSlot, buildBubbleClassName, formatTime, formatTimeMeta, resolveMessageIdent, selfDataValue,
+  authorSlot, buildBubbleClassName, formatTime, formatTimeMeta, resolveMessageHeader, selfDataValue,
 } from './messageHeaderModel';
 import { useReactionsContext } from './useReactions';
 import { resolvePostContext } from '../../api/channelFeed';
@@ -22,6 +25,10 @@ export interface MessageBubbleProps {
   self?: SelfState;
   highlighted?: boolean;
   groupPosition?: MessageGroupPosition;
+  previousMessage?: ThreadMessage | null;
+  groupWindowMs?: number;
+  presence?: PresenceStatus;
+  customStatus?: CustomStatusDto | null;
   replyQuote?: ReplyQuoteData | null;
   /** @deprecated UX v5 REQ-02: автоподгрузка истории, кнопки больше не рендерятся. */
   hasMoreBefore?: boolean;
@@ -57,7 +64,7 @@ export const MessageBubble = memo(function MessageBubble(props: MessageBubblePro
   const time = formatTimeMeta(message.ts);
   const className = buildBubbleClassName(self, highlighted, groupPosition);
   const slot = authorSlot(message.user_id, message.author);
-  const ident = resolveMessageIdent(message.author, self, groupPosition);
+  const ident = resolveMessageHeader(message, self, groupPosition, props.previousMessage, props.groupWindowMs, channelFeed);
   const quoteNode = resolveQuoteNode(props);
   const bodyClass = [
     'message-body-wrap',
@@ -91,22 +98,25 @@ export const MessageBubble = memo(function MessageBubble(props: MessageBubblePro
         openThread();
       } : undefined}
     >
-      <header className="message-header">
+      <header className="message-header" data-testid="message-header">
         <span className="message-ident">
+          {ident.showAvatar && (
+            <span className="avatar-wrap" data-testid="message-avatar">
+              <Avatar userId={message.user_id ?? ''} name={ident.label} size={32} status={props.presence} />
+            </span>
+          )}
           {ident.showSelfPill ? (
             <>
               <span className="me-pill" data-testid="msg-self-badge" aria-label="Отправлено из вашей сессии">✓✓ Вы</span>
               <AuthorChip label={ident.label} userId={message.user_id} className="message-author" isStrong mentionContext={mentionContext} onNotice={onNotice} />
             </>
-          ) : ident.isContinuation ? (
-            <AuthorChip label={ident.label} userId={message.user_id} className="message-author message-author--continuation" testId="msg-continuation-author" mentionContext={mentionContext} onNotice={onNotice} />
-          ) : (
+          ) : ident.showAuthor ? (
             <AuthorChip label={ident.label} userId={message.user_id} className="message-author" style={{ color: `var(--author-${slot})` }} isStrong mentionContext={mentionContext} onNotice={onNotice} />
-          )}
+          ) : null}
+          {ident.showCustomStatus && <CustomStatusEmoji customStatus={props.customStatus} />}
         </span>
         <span className="message-meta-right">
-          <time className="muted-text msg-time tabular-nums" dateTime={time.iso} title={time.full}>{time.short}</time>
-          {actionsSlot}
+          {ident.showActions && actionsSlot}
         </span>
       </header>
       {quoteNode}
@@ -121,6 +131,9 @@ export const MessageBubble = memo(function MessageBubble(props: MessageBubblePro
         onClosePicker={onCloseReactionPicker}
         onToggle={(pid, emoji) => void reactionsCtx.toggleReaction(pid, emoji, reactions)}
       />
+      <footer className="message-footer" data-testid="message-footer" style={{ display: 'flex', justifyContent: 'flex-end' }}>
+        {ident.showTimestamp && <time className="muted-text msg-time tabular-nums" dateTime={time.iso} title={time.full}>{time.short}</time>}
+      </footer>
     </article>
   );
 });

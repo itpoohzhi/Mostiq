@@ -10,6 +10,8 @@ import { useLlmAvailability } from '../hooks/useLlmAvailability';
 import { isCriticalThreadStatus, resolveTriageExplainText } from './threadHeaderModel';
 import { normalizeThreadSubject } from './threadSubject';
 import { ThreadHeaderMeta } from './ThreadHeaderMeta';
+import { CustomStatusEmoji } from './status/CustomStatusEmoji';
+import type { CustomStatusDto } from '../api/types-presence';
 
 export interface ThreadHeaderProps {
   passport: ExtendedPassport | null;
@@ -23,6 +25,7 @@ export interface ThreadHeaderProps {
   pinned?: boolean; channelNotifyEnabled?: boolean; quoteAuthor?: string; quoteText?: string;
   onReload?: () => void; onNotice?: (message: string) => void; onUndoNotice?: UndoNoticeFn;
   scrolled?: boolean;
+  customStatus?: CustomStatusDto | null;
 }
 
 export default function ThreadHeader(props: ThreadHeaderProps) {
@@ -71,6 +74,7 @@ export default function ThreadHeader(props: ThreadHeaderProps) {
         <strong className="thread-header-title" data-testid="thread-header-title" title={fullTitle}>
           <CompactMarkdown text={title} interactive onNotice={props.onNotice} />
         </strong>
+        <CustomStatusEmoji customStatus={props.customStatus} />
         <ThreadHeaderMeta
           place={place}
           canOpenChannel={canOpenChannel}

@@ -1,5 +1,6 @@
 // Декларативный allowlist GET-only маршрутов Mattermost и строгая валидация URL/параметров.
 import { fail, str } from './util.js';
+import { assertConfirmedMmWrite } from './mm-ro.js';
 
 export const MM_ID_RE = /^[a-z0-9]{26}$/;
 export const MM_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
@@ -14,6 +15,7 @@ const isMmId = (val) => MM_ID_RE.test(val);
 
 export const MM_ALLOWED_GET_ROUTES = Object.freeze([
   { id: 'users_me', segments: ['api', 'v4', 'users', 'me'], query: {} },
+  { id: 'user_image', segments: ['api', 'v4', 'users', ':user_id', 'image'], query: {} },
   { id: 'users_me_teams', segments: ['api', 'v4', 'users', 'me', 'teams'], query: {} },
   { id: 'team_channels', segments: ['api', 'v4', 'users', 'me', 'teams', ':team_id', 'channels'], query: {} },
   { id: 'channel_by_id', segments: ['api', 'v4', 'channels', ':channel_id'], query: {} },
@@ -107,8 +109,14 @@ function decodeAndCheckSegments(rawPath) {
   });
 }
 
-function matchRoute(segments) {
-  for (const route of MM_ALLOWED_GET_ROUTES) {
+const MM_SPECIAL_ROUTES = Object.freeze([
+  { id: 'users_status_ids', method: 'POST', segments: ['api', 'v4', 'users', 'status', 'ids'], query: {} },
+  { id: 'users_me_status', method: 'PUT', segments: ['api', 'v4', 'users', 'me', 'status'], query: {} },
+]);
+
+function matchRoute(segments, method) {
+  for (const route of [...MM_ALLOWED_GET_ROUTES, ...MM_SPECIAL_ROUTES]) {
+    if ((route.method || 'GET') !== method) continue;
     if (route.segments.length !== segments.length) continue;
     const ok = route.segments.every((pat, i) => (pat.startsWith(':') ? MM_ID_RE.test(segments[i]) : pat === segments[i]));
     if (ok) return route;
@@ -133,18 +141,29 @@ function validateQuery(route, hasQuery, rawSearch, maxPerPage) {
   return query;
 }
 
-export function validateMmGetRequest({ baseUrl, rawPathOrUrl, method = 'GET', maxPerPage = 60 } = {}) {
-  if (str(method).toUpperCase() !== 'GET') {
+export function validateMmGetRequest(options = {}) {
+  if (str(options.method || 'GET').toUpperCase() !== 'GET') {
+    throw fail(403, 'MM_METHOD_FORBIDDEN', 'Разрешён только GET');
+  }
+  return validateMmRequest(options);
+}
+
+export function validateMmRequest({ baseUrl, rawPathOrUrl, method = 'GET', maxPerPage = 60, ...consent } = {}) {
+  const verb = str(method).toUpperCase();
+  if (!['GET', 'POST', 'PUT'].includes(verb)) {
     throw fail(403, 'MM_METHOD_FORBIDDEN', `Разрешён только GET, получен ${str(method)}`);
   }
   const safeOrigin = assertSafeMmOrigin(baseUrl);
   const { rawPath, hasQuery, rawSearch } = splitRawPathAndQuery(rawPathOrUrl, safeOrigin);
   const segments = decodeAndCheckSegments(rawPath);
-  const route = matchRoute(segments);
+  const route = matchRoute(segments, verb);
   const effectiveMax = Math.min(200, Math.max(1, Math.trunc(Number(maxPerPage) || 60)));
   const query = validateQuery(route, hasQuery, rawSearch, effectiveMax);
   const cleanPath = `/${segments.join('/')}`;
   const qs = new URLSearchParams(query).toString();
+  if (verb === 'PUT') {
+    assertConfirmedMmWrite(`${safeOrigin}${cleanPath}`, { ...consent, method: verb, allowedOrigin: safeOrigin, scope: 'presence' });
+  }
   return { url: `${safeOrigin}${cleanPath}${qs ? `?${qs}` : ''}`, routeId: route.id, path: cleanPath, query };
 }
 

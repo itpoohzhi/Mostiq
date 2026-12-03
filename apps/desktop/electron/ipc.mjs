@@ -5,6 +5,7 @@ import {
   CORE_HOST,
   SEND_CONSENT_HEADER,
   coreBaseUrl,
+  handleSetStatus,
   isLoopbackUrl,
   parseSafeExternalUrl,
   readApiToken,
@@ -26,6 +27,7 @@ export const CHANNELS = Object.freeze({
   mmAuthLogout: 'mm:auth-logout',
   mmConfirmSend: 'mm:confirm-send',
   mmReaction: 'mm:reaction',
+  setMyStatus: 'mostiq:set-status',
 });
 
 function isConnRefused(err) {
@@ -257,6 +259,12 @@ export function registerIpc({
     return { ok: true };
   });
   handle(CHANNELS.mmConfirmSend, (payload) => confirmSendViaCore({ client, confirmSendDialog, sendIpcSecret, env }, payload));
+  handle(CHANNELS.setMyStatus, (payload) => handleSetStatus({
+    status: payload.status,
+    client,
+    confirmSendDialog,
+    secret: () => (typeof sendIpcSecret === 'string' && sendIpcSecret.trim()) || env.MM_SEND_IPC_SECRET,
+  }));
   registerReactionIpc(ipcMain, {
     isTrustedSender,
     callCore: async (method, reqPath, body, headers) => {

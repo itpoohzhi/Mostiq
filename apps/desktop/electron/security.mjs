@@ -1,5 +1,5 @@
 // Чистые (без Electron) политики безопасности: их удобно проверять юнит-тестами.
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -124,6 +124,61 @@ export function signSendConsent(secret, fields = {}) {
   }
   const message = `${confirmToken}:${channelId}:${rootId}:${textSha256}`;
   return createHmac('sha256', key).update(message).digest('hex');
+}
+
+export const PRESENCE_STATUSES = Object.freeze(['online', 'away', 'dnd', 'offline']);
+export const STATUS_CONSENT_TTL_MS = 60_000;
+
+// HMAC-SHA256 hex над `${status}:${ts}:${nonce}`; формат совпадает с verifyPresenceConsent в mostiq-core.
+export function signStatusConsent(secret, { status, ts, nonce } = {}) {
+  const key = typeof secret === 'string' ? secret.trim() : '';
+  if (!key) throw new Error('MM_SEND_IPC_SECRET обязателен для подписи статуса');
+  return createHmac('sha256', key).update(`${status}:${ts}:${nonce}`).digest('hex');
+}
+
+export function verifyStatusConsent(secret, fields = {}, now = Date.now()) {
+  const { status, ts, nonce, confirm_token: token } = fields;
+  if (!PRESENCE_STATUSES.includes(status) || !Number.isSafeInteger(ts) || !nonce) return false;
+  if (typeof token !== 'string' || !/^[0-9a-f]{64}$/.test(token) || ts > now || now - ts >= STATUS_CONSENT_TTL_MS) return false;
+  const expected = Buffer.from(signStatusConsent(secret, fields), 'hex');
+  return timingSafeEqual(expected, Buffer.from(token, 'hex'));
+}
+
+// Смена своего статуса: allowlist -> нативный диалог -> секрет читается только после «Отправить» ->
+// подпись и PUT выполняются в Main; confirm_token и секрет рендерер не видит. secret — строка или геттер.
+export async function handleSetStatus({ status, client, confirmSendDialog, secret }) {
+  if (typeof status !== 'string' || !PRESENCE_STATUSES.includes(status)) {
+    return { ok: false, error_code: 'MM_STATUS_INVALID' };
+  }
+  const decision = await confirmSendDialog({
+    type: 'question',
+    buttons: ['Отмена', 'Сменить статус'],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+    title: 'Статус в Mattermost',
+    message: `Сменить ваш статус в Mattermost на «${status}»?`,
+  });
+  if (!(decision === true || (decision && typeof decision === 'object' && decision.response === 1))) {
+    return { cancelled: true };
+  }
+  const key = String((typeof secret === 'function' ? secret() : secret) ?? '').trim();
+  if (!key) return { ok: false, error_code: 'MM_SEND_IPC_REQUIRED' };
+  const fields = { status, ts: Date.now(), nonce: randomBytes(16).toString('hex') };
+  const confirmToken = signStatusConsent(key, fields);
+  try {
+    await client.request('/api/presence/me', {
+      method: 'PUT',
+      headers: { [SEND_CONSENT_HEADER]: confirmToken },
+      body: { ...fields, confirmed: true, confirm_token: confirmToken },
+    });
+  } catch (err) {
+    return {
+      ok: false,
+      error_code: err?.code === 'MM_SEND_IPC_REQUIRED' ? 'MM_SEND_IPC_REQUIRED' : 'MM_STATUS_REQUEST_FAILED',
+    };
+  }
+  return { ok: true, status };
 }
 
 export function isCloudPath(target) {

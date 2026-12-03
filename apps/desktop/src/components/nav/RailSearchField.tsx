@@ -3,8 +3,8 @@ import { SearchIcon, XIcon } from '../iconsExtra';
 
 export interface RailSearchFieldProps {
   query: string;
-  placeholder: string;
-  ariaLabel: string;
+  placeholder?: string;
+  ariaLabel?: string;
   matchedCount: number;
   totalCount: number;
   onChange: (next: string) => void;
@@ -15,8 +15,8 @@ export interface RailSearchFieldProps {
 /** Встроенная строка быстрого фильтра по текущему уровню бокового меню (REQ-03). */
 export function RailSearchField({
   query,
-  placeholder,
-  ariaLabel,
+  placeholder = 'Найти канал…',
+  ariaLabel = 'Найти канал',
   matchedCount,
   totalCount,
   onChange,

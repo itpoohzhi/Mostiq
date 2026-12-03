@@ -61,16 +61,16 @@
   --topbar-toggle-active-fg: #1c242b;
 
   /* Rail / sidebar */
-  --rail-bg: #ffffff;
-  --rail-bg-top: #ffffff;
-  --rail-bg-mid: #ffffff;
-  --rail-bg-bottom: #ffffff;
+  --rail-bg: #f4f5f7;
+  --rail-bg-top: #f4f5f7;
+  --rail-bg-mid: #f4f5f7;
+  --rail-bg-bottom: #f4f5f7;
   --rail-border: #d9e0e6;
   --rail-text: #1c242b;
   --rail-text-muted: #55616d;
   --rail-muted: var(--rail-text-muted);
   --rail-active-fg: var(--rail-text);
-  --rail-hover: #f0f4f8;
+  --rail-hover: #e8ecf0;
   --rail-active: #e3f0fc;
   --rail-active-bar: #3390ec;
   --rail-status-wait: #805500;

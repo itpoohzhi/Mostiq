@@ -1,6 +1,7 @@
 import { BUILTIN_EMOJI_UNICODE, canonicalEmojiName, QUICK_REACTION_NAMES } from './shortcodeMap';
 
 export const FALLBACK_TOP8: readonly string[] = Object.freeze([...QUICK_REACTION_NAMES]);
+const REQUIRED_REACTIONS = ['salute', '100', '146'] as const;
 export const TOP_REACTIONS_CACHE_KEY = 'mostiq.quickReactions.v1';
 export const TOP_REACTIONS_TTL_MS = 24 * 60 * 60 * 1000;
 export const TOP_REACTIONS_URL = '/api/v1/reactions/top?limit=8';
@@ -41,7 +42,13 @@ export function mergeTopReactions(input: unknown): string[] {
     result.push(name);
     if (result.length === 8) break;
   }
-  return result;
+  const missing = REQUIRED_REACTIONS.filter((name) => !result.includes(name));
+  // Сохраняем порядок сервера, резервируя места для обязательных реакций.
+  const retained = [...result];
+  for (let index = retained.length - 1; retained.length > FALLBACK_TOP8.length - missing.length; index -= 1) {
+    if (!REQUIRED_REACTIONS.some((name) => name === retained[index])) retained.splice(index, 1);
+  }
+  return [...retained, ...missing];
 }
 
 function readCache(cacheScope: string): TopCache | null {

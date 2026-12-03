@@ -1,33 +1,69 @@
 import { displayAuthorLabel } from '../../lib/displayLabel';
-import type { FeedGroupPosition } from '../../lib/feedGrouping';
+import type { ThreadMessage } from '../../api/types';
+import { buildGroupedFeed, DEFAULT_GROUP_WINDOW_MS, type FeedGroupPosition } from '../../lib/feedGrouping';
 import type { SelfState } from '../../lib/isSelf';
 
 export interface MessageIdentView {
   label: string;
   isContinuation: boolean;
   showSelfPill: boolean;
+  showAuthor: boolean;
+  showAvatar: boolean;
+  showCustomStatus: boolean;
+  showTimestamp: boolean;
+  showActions: boolean;
 }
 
-/** Resolves single-line message header identity without empty continuation rows. */
+/** Системные посты всегда начинают отдельную строку. */
+function isSystemPost(message: ThreadMessage & { type?: string }): boolean {
+  const type = message.type ?? message.props?.type;
+  return typeof type === 'string' && type.startsWith('system_');
+}
+
+/** Использует тот же алгоритм и окно, что и группировка всей ленты. */
+export function isMessageContinuation(
+  message: ThreadMessage,
+  previous: ThreadMessage | null | undefined,
+  windowMs = DEFAULT_GROUP_WINDOW_MS,
+  channelFeed = false,
+): boolean {
+  if (!previous || isSystemPost(message) || isSystemPost(previous)) return false;
+  return buildGroupedFeed([previous, message], undefined, windowMs, undefined, channelFeed)[1].groupPosition === 'last';
+}
+
+/** Флаги угловых слотов; время и действия сохраняются у продолжений. */
 export function resolveMessageIdent(
   author: string,
   self: SelfState,
   groupPosition: FeedGroupPosition,
+  continuation = groupPosition === 'middle' || groupPosition === 'last',
 ): MessageIdentView {
-  const isContinuation = groupPosition === 'middle' || groupPosition === 'last';
+  const isContinuation = continuation;
   const cleanAuthor = displayAuthorLabel(author);
-  if (self === true) {
-    return {
-      label: isContinuation ? 'Вы' : cleanAuthor,
-      isContinuation,
-      showSelfPill: !isContinuation,
-    };
-  }
   return {
     label: cleanAuthor || 'Участник',
     isContinuation,
-    showSelfPill: false,
+    showSelfPill: self === true && !isContinuation,
+    showAuthor: !isContinuation,
+    showAvatar: !isContinuation,
+    showCustomStatus: !isContinuation,
+    showTimestamp: true,
+    showActions: true,
   };
+}
+
+export function resolveMessageHeader(
+  message: ThreadMessage,
+  self: SelfState,
+  groupPosition: FeedGroupPosition,
+  previous?: ThreadMessage | null,
+  windowMs = DEFAULT_GROUP_WINDOW_MS,
+  channelFeed = false,
+): MessageIdentView {
+  const continuation = previous === undefined
+    ? !isSystemPost(message) && (groupPosition === 'middle' || groupPosition === 'last')
+    : isMessageContinuation(message, previous, windowMs, channelFeed);
+  return resolveMessageIdent(message.author, self, groupPosition, continuation);
 }
 
 export function formatTime(ts: number): string {

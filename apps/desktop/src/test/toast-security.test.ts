@@ -27,7 +27,7 @@ vi.mock('electron', () => ({
     quit: vi.fn(),
     on: vi.fn(),
     whenReady: vi.fn(() => new Promise(() => {})),
-    getName: () => 'Mostiq',
+    getName: () => 'MostIQ',
     getVersion: () => '0.0.0',
   },
   BrowserWindow: vi.fn(() => mockWin),
@@ -78,7 +78,7 @@ describe('W08 toast-security.mjs', () => {
     expect(onlyChannel.title).toBe('alerts');
 
     const emptyFallback = toast.normalizeToastPayload({});
-    expect(emptyFallback.title).toBe('Mostiq');
+    expect(emptyFallback.title).toBe('MostIQ');
 
     const attNames = toast.normalizeToastPayload({
       author_name: 'Мария',

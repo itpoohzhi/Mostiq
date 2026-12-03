@@ -3,6 +3,7 @@ import { decide, listMuteRules, replay } from './anti-noise.js';
 import { burstSummaries } from './bursts.js';
 import { listChannelsWithTree, matchChannelTeam, teamThreadJoin } from './channel-tree.js';
 import { queryRepliedThreadRows } from './channel-feed.js';
+import { queryCrtThreadRows, syncCrtFollow } from './crt-projection.js';
 import { formatThreadSubject } from './thread-subject.js';
 import { getReactionsByPostIds } from './reactions-store.js';
 import { mergeThreadEffectiveNotify } from './thread-notify-overrides.js';
@@ -60,7 +61,6 @@ export const mapThread = (t) => ({
   first_post_at: num(t.first_post_at), last_post_at: num(t.last_post_at),
   unread_count: num(t.unread_count), mentions_count: num(t.mentions_count), is_following: num(t.is_following),
 });
-
 export function mapPost(p, meId = '', replyMetaByPostId = null, reactionsByPostId = null) {
   const q = replyMetaByPostId?.get(p.id) || {};
   return {
@@ -75,7 +75,6 @@ export function mapPost(p, meId = '', replyMetaByPostId = null, reactionsByPostI
     reply_to_excerpt: str(q.reply_to_excerpt), reply_to_missing: Boolean(q.reply_to_missing),
   };
 }
-
 export function collapsePosts(posts, expandBursts = false, meId = '', replyMetaIndex = null, focusBurstId = null, reactionsByPostId = null) {
   const items = [];
   for (const p of posts) {
@@ -100,7 +99,6 @@ export function collapsePosts(posts, expandBursts = false, meId = '', replyMetaI
     return { ...rest, expanded: isExpanded, posts: isExpanded ? all_posts : [all_posts[0]] };
   });
 }
-
 function effectiveNotify(ch, decision, cfg) {
   const channel_notify_enabled = ch ? num(ch.notify_enabled, 1) : 1, channel_sound_enabled = ch ? num(ch.sound_enabled, 0) : 0, channel_is_alert = ch ? num(ch.is_alert, 0) : 0;
   const isAlert = Boolean(channel_is_alert || (cfg.alert_mask_enabled && findAlertMask(ch, cfg.alert_masks)));
@@ -108,7 +106,6 @@ function effectiveNotify(ch, decision, cfg) {
   const sound_enabled = notify_enabled && (channel_sound_enabled === 1 || (isAlert && cfg.alert_sound_default)) ? 1 : 0;
   return { channel_notify_enabled, channel_sound_enabled, channel_is_alert, notify_enabled, sound_enabled, is_alert: isAlert ? 1 : 0 };
 }
-
 function inboxItem(db, t, decision, triage, { meId = '', includeBursts = false, meUsername = '', now = Date.now(), mode = 'all', notifySettings = null } = {}) {
   const channel = db.prepare('SELECT * FROM channels WHERE id = ?').get(t.channel_id);
   const passport = getPassport(db, t.id);
@@ -143,20 +140,16 @@ function inboxItem(db, t, decision, triage, { meId = '', includeBursts = false, 
     hidden: decision.hidden, decision,
   };
 }
-
 function queryTabCandidates(db, tab, meId, meUsername, scanLimit) {
   if (tab === 'pinned') return queryPinnedKeyset(db, { limit: scanLimit });
   if (tab === 'mentions') return queryMentionsKeyset(db, { meId, meUsername, limit: scanLimit });
   if (tab === 'needs_reply') return queryNeedsReplyRows(db, { meId, meUsername, limit: scanLimit });
   return db.prepare('SELECT * FROM threads ORDER BY last_post_at DESC, id DESC LIMIT ?').all(scanLimit);
 }
-
 const NO_RULES = () => ({ hidden: false, reason: 'no_rules', candidates: [] });
 const decideRow = (rules, t, now) => (rules.length ? replay(rules, { threadId: t.id, channelId: t.channel_id, userId: t.author_id }, { now }) : NO_RULES());
-
 const threadVisible = (decision, triage, { includeHidden, includeDone, now }) => !(decision.hidden && !includeHidden)
   && (includeDone || (!['done', 'archived'].includes(triage.status) && !(triage.status === 'snoozed' && triage.snooze_until > now)));
-
 // REQ-07: keyset-курсор (last_post_at, id) без потолка scanLimit=max*4; батчи до заполнения max+offset.
 function collectThreadsRows(db, rules, opts, need) {
   const picked = [], tj = teamThreadJoin(db, opts.teamId, 't');
@@ -181,13 +174,13 @@ function collectThreadsRows(db, rules, opts, need) {
 }
 
 // REQ-11: CRT или локальный fallback/all_threads (включая сообщения без ответов, сортировка по последнему сообщению).
-function buildThreadsInbox(db, { tab = 'threads', now, max, offset, includeHidden, includeDone, meId, meUsername, includeBursts, notifySettings, teamId = '' }) {
+function buildThreadsInbox(db, { tab = 'threads', crtTab = 'all', now, max, offset, includeHidden, includeDone, meId, meUsername, includeBursts, notifySettings, teamId = '' }) {
   const rules = listMuteRules(db), tj = teamThreadJoin(db, teamId, 't');
   const hasCrt = tab === 'threads' && Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mm_crt_threads'").get()) && Boolean(db.prepare('SELECT 1 FROM mm_crt_threads LIMIT 1').get());
   const filtered = !includeHidden || !includeDone;
   let total, page, hasMore;
   if (hasCrt) {
-    const allCrt = db.prepare(`SELECT t.* FROM mm_crt_threads c JOIN threads t ON t.id = c.thread_id${tj.joinSql} WHERE c.is_following = 1${tj.whereSql} ORDER BY t.last_post_at DESC, t.id DESC`).all(...tj.args);
+    const allCrt = queryCrtThreadRows(db, { tab: crtTab }).filter((t) => matchChannelTeam(db, t.channel_id, teamId)).map((t) => ({ ...t, unread_count: t.unread, mentions_count: t.unread_mentions }));
     total = allCrt.length;
     const mapped = allCrt.map((t) => ({ t, decision: decideRow(rules, t, now), triage: getTriage(db, t.id) })).filter((r) => !filtered || threadVisible(r.decision, r.triage, { includeHidden, includeDone, now }));
     page = mapped.slice(offset, offset + max);
@@ -203,12 +196,12 @@ function buildThreadsInbox(db, { tab = 'threads', now, max, offset, includeHidde
   return { items, total, has_more: hasMore, offset, counters: { hidden: 0, snoozed: 0, done: 0 }, include_hidden: !!includeHidden, me_user_id: meId, generated_at: now, crt_fallback_local: tab === 'threads' && !hasCrt, crt_source };
 }
 
-export function buildInbox(db, { now = Date.now(), includeHidden = false, includeDone = false, tab = 'all', limit = 50, offset = 0, teamId = '' } = {}) {
+export function buildInbox(db, { now = Date.now(), includeHidden = false, includeDone = false, tab = 'all', crtTab = 'all', limit = 50, offset = 0, teamId = '' } = {}) {
   ensureChannelNotifyColumns(db);
   const max = clampInt(limit, 1, 500, 50), notifySettings = getNotificationSettings(db), tf = str(teamId).trim();
   const meInfo = getMeInfo(db); const meId = str(meInfo.me_id); const meUsername = str(meInfo.user?.username);
   const includeBursts = num(db.prepare('SELECT COUNT(*) AS c FROM threads').get()?.c) <= 500;
-  if (tab === 'threads' || tab === 'all_threads') return buildThreadsInbox(db, { tab, now, max, offset: clampInt(offset, 0, Number.MAX_SAFE_INTEGER, 0), meId, meUsername, includeHidden: includeHidden !== false, includeDone: includeDone !== false, includeBursts, notifySettings, teamId: tf });
+  if (tab === 'threads' || tab === 'all_threads') return buildThreadsInbox(db, { tab, crtTab, now, max, offset: clampInt(offset, 0, Number.MAX_SAFE_INTEGER, 0), meId, meUsername, includeHidden: includeHidden !== false, includeDone: includeDone !== false, includeBursts, notifySettings, teamId: tf });
   const rows = queryTabCandidates(db, tab, meId, meUsername, tf ? max * 8 : max * 4), rules = listMuteRules(db);
   const items = [], counters = { hidden: 0, snoozed: 0, done: 0 };
   for (const t of rows) {
@@ -229,6 +222,13 @@ export function buildInbox(db, { now = Date.now(), includeHidden = false, includ
 }
 
 export const listChannels = (db, { limit = 500, teamId = '' } = {}) => listChannelsWithTree(db, { limit, teamId });
+
+export function setThreadFollowing(db, threadId, following) {
+  const id = str(threadId), flag = following ? 1 : 0, now = Date.now();
+  const result = db.prepare('UPDATE threads SET is_following = ?, explicit_follow = ?, explicit_unfollow = ?, updated_at = MAX(updated_at, ?) WHERE id = ?').run(flag, flag, 1 - flag, now, id);
+  syncCrtFollow(db, id, flag, now);
+  return { thread_id: id, is_following: flag, updated: num(result.changes) > 0 };
+}
 
 export function listChannelThreads(db, channelId, { now = Date.now(), limit = 200 } = {}) {
   ensureChannelNotifyColumns(db);

@@ -5,6 +5,7 @@ import type { TabKey } from '../../api';
 import type { NavMode } from '../../hooks/useThreadSession';
 import { MenuSurface, type MenuActionItem } from '../menu/MenuSurface';
 import { TABS_PAD_X, buildNavItems, nextTabIndex, partitionTabs, type NavItem } from './navTabsModel';
+import { ThreadFilterTabs, type ThreadFilterTabsProps } from './ThreadFilterTabs';
 
 export interface TabsProps {
   value: TabKey;
@@ -12,6 +13,7 @@ export interface TabsProps {
   onChange: (tab: TabKey) => void;
   onToggleChannels?: () => void;
   onOpenSearch?: () => void;
+  threadFilters?: ThreadFilterTabsProps;
 }
 
 interface TabButtonProps {
@@ -34,7 +36,7 @@ function TabButton({ label, active, focusable, className, testId, buttonRef, onC
 }
 
 /** Triage navigation tabs: Каналы №0, «Треды» в TABS, Поиск и адаптивное меню «Ещё ▾». */
-export function NavTabs({ value, navMode = 'inbox', onChange, onToggleChannels, onOpenSearch }: TabsProps) {
+export function NavTabs({ value, navMode = 'inbox', onChange, onToggleChannels, onOpenSearch, threadFilters }: TabsProps) {
   const tabsRef = useRef<HTMLDivElement | null>(null);
   const moreBtnRef = useRef<HTMLButtonElement | null>(null);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -89,6 +91,7 @@ export function NavTabs({ value, navMode = 'inbox', onChange, onToggleChannels, 
   };
 
   return (
+    <>
     <div ref={tabsRef} className="tabs" role="tablist" aria-label="Вкладки триажа" style={{ flexWrap: 'nowrap' }}>
       {visible.map((tab, index) => (
         <Fragment key={tab.key}>
@@ -108,6 +111,8 @@ export function NavTabs({ value, navMode = 'inbox', onChange, onToggleChannels, 
         </>
       )}
     </div>
+    {navMode === 'inbox' && value === 'threads' && threadFilters && <ThreadFilterTabs {...threadFilters} />}
+    </>
   );
 }
 
