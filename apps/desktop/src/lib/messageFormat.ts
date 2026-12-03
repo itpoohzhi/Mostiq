@@ -50,9 +50,43 @@ function parseCodeBody(rawBetweenFences: string): { lang?: string; text: string 
   return { text };
 }
 
+const SINGLE_FENCE_RE = /(?:^|\n)[ \t]*`[ \t]*\n([\s\S]*?)\n[ \t]*`[ \t]*(?=\n|$)/g;
+
+function findNextFence(text: string, cursor: number): {
+  kind: 'triple' | 'single';
+  start: number;
+  bodyStart: number;
+  bodyEnd: number;
+  nextCursor: number;
+} | null {
+  const triOpen = text.indexOf('```', cursor);
+  const triClose = triOpen !== -1 ? text.indexOf('```', triOpen + 3) : -1;
+
+  SINGLE_FENCE_RE.lastIndex = cursor;
+  const sMatch = SINGLE_FENCE_RE.exec(text);
+  const sStart = sMatch ? (text[sMatch.index] === '\n' ? sMatch.index + 1 : sMatch.index) : -1;
+
+  const hasTriple = triOpen !== -1 && triClose !== -1;
+  if (hasTriple && (!sMatch || triOpen <= sStart)) {
+    return { kind: 'triple', start: triOpen, bodyStart: triOpen + 3, bodyEnd: triClose, nextCursor: triClose + 3 };
+  }
+  if (sMatch) {
+    const inner = sMatch[1];
+    return {
+      kind: 'single',
+      start: sStart,
+      bodyStart: -1,
+      bodyEnd: -1,
+      nextCursor: sMatch.index + sMatch[0].length,
+      ...(inner !== undefined ? { singleText: inner.trim() } : {}),
+    } as ReturnType<typeof findNextFence> & { singleText?: string };
+  }
+  return null;
+}
+
 /**
  * Splits message text strictly as strings into text, fenced code, and standalone JSON segments.
- * Never evaluates HTML or Markdown; unclosed triple backticks fall back to plain text.
+ * Supports triple backticks (```) and techsupp single-backtick multiline blocks (`\n...\n`).
  */
 export function parseMessageSegments(text: string): MessageSegment[] {
   const normalized = (typeof text === 'string' ? text : '').replace(/\r\n?/g, '\n');
@@ -64,20 +98,21 @@ export function parseMessageSegments(text: string): MessageSegment[] {
   let cursor = 0;
 
   while (cursor < normalized.length) {
-    const openIdx = normalized.indexOf('```', cursor);
-    if (openIdx === -1) break;
+    const fence = findNextFence(normalized, cursor) as (ReturnType<typeof findNextFence> & { singleText?: string }) | null;
+    if (!fence) break;
 
-    const closeIdx = normalized.indexOf('```', openIdx + 3);
-    if (closeIdx === -1) break;
-
-    const before = trimEdgeNewlines(normalized.slice(cursor, openIdx));
+    const before = trimEdgeNewlines(normalized.slice(cursor, fence.start));
     if (before.trim().length > 0) {
       pushTextOrJson(segments, before);
     }
 
-    const code = parseCodeBody(normalized.slice(openIdx + 3, closeIdx));
-    segments.push({ kind: 'code', ...(code.lang ? { lang: code.lang } : {}), text: code.text });
-    cursor = closeIdx + 3;
+    if (fence.kind === 'triple') {
+      const code = parseCodeBody(normalized.slice(fence.bodyStart, fence.bodyEnd));
+      segments.push({ kind: 'code', ...(code.lang ? { lang: code.lang } : {}), text: code.text });
+    } else {
+      segments.push({ kind: 'code', text: fence.singleText ?? '' });
+    }
+    cursor = fence.nextCursor;
   }
 
   const tail = segments.length > 0 ? trimEdgeNewlines(normalized.slice(cursor)) : normalized;

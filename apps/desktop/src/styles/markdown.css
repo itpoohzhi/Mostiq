@@ -1,0 +1,71 @@
+/* Стили безопасного Markdown-рендера (лента, паспорта, заголовки, компактные карточки). */
+
+.md-inline-code {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  padding: 1px 4px;
+  border-radius: var(--radius-control);
+  background: var(--surface-secondary);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.md-heading {
+  margin: var(--space-1) 0 2px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.3;
+}
+
+.md-heading--1 { font-size: 16px; }
+.md-heading--2 { font-size: 15px; }
+.md-heading--3 { font-size: 14px; }
+
+.md-quote {
+  margin: var(--space-1) 0;
+  padding: 2px 0 2px var(--space-2);
+  border-left: 3px solid var(--quote-accent);
+  background: var(--quote-bg);
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+  color: var(--text-secondary);
+}
+
+.md-quote p {
+  margin: 0;
+}
+
+.md-list {
+  margin: var(--space-1) 0;
+  padding-left: 20px;
+  color: var(--text-primary);
+}
+
+.md-list li + li {
+  margin-top: 2px;
+}
+
+.md-link--static {
+  color: var(--text-link);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  cursor: inherit;
+}
+
+.channel-mention-chip--static,
+.mention-chip--static {
+  font-weight: 600;
+  color: var(--accent-text);
+}
+
+.thread-title .md-inline-code,
+.thread-preview .md-inline-code,
+.thread-header-title .md-inline-code {
+  font-size: 0.9em;
+  padding: 0 3px;
+}
+
+.thread-title .emoji-badge,
+.thread-preview .emoji-badge {
+  transform: scale(0.92);
+  transform-origin: left center;
+}

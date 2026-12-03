@@ -32,9 +32,11 @@ function buildDerivedCategories(channels) {
   return defs.filter((c) => c.channel_ids.length > 0).map((c) => ({ ...c, collapsed: false }));
 }
 
-function loadStoredCategories(db, channelIdsSet) {
+function loadStoredCategories(db, channelIdsSet, teamFilter = '') {
   if (!hasTable(db, 'channel_categories')) return [];
-  const rows = db.prepare('SELECT id, team_id, display_name, type, sort_order, collapsed, channel_ids_json FROM channel_categories ORDER BY sort_order ASC, id ASC').all();
+  const rows = teamFilter
+    ? db.prepare("SELECT id, team_id, display_name, type, sort_order, collapsed, channel_ids_json FROM channel_categories WHERE team_id = ? OR team_id = '' ORDER BY sort_order ASC, id ASC").all(teamFilter)
+    : db.prepare('SELECT id, team_id, display_name, type, sort_order, collapsed, channel_ids_json FROM channel_categories ORDER BY sort_order ASC, id ASC').all();
   if (!rows.length) return [];
   const assigned = new Set();
   const out = [];
@@ -56,13 +58,14 @@ function loadStoredCategories(db, channelIdsSet) {
   const leftovers = [];
   for (const id of channelIdsSet) if (!assigned.has(id)) leftovers.push(id);
   if (leftovers.length) {
-    out.push({ id: 'cat:other', team_id: '', display_name: 'Прочие каналы', type: 'channels', sort_order: out.length, collapsed: false, channel_ids: leftovers });
+    out.push({ id: teamFilter ? `cat:other:${teamFilter}` : 'cat:other', team_id: teamFilter, display_name: 'Прочие каналы', type: 'channels', sort_order: out.length, collapsed: false, channel_ids: leftovers });
   }
   return out;
 }
 
-export function listChannelsWithTree(db, { limit = 500 } = {}) {
+export function listChannelsWithTree(db, { limit = 500, teamId = '' } = {}) {
   const max = clampInt(limit, 1, 2000, 500);
+  const teamFilter = str(teamId).trim();
   // На RO-архиве ensureChannelNotifyColumns может попытаться выполнить ALTER -> пропускаем при readonly.
   let canUseNotifyCols = hasColumn(db, 'channels', 'notify_enabled');
   if (!canUseNotifyCols) {
@@ -78,9 +81,13 @@ export function listChannelsWithTree(db, { limit = 500 } = {}) {
     : '1 AS notify_enabled, 0 AS sound_enabled, 0 AS is_alert,';
   const muteCol = hasColumn(db, 'channels', 'is_muted') ? 'c.is_muted' : '0 AS is_muted';
   const resolvedCol = hasColumn(db, 'channels', 'resolved_display_name') ? 'c.resolved_display_name' : 'NULL AS resolved_display_name';
+  const hasTeamCol = hasColumn(db, 'channels', 'team_id');
+  const teamCol = hasTeamCol ? 'c.team_id' : "'' AS team_id";
+  const whereClause = teamFilter && hasTeamCol ? "WHERE (c.team_id = ? OR UPPER(COALESCE(c.type, 'O')) IN ('D', 'G'))" : '';
+  const sqlArgs = teamFilter && hasTeamCol ? [teamFilter, max] : [max];
 
   const rows = useStatsTable
-    ? db.prepare(`SELECT c.id, c.type, c.name, c.display_name, ${resolvedCol}, ${muteCol},
+    ? db.prepare(`SELECT c.id, ${teamCol}, c.type, c.name, c.display_name, ${resolvedCol}, ${muteCol},
           ${notifySelect}
           COALESCE(s.threads_count, 0) AS threads_count,
           COALESCE(s.unread_threads, 0) AS unread_threads,
@@ -88,19 +95,22 @@ export function listChannelsWithTree(db, { limit = 500 } = {}) {
           COALESCE(s.last_post_at, 0) AS last_post_at
         FROM channels c
         LEFT JOIN channel_stats s ON s.channel_id = c.id
-        ORDER BY last_post_at DESC, c.id ASC LIMIT ?`).all(max)
-    : db.prepare(`SELECT c.id, c.type, c.name, c.display_name, ${resolvedCol}, ${muteCol},
+        ${whereClause}
+        ORDER BY last_post_at DESC, c.id ASC LIMIT ?`).all(...sqlArgs)
+    : db.prepare(`SELECT c.id, ${teamCol}, c.type, c.name, c.display_name, ${resolvedCol}, ${muteCol},
           ${notifySelect}
           COUNT(t.id) AS threads_count,
           COALESCE(SUM(CASE WHEN t.unread_count > 0 THEN 1 ELSE 0 END), 0) AS unread_threads,
           COALESCE(SUM(t.unread_count), 0) AS unread_count,
           COALESCE(MAX(t.last_post_at), 0) AS last_post_at
         FROM channels c LEFT JOIN threads t ON t.channel_id = c.id
-        GROUP BY c.id ORDER BY last_post_at DESC, c.id ASC LIMIT ?`).all(max);
+        ${whereClause}
+        GROUP BY c.id ORDER BY last_post_at DESC, c.id ASC LIMIT ?`).all(...sqlArgs);
 
   const meId = hasTable(db, 'app_settings') ? str(readMeUserId(db)) : '';
   const channels = rows.map((r) => ({
     id: r.id,
+    team_id: str(r.team_id),
     type: str(r.type),
     name: str(r.name),
     display_name: resolveChannelDisplay(db, r, meId) || str(r.id),
@@ -114,7 +124,7 @@ export function listChannelsWithTree(db, { limit = 500 } = {}) {
     last_post_at: num(r.last_post_at, 0),
   }));
 
-  const storedCats = loadStoredCategories(db, new Set(channels.map((c) => c.id)));
+  const storedCats = loadStoredCategories(db, new Set(channels.map((c) => c.id)), teamFilter);
   const categories = storedCats.length ? storedCats : buildDerivedCategories(channels);
   return {
     channels,
@@ -122,4 +132,20 @@ export function listChannelsWithTree(db, { limit = 500 } = {}) {
     categories,
     categories_source: storedCats.length ? 'mm_ro' : 'derived',
   };
+}
+
+export function matchChannelTeam(db, channelId, teamId) {
+  const tf = str(teamId).trim();
+  if (!tf || !hasColumn(db, 'channels', 'team_id')) return true;
+  const ch = db.prepare('SELECT team_id, type FROM channels WHERE id = ?').get(channelId);
+  if (!ch) return false;
+  const typ = str(ch.type).toUpperCase();
+  return typ === 'D' || typ === 'G' || str(ch.team_id) === tf;
+}
+
+export function filterInboxByTeam(db, res, teamId) {
+  const tf = str(teamId).trim();
+  if (!tf) return res;
+  const items = (res.items || []).filter((i) => matchChannelTeam(db, i.channel_id, tf));
+  return { ...res, items, total: items.length };
 }

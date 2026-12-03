@@ -81,7 +81,13 @@ export interface AgentsFileMeta {
   truncated: boolean;
   error?: string;
 }
-export interface AgentHomeSettings { agent_home_dir: string; security_revision: number; agents_meta: AgentsFileMeta }
+export interface AgentHomeSettings {
+  agent_home_dir: string;
+  effective_agent_home_dir?: string;
+  agent_home_source?: 'explicit' | 'default' | 'unset';
+  security_revision: number;
+  agents_meta: AgentsFileMeta;
+}
 export interface AgentHomeSettingsPatch { agent_home_dir: string; expected_revision?: number }
 export interface AgentsFileDocument {
   exists: boolean;

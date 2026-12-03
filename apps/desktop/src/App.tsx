@@ -5,36 +5,31 @@ import { ChannelBrowser, Tabs, ThreadList } from './components/Navigation';
 import NotificationStack from './components/NotificationStack';
 import SidePanel from './components/SidePanel';
 import TopBar from './components/TopBar';
+import { UndoToast } from './components/UndoToast';
 import WorkspaceShell from './components/WorkspaceShell';
 import { DotMenu } from './components/menu/DotMenu';
 import { TechDetailsModal, type TechDetailsTarget } from './components/menu/TechDetailsModal';
 import { UNDO_WINDOW_MS, type UndoNotice, type UndoNoticeFn } from './components/menu/menuActions';
 import { buildThreadMenuItems } from './components/menu/threadMenuItems';
 import type { ChannelSettings } from './components/SettingsPanel';
-import { useLlmAvailability } from './hooks/useLlmAvailability';
+import { CrtToolbar } from './components/nav/CrtToolbar';
+import { RailSearchField } from './components/nav/RailSearchField';
+import { ReactionsContext, useReactions } from './components/feed/useReactions';
+import { useAppHotkeys } from './hooks/useAppHotkeys';
 import { useCrossLinkNav } from './hooks/useCrossLinkNav';
+import { useLlmAvailability } from './hooks/useLlmAvailability';
 import { useQuoteBridge } from './hooks/useQuoteBridge';
+import { useRailFilter } from './hooks/useRailFilter';
 import { useThreadSession } from './hooks/useThreadSession';
 import { useUiSettings } from './hooks/useUiSettings';
 import { useUsersDirectory } from './hooks/useUsersDirectory';
 import { useWorkspaceLayout } from './hooks/useWorkspaceLayout';
-import { ReactionsContext, useReactions } from './components/feed/useReactions';
+import { filterThreadsList } from './lib/railFilter';
+import { syncDraftInput } from './lib/syncDraftInput';
 import { normalizeTheme } from './theme';
 
-const UNDO_TOAST_STYLE = { position: 'fixed', right: 'var(--space-4)', bottom: 'var(--space-4)', zIndex: 'var(--z-menu)' } as const;
 const RAIL_STACK_STYLE = { display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0, height: '100%' } as const;
-const CRT_BAR_STYLE = { flexShrink: 0, padding: 'var(--space-2)', display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' } as const;
-function syncDraftInput(threadId: string): void {
-  if (typeof document === 'undefined' || typeof HTMLTextAreaElement === 'undefined') return;
-  const el = document.querySelector<HTMLTextAreaElement>('[data-testid="draft-composer-input"]');
-  if (!el || el.disabled) return;
-  try {
-    const val = window.localStorage?.getItem(`mostiq_draft_${threadId}`) ?? '';
-    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
-    if (val && el.value !== val) { if (setter) setter.call(el, val); else el.value = val; el.dispatchEvent(new Event('input', { bubbles: true })); }
-    el.focus();
-  } catch { /* ignore */ }
-}
+
 export default function App() {
   const workspaceRef = useRef<HTMLDivElement | null>(null);
   const [drawerLeftOpen, setDrawerLeftOpen] = useState(false);
@@ -46,14 +41,20 @@ export default function App() {
   const [mmConnected, setMmConnected] = useState(true);
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const session = useThreadSession();
+  const railFilter = useRailFilter();
   const coreReady = session.status?.state === 'ready';
   const llm = useLlmAvailability({ coreReady });
   const uiSettings = useUiSettings(coreReady);
   const ws = useWorkspaceLayout(workspaceRef, coreReady);
   const directory = useUsersDirectory({ enabled: coreReady, reloadKey: session.reloadKey });
   const activeTheme = normalizeTheme(uiSettings.theme);
-  const openPassport = useCallback(() => ws.setActiveRightTab('passport'), [ws.setActiveRightTab]), openSettings = useCallback(() => ws.setActiveRightTab('settings'), [ws.setActiveRightTab]);
-  const closeTechDetails = useCallback(() => setTechDetails(null), []), showThreadTech = useCallback((t: ThreadSummary) => setTechDetails({ kind: 'thread', id: t.id, title: t.title }), []), showChannelTech = useCallback((c: ChannelSummary) => setTechDetails({ kind: 'channel', id: c.id, title: c.display_name || c.name }), []);
+  const openPassport = useCallback(() => { ws.setRightPanelOpen(true); ws.setActiveRightTab('passport'); }, [ws.setRightPanelOpen, ws.setActiveRightTab]);
+  const openSettings = useCallback(() => { ws.setRightPanelOpen(true); ws.setActiveRightTab('settings'); }, [ws.setRightPanelOpen, ws.setActiveRightTab]);
+  const toggleRightPanel = useCallback(() => ws.setRightPanelOpen(!ws.rightPanelOpen), [ws.rightPanelOpen, ws.setRightPanelOpen]);
+  useAppHotkeys({ onOpenSettings: openSettings, onToggleRightPanel: toggleRightPanel });
+  const closeTechDetails = useCallback(() => setTechDetails(null), []);
+  const showThreadTech = useCallback((t: ThreadSummary) => setTechDetails({ kind: 'thread', id: t.id, title: t.title }), []);
+  const showChannelTech = useCallback((c: ChannelSummary) => setTechDetails({ kind: 'channel', id: c.id, title: c.display_name || c.name }), []);
   const showUndoToast = useCallback<UndoNoticeFn>((item) => {
     if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
     setUndoToast(item);
@@ -92,6 +93,7 @@ export default function App() {
     setDmRequest((p) => ({ channelId: user.dm_channel_id as string, nonce: (p?.nonce ?? 0) + 1 }));
   }, [session.setNavMode]);
   const mentionContext = useMemo<MentionInteraction>(() => ({ users: directory.users, channels: crossNav.channels, resolveUsers: directory.resolve, onSearchMention: searchMention, onOpenDm: openDm, onOpenChannel: crossNav.openChannel, onOpenPostLink: crossNav.openPostLink }), [directory.users, crossNav.channels, directory.resolve, searchMention, openDm, crossNav.openChannel, crossNav.openPostLink]);
+  const filteredThreads = useMemo(() => filterThreadsList(session.threads, railFilter.query), [session.threads, railFilter.query]);
   const leftRail = session.navMode === 'channels' ? (
     <ChannelBrowser selectedThreadId={selectedId} onSelectThread={handleSelectThread} onSelectChannel={setSelectedChannel} mmUrl={session.mmUrl} onReload={session.reload} onNotice={handleNotice} onShowTechDetails={showChannelTech} openDmRequest={dmRequest}
       renderTopicMenu={(topic) => (
@@ -99,16 +101,9 @@ export default function App() {
       )} />
   ) : (
     <div className="rail-stack" style={RAIL_STACK_STYLE}>
-      {session.tab === 'threads' && <div className="feed-load-more" data-testid="crt-toolbar" style={CRT_BAR_STYLE}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-1)' }}>
-          <span className="muted-text" data-testid="crt-status">{session.crtStatusText}</span>
-          <DotMenu items={[{ id: 'crt-refresh', label: session.crtRefreshing ? 'Обновление…' : 'Обновить CRT', disabled: session.crtRefreshing, onSelect: () => void session.refreshCrt() }]} label="Действия тредов" testId="threads-menu" menuTestId="threads-menu-surface" />
-        </div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-1)' }}>
-          <button type="button" className="btn-secondary" data-testid="threads-mode-toggle" onClick={session.toggleThreadsMode}>{session.threadsMode === 'crt' ? 'Все локальные треды (не MM CRT)' : 'MM CRT треды'}</button>
-        </div>
-      </div>}
-      <ThreadList threads={session.threads} selectedId={selectedId} onSelect={handleSelectThread} onShowTechDetails={showThreadTech} />
+      {session.tab === 'threads' && <CrtToolbar statusText={session.crtStatusText} refreshing={session.crtRefreshing} threadsMode={session.threadsMode} onRefresh={() => void session.refreshCrt()} onToggleMode={session.toggleThreadsMode} />}
+      <RailSearchField query={railFilter.query} placeholder="Фильтр тредов…" ariaLabel="Фильтр тредов" matchedCount={filteredThreads.length} totalCount={session.threads.length} onChange={railFilter.setQuery} onClear={railFilter.clear} onKeyDown={railFilter.onKeyDown} />
+      <ThreadList threads={filteredThreads} selectedId={selectedId} onSelect={handleSelectThread} onShowTechDetails={showThreadTech} />
       {session.tab === 'threads' && (session.crtHasMore || session.crtTotal != null) && <div className="feed-load-more" style={{ flexShrink: 0, padding: 'var(--space-2)' }}>
         {session.crtHasMore && <button type="button" data-testid="threads-load-more-btn" disabled={session.threadsLoadingMore} onClick={() => void session.loadMoreThreads()}>{session.threadsLoadingMore ? 'Загрузка…' : 'Загрузить ещё треды'}</button>}
         {session.crtTotal != null && <p className="muted-text" data-testid="threads-total" style={{ margin: 0 }}>{`Загружено ${session.threads.length} из ${session.crtTotal}`}</p>}
@@ -134,14 +129,14 @@ export default function App() {
   );
   return (
     <ReactionsContext.Provider value={reactions}>
-    <div className="app">
-      <TopBar status={session.status} meName={session.meName} sidePanelOpen={ws.rightPanelOpen} mmUrl={session.mmUrl} theme={activeTheme} themeStatusText={uiSettings.statusText} onThemeChange={(t) => void uiSettings.setPreset(t)} onConnectMm={openSettings} onToggleSidePanel={() => ws.setRightPanelOpen(!ws.rightPanelOpen)} />
-      <Tabs value={session.tab} navMode={session.navMode} onChange={(nextTab) => { setSelectedChannel(null); session.setTab(nextTab); session.setNavMode('inbox'); if (ws.layout.drawer) setDrawerLeftOpen(true); }} onToggleChannels={() => { session.setNavMode((m) => (m === 'channels' ? 'inbox' : 'channels')); if (ws.layout.drawer) setDrawerLeftOpen(true); }} onOpenSearch={() => { setSelectedChannel(null); session.openSearch(); setDrawerLeftOpen(false); }} />
-      <NotificationStack notice={session.notice} error={session.error} notifications={session.notifications} onDismissNotice={() => session.setNotice(null)} onDismissError={() => session.setError(null)} onRetry={session.reload} onDismiss={session.dismissNotification} />
-      <WorkspaceShell containerRef={workspaceRef} layout={ws.layout} leftWidth={ws.leftWidth} rightWidth={ws.rightWidth} rightPanelOpen={ws.rightPanelOpen} drawerLeftOpen={drawerLeftOpen} draggingSide={ws.draggingSide} onStartDrag={ws.startDrag} onStep={ws.stepResize} onReset={ws.resetWidth} onCloseDrawers={() => setDrawerLeftOpen(false)} leftRail={leftRail} center={centerPane} rightPane={rightPane} />
-      {undoToast && <div className="toast" role="status" data-testid="undo-toast" style={UNDO_TOAST_STYLE}><span className="toast__body">{undoToast.message}</span><button type="button" className="btn-secondary" data-testid="undo-toast-btn" onClick={handleUndo}>Отменить</button><button type="button" className="toast__dismiss" aria-label="Скрыть уведомление" onClick={clearUndo}>✕</button></div>}
-      <TechDetailsModal target={techDetails} onClose={closeTechDetails} onNotice={handleNotice} />
-    </div>
+      <div className="app">
+        <TopBar status={session.status} meName={session.meName} sidePanelOpen={ws.rightPanelOpen} mmUrl={session.mmUrl} theme={activeTheme} themeStatusText={uiSettings.statusText} onThemeChange={(t) => void uiSettings.setPreset(t)} reloadKey={session.reloadKey} />
+        <Tabs value={session.tab} navMode={session.navMode} onChange={(nextTab) => { setSelectedChannel(null); railFilter.clear(); session.setTab(nextTab); session.setNavMode('inbox'); if (ws.layout.drawer) setDrawerLeftOpen(true); }} onToggleChannels={() => { session.setNavMode((m) => (m === 'channels' ? 'inbox' : 'channels')); if (ws.layout.drawer) setDrawerLeftOpen(true); }} onOpenSearch={() => { setSelectedChannel(null); session.openSearch(); setDrawerLeftOpen(false); }} />
+        <NotificationStack notice={session.notice} error={session.error} notifications={session.notifications} onDismissNotice={() => session.setNotice(null)} onDismissError={() => session.setError(null)} onRetry={session.reload} onDismiss={session.dismissNotification} />
+        <WorkspaceShell containerRef={workspaceRef} layout={ws.layout} leftWidth={ws.leftWidth} rightWidth={ws.rightWidth} rightPanelOpen={ws.rightPanelOpen} drawerLeftOpen={drawerLeftOpen} draggingSide={ws.draggingSide} onStartDrag={ws.startDrag} onStep={ws.stepResize} onReset={ws.resetWidth} onCloseDrawers={() => setDrawerLeftOpen(false)} onToggleRightPanel={toggleRightPanel} leftRail={leftRail} center={centerPane} rightPane={rightPane} />
+        {undoToast && <UndoToast message={undoToast.message} onUndo={handleUndo} onDismiss={clearUndo} />}
+        <TechDetailsModal target={techDetails} onClose={closeTechDetails} onNotice={handleNotice} />
+      </div>
     </ReactionsContext.Provider>
   );
 }

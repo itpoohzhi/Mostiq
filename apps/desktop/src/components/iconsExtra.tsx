@@ -14,6 +14,24 @@ export function ChevronLeftIcon(props: IconProps) {
   return <MiniSvg {...props}><path d="m15 18-6-6 6-6" /></MiniSvg>;
 }
 
+export function ChevronRightIcon(props: IconProps) {
+  return <MiniSvg {...props}><path d="m9 18 6-6-6-6" /></MiniSvg>;
+}
+
+export function SearchIcon(props: IconProps) {
+  return <MiniSvg {...props}><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></MiniSvg>;
+}
+
+export function GlobeIcon(props: IconProps) {
+  return (
+    <MiniSvg {...props}>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+      <path d="M2 12h20" />
+    </MiniSvg>
+  );
+}
+
 export function XIcon(props: IconProps) {
   return <MiniSvg {...props}><path d="M18 6 6 18" /><path d="m6 6 12 12" /></MiniSvg>;
 }

@@ -95,8 +95,8 @@ describe('themes, sidebar modes, message alignment, XSS safety & read-only menus
         <AppearanceSection theme="mattermost-denim" appearance={APPEARANCE} onChange={onChange} onAppearanceChange={vi.fn()} statusText="Тема сохранена" />
       </>,
     );
-    for (const tid of ['theme-quick-toggle', 'theme-toggle-sber', 'theme-toggle-mm', 'theme-preset-grid']) expect(screen.queryByTestId(tid)).toBeNull();
-    expect(screen.getByTestId('mm-connect-topbar-btn')).toBeTruthy();
+    for (const tid of ['theme-quick-toggle', 'theme-toggle-sber', 'theme-toggle-mm', 'theme-preset-grid', 'mm-connect-topbar-btn']) expect(screen.queryByTestId(tid)).toBeNull();
+    expect([document.querySelectorAll('header.topbar button').length, Boolean(screen.getByTestId('team-switcher'))]).toEqual([0, true]);
     const trigger = screen.getByTestId('theme-select-trigger'); expect([trigger.getAttribute('aria-haspopup'), trigger.getAttribute('aria-expanded')]).toEqual(['listbox', 'false']);
     fireEvent.click(trigger); expect(trigger.getAttribute('aria-expanded')).toBe('true');
     const listbox = screen.getByTestId('theme-preset-grid'); expect(listbox.getAttribute('role')).toBe('listbox');

@@ -4,6 +4,7 @@ import { getMeta, setMeta } from './db.js';
 import { getAppSetting, setAppSetting } from './notification-settings.js';
 import { readSecretFile, writeSecretFile, deleteSecretFile, hasSecretFile } from './secret-store.js';
 import { writeIdentity, clearIdentity, readSessionEpoch } from './identity.js';
+import { ensureTeamsSchema, upsertTeam } from './teams-store.js';
 import { collectIncompleteThreadIds, backfillThreadFromMm, syncTeamCategoriesRo } from './mm-thread-backfill.js';
 import { upsertMmPostsBatch } from './mm-post-upsert.js';
 import { str, num, fail, clampInt } from './util.js';
@@ -133,18 +134,22 @@ export function clearMmSession(db, dataDir) {
   return getMmSession(db, dataDir);
 }
 
-export async function syncMmReadOnly(db, dataDir, { fetchImpl = globalThis.fetch, maxChannels = 10, perPage = 30 } = {}) {
+export async function syncMmReadOnly(db, dataDir, { fetchImpl = globalThis.fetch, maxTeams = 8, maxChannels = 10, perPage = 30 } = {}) {
   const startEpoch = readSessionEpoch(db);
   const session = getMmSession(db, dataDir);
   const token = readSecretFile(dataDir, MM_TOKEN_FILE);
   if (!token) throw fail(401, 'MM_NOT_CONNECTED', 'Сессия Mattermost не подключена');
   const mmUrl = assertSafeMmUrl(session.mm_url);
+  ensureTeamsSchema(db);
   const me = await mmFetchGet(mmUrl, '/api/v4/users/me', token, { fetchImpl });
   const teams = await mmFetchGet(mmUrl, '/api/v4/users/me/teams', token, { fetchImpl });
   let channelsSynced = 0;
   let postsSynced = 0;
-  const insCh = db.prepare(`INSERT INTO channels(id,type,name,resolved_display_name)
-    VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,
+  let teamsSynced = 0;
+  const insCh = db.prepare(`INSERT INTO channels(id,team_id,type,name,resolved_display_name)
+    VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+    team_id=CASE WHEN excluded.type IN ('D','G') THEN '' ELSE COALESCE(NULLIF(excluded.team_id,''), channels.team_id) END,
+    name=excluded.name,
     resolved_display_name=CASE
       WHEN excluded.type='D' AND excluded.resolved_display_name LIKE '%\\_\\_%' ESCAPE '\\' AND COALESCE(NULLIF(channels.display_name,''), NULLIF(channels.resolved_display_name,'')) IS NOT NULL
       THEN COALESCE(NULLIF(channels.display_name,''), channels.resolved_display_name)
@@ -152,10 +157,14 @@ export async function syncMmReadOnly(db, dataDir, { fetchImpl = globalThis.fetch
     END`);
   const upsertUser = db.prepare(`INSERT INTO users(id,username,first_name,last_name,display_name,nickname) VALUES(?,?,?,?,?,?)
     ON CONFLICT(id) DO UPDATE SET username=excluded.username, first_name=excluded.first_name, last_name=excluded.last_name, display_name=excluded.display_name, nickname=excluded.nickname`);
+  const teamLimit = clampInt(maxTeams, 1, 20, 8);
   const chLimit = clampInt(maxChannels, 1, 30, 10);
   const pageLimit = clampInt(perPage, 1, 100, 30);
 
-  for (const team of (Array.isArray(teams) ? teams.slice(0, 2) : [])) {
+  const syncedTeams = Array.isArray(teams) ? teams.slice(0, teamLimit) : [];
+  for (let teamIdx = 0; teamIdx < syncedTeams.length; teamIdx += 1) {
+    const team = syncedTeams[teamIdx];
+    if (upsertTeam(db, team, { sortOrder: teamIdx, now: Date.now() })) teamsSynced += 1;
     const chs = await mmFetchGet(mmUrl, `/api/v4/users/me/teams/${encodeURIComponent(team.id)}/channels`, token, { fetchImpl });
     const list = Array.isArray(chs) ? chs.slice(0, chLimit) : [];
     for (const ch of list) {
@@ -178,7 +187,9 @@ export async function syncMmReadOnly(db, dataDir, { fetchImpl = globalThis.fetch
       if (startEpoch !== readSessionEpoch(db)) {
         return { ok: false, stale: true, reason: 'STALE_SESSION_EPOCH' };
       }
-      insCh.run(ch.id, str(ch.type, 'O'), str(ch.name), label);
+      const chType = str(ch.type, 'O');
+      const chTeamId = (chType === 'D' || chType === 'G') ? '' : str(ch.team_id || team.id);
+      insCh.run(ch.id, chTeamId, chType, str(ch.name), label);
       channelsSynced += 1;
       const postData = await mmFetchGet(mmUrl, `/api/v4/channels/${encodeURIComponent(ch.id)}/posts?per_page=${pageLimit}`, token, { fetchImpl });
       if (startEpoch !== readSessionEpoch(db)) {
@@ -213,5 +224,5 @@ export async function syncMmReadOnly(db, dataDir, { fetchImpl = globalThis.fetch
       setAppSetting(db, 'mm_me_user_id', str(me.id));
     }
   }
-  return { ok: true, channels_synced: channelsSynced, posts_synced: postsSynced, last_sync_at: nowTs };
+  return { ok: true, teams_synced: teamsSynced, channels_synced: channelsSynced, posts_synced: postsSynced, last_sync_at: nowTs };
 }

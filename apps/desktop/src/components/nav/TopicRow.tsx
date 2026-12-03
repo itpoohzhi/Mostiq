@@ -1,13 +1,15 @@
 // W2-05 (AD-005, REQ-02/03): строка топика фиксированной высоты SIDEBAR_ROW_SPEC,
 // клампленный first_preview (без заглушки «топик»), мини-иконки уведомлений и звука.
-// UX v5 REQ-01: дата/время и счётчик непрочитанных — в правом нижнем углу (RowMetaFooter).
-import { memo, type CSSProperties, type ReactNode } from 'react';
+// UX v5 REQ-01 & UX v6 REQ-01/02/04: дата/время и счётчик непрочитанных (без reply_count fallback), безопасный Markdown.
+import { memo, type ReactNode } from 'react';
 import { type SidebarMode, type ThreadSummary } from '../../api';
 import { displayThreadTitle, isRawTechnicalId } from '../../lib/displayLabel';
 import { formatTopicTimestamp } from '../../lib/formatTopicTime';
+import { resolveUnreadCount } from '../../lib/unreadCount';
 import { SIDEBAR_ROW_SPEC } from './ThreadRow';
 import { RowMetaFooter } from './RowMetaFooter';
 import { RowNotifyToggles } from './RowNotifyToggles';
+import { RowTitlePreview } from './RowTitlePreview';
 import { useRowNotify } from './useRowNotify';
 
 export interface TopicRowProps {
@@ -17,11 +19,6 @@ export interface TopicRowProps {
   rightActionSlot?: ReactNode;
   sidebarMode?: SidebarMode;
 }
-
-const PREVIEW_STYLE: Record<1 | 2, CSSProperties> = {
-  1: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', lineHeight: 1.35 },
-  2: { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden', whiteSpace: 'normal', lineHeight: 1.35 },
-};
 
 function flagOn(value?: number | boolean | null): boolean {
   return value == null ? true : Boolean(value);
@@ -44,7 +41,7 @@ export const TopicRowItem = memo(function TopicRowItem({ topic, selected, onSele
   const mode: SidebarMode = sidebarMode ?? 'normal';
   const spec = SIDEBAR_ROW_SPEC[mode];
   const title = displayThreadTitle({ title: isRawTechnicalId(topic.title) ? topic.resolved_display_name : topic.title, preview: topic.preview, is_dm: topic.is_dm });
-  const unread = topic.unread_count ?? topic.unread ?? 0;
+  const unread = resolveUnreadCount(topic);
   const preview = previewText(topic);
   const timeLabel = formatTopicTimestamp(topic.last_post_at);
   const dateTime = topicDate(topic);
@@ -56,8 +53,7 @@ export const TopicRowItem = memo(function TopicRowItem({ topic, selected, onSele
   return (
     <div className={selected ? 'rail-row rail-row-grid thread-item thread-item-active' : 'rail-row rail-row-grid thread-item'} data-row-key={`topic-${topic.id}`} data-sidebar-mode={mode} style={{ height: `${topicHeight}px`, minHeight: `${topicHeight}px` }}>
       <button type="button" data-testid={`channel-topic-${topic.id}`} className="rail-row__open topic-row__open" aria-current={selected} title={title} onClick={() => onSelect(topic.id)}>
-        <span className="thread-title">{title}</span>
-        {preview ? <span className="thread-preview topic-preview" data-preview-lines={previewLines} style={PREVIEW_STYLE[previewLines]}>{preview}</span> : null}
+        <RowTitlePreview title={title} preview={preview} previewLines={previewLines} previewClassName="thread-preview topic-preview" />
         <RowMetaFooter rowId={topic.id} unread={unread} timeLabel={timeLabel} timeDateTime={dateTime} timeClassName="topic-time tabular-nums" />
       </button>
       <div className="rail-row__actions">

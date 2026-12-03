@@ -1,13 +1,15 @@
-import { memo, useMemo, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
+import { memo, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { type SidebarMode, type ThreadSummary } from '../../api';
-import { displayThreadTitle, formatPlaceBadge, isRawTechnicalId } from '../../lib/displayLabel';
+import { displayThreadTitle, isRawTechnicalId, formatPlaceBadge } from '../../lib/displayLabel';
 import { formatThreadStatusLabel, type ThreadStatusTone } from '../../lib/statusLabels';
+import { resolveUnreadCount } from '../../lib/unreadCount';
 import { AlertTriangleIcon, BellOffIcon, CheckIcon, MessageSquareIcon, PinIcon } from '../icons';
 import { DotMenu } from '../menu/DotMenu';
 import { buildThreadMenuItems } from '../menu/threadMenuItems';
 import type { UndoNoticeFn } from '../menu/menuActions';
 import { RowMetaFooter } from './RowMetaFooter';
 import { RowNotifyToggles } from './RowNotifyToggles';
+import { RowTitlePreview } from './RowTitlePreview';
 import { useRowNotify } from './useRowNotify';
 
 type PillIcon = 'bell-off' | 'message' | 'alert' | 'pin' | 'check';
@@ -22,10 +24,6 @@ export const SIDEBAR_ROW_SPEC: Record<SidebarMode, { height: number; previewLine
   compact: { height: 44, previewLines: 0 },
   normal: { height: 64, previewLines: 1 },
   wide: { height: 88, previewLines: 2 },
-};
-const PREVIEW_STYLE: Record<1 | 2, CSSProperties> = {
-  1: { display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-  2: { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden', whiteSpace: 'normal', lineHeight: 1.35 },
 };
 
 const sidebarListeners = new Set<() => void>();
@@ -102,7 +100,7 @@ export const ThreadRowItem = memo(function ThreadRowItem(props: ThreadRowProps) 
   const title = displayThreadTitle({ title: isRawTechnicalId(thread.title) ? thread.resolved_display_name : thread.title, preview: thread.preview, is_dm: thread.is_dm });
   const timestamp = formatTimestamp(thread.last_post_at ?? thread.last_ts);
   const cleanPreview = thread.preview && !isRawTechnicalId(thread.preview) ? thread.preview : '';
-  const unread = thread.unread ?? thread.unread_count ?? 0;
+  const unread = resolveUnreadCount(thread);
   const hasRowOverride = !sidebarMode && typeof document !== 'undefined' && Boolean(document.documentElement?.style?.getPropertyValue('--sidebar-row-h'));
   const menuItems = useMemo(() => buildThreadMenuItems({
     threadId: thread.id, mmUrl, postId: thread.id, channelId, userId, pinned: thread.pinned,
@@ -119,11 +117,11 @@ export const ThreadRowItem = memo(function ThreadRowItem(props: ThreadRowProps) 
   });
   const showPill = Boolean(pill && !(thread.is_dm && pill.icon === 'message' && pill.text === 'ЛС'));
   const placeLabel = formatPlaceBadge({ ...thread, kind: thread.channel_type });
+  const previewLabel = cleanPreview && thread.last_is_me && !cleanPreview.startsWith('Вы:') ? `Вы: ${cleanPreview}` : cleanPreview;
   return (
     <div className={`rail-row rail-row-grid thread-item rail-row--${mode}${selected ? ' thread-item-active' : ''}`} data-row-key={thread.id} data-sidebar-mode={mode} data-has-focus={thread.focus_post_id ? 'true' : undefined} style={{ minHeight: hasRowOverride ? 'var(--sidebar-row-h)' : `${spec.height}px` }}>
       <button type="button" className="rail-row__open" aria-current={selected} onClick={() => onSelect(thread.id)}>
-        <span className="thread-title">{title}</span>
-        {spec.previewLines > 0 && cleanPreview ? <span className="thread-preview" data-preview-lines={spec.previewLines} style={spec.previewLines === 2 ? PREVIEW_STYLE[2] : PREVIEW_STYLE[1]}>{thread.last_is_me && !cleanPreview.startsWith('Вы:') ? `Вы: ${cleanPreview}` : cleanPreview}</span> : null}
+        <RowTitlePreview title={title} preview={previewLabel} previewLines={spec.previewLines} />
         <RowMetaFooter rowId={thread.id} placeLabel={placeLabel} placeTestId={`thread-row-place-${thread.id}`}
           pillNode={showPill && pill ? <span className={pill.cls} title={pill.title}><span className={`status-dot status-dot--${pill.tone}`} aria-hidden="true" /><PillIconView icon={pill.icon} /><span>{pill.text}</span></span> : null}
           timeLabel={timestamp?.label} timeDateTime={timestamp?.dateTime} unread={unread} />

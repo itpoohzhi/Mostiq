@@ -13,6 +13,7 @@ const mockWin = {
   hide: vi.fn(),
   destroy: vi.fn(),
   isDestroyed: vi.fn(() => false),
+  getContentBounds: vi.fn(() => ({ width: 380, height: 172 })),
   on: vi.fn(),
   webContents: {
     on: vi.fn(),
@@ -268,6 +269,7 @@ describe('W20 main.mjs toast onClick -> ui.navigate_thread и side-panel.css', (
     const html = toast.buildToastHtml(silent);
     expect(html).toContain('class="toast-silent"');
     expect(html).toContain('<div class="meta">eng &lt;b/&gt; · Деплой</div>');
+    expect(html).toContain('<div class="toast-close" aria-hidden="true">×</div>');
     expect(html).toContain('<div class="title">Alice &lt;script&gt;</div>');
     expect(html).toContain('<div class="text">Текст &lt;img src=x onerror=alert(1)&gt;</div>');
     expect(html).not.toContain('<script>');

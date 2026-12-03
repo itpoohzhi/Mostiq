@@ -1,5 +1,6 @@
 import { useEffect, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
 import { LEFT_WIDTH_MAX, LEFT_WIDTH_MIN, RIGHT_WIDTH_MAX, RIGHT_WIDTH_MIN, type ClampedWorkspaceLayout } from '../lib/workspaceLayout';
+import { ChevronLeftIcon, ChevronRightIcon } from './iconsExtra';
 import PaneSplitter from './PaneSplitter';
 
 interface Props {
@@ -14,6 +15,7 @@ interface Props {
   onStep: (side: 'left' | 'right', delta: number) => void;
   onReset: (side: 'left' | 'right') => void;
   onCloseDrawers?: () => void;
+  onToggleRightPanel?: () => void;
   leftRail: ReactNode;
   center: ReactNode;
   rightPane: ReactNode;
@@ -21,7 +23,7 @@ interface Props {
 
 export default function WorkspaceShell({
   containerRef, layout, leftWidth, rightWidth, rightPanelOpen, drawerLeftOpen = false,
-  draggingSide, onStartDrag, onStep, onReset, onCloseDrawers, leftRail, center, rightPane,
+  draggingSide, onStartDrag, onStep, onReset, onCloseDrawers, onToggleRightPanel, leftRail, center, rightPane,
 }: Props) {
   useEffect(() => {
     if (!layout.drawer) return;
@@ -91,6 +93,20 @@ export default function WorkspaceShell({
             </>
           )}
         </>
+      )}
+      {onToggleRightPanel && (
+        <button
+          type="button"
+          className="edge-panel-grip"
+          data-testid="edge-panel-grip"
+          aria-expanded={rightPanelOpen}
+          aria-controls="right-pane"
+          aria-label={rightPanelOpen ? 'Свернуть боковую панель (Cmd+.)' : 'Открыть боковую панель (Cmd+.)'}
+          title={rightPanelOpen ? 'Свернуть панель (⌘.)' : 'Открыть панель (⌘.)'}
+          onClick={onToggleRightPanel}
+        >
+          {rightPanelOpen ? <ChevronRightIcon size={14} aria-hidden /> : <ChevronLeftIcon size={14} aria-hidden />}
+        </button>
       )}
     </div>
   );

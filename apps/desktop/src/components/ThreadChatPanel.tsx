@@ -4,7 +4,9 @@ import {
   type ChatMessage, type ChatScopeKind, type ChatSession,
 } from '../api/batch2';
 import { formatLlmReason } from '../lib/statusLabels';
+import { parseInlineMarkdown } from '../lib/markdownInline';
 import { tokenizeUrlSegments } from '../lib/urlSegments';
+import { InlineNodes } from './feed/InlineNodes';
 import { openSafeExternalDetailed } from './menu/menuActions';
 import { DotMenu } from './menu/DotMenu';
 
@@ -23,14 +25,18 @@ function renderThreadRefs(text: string, prefix: string, onSelectThread?: (id: st
   let last = 0;
   for (const m of text.matchAll(THREAD_REF_RE)) {
     const start = m.index ?? 0;
-    if (start > last) out.push(<span key={`${prefix}-t-${last}`}>{text.slice(last, start)}</span>);
+    if (start > last) {
+      out.push(<InlineNodes key={`${prefix}-t-${last}`} nodes={parseInlineMarkdown(text.slice(last, start), null)} interactive={false} keyPrefix={`${prefix}t${last}`} />);
+    }
     out.push(
       <button key={`${prefix}-r-${start}`} type="button" className="passport-link" data-testid="chat-thread-link"
         data-thread-id={m[1]} onClick={() => onSelectThread?.(m[1])}>{m[0]}</button>,
     );
     last = start + m[0].length;
   }
-  if (last < text.length) out.push(<span key={`${prefix}-e-${last}`}>{text.slice(last)}</span>);
+  if (last < text.length) {
+    out.push(<InlineNodes key={`${prefix}-e-${last}`} nodes={parseInlineMarkdown(text.slice(last), null)} interactive={false} keyPrefix={`${prefix}e${last}`} />);
+  }
   return out;
 }
 

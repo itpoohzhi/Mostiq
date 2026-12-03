@@ -68,6 +68,8 @@ export async function installMockApiRoutes(page) {
         passport: { thread_id: id, title: 'Проверка тем и раскладки', channel_name: 'sdk-dev', status: 'needs_reply', next_step: 'Открыть https://docs.example.test/guide', pains: ['Проверить ссылки'], owner: '@apvolkov' },
       });
     }
+    if (p === '/teams') return json({ teams: [{ id: 'team-1', name: 'genai', display_name: 'GenAI', icon_monogram: 'GA', channels_count: 1, unread_count: 2 }] });
+    if (p.startsWith('/threads/') && p.endsWith('/view') && req.method() === 'POST') return json({ ok: true, thread_id: p.split('/')[2] || 't1', channel_id: 'ch-1', team_id: 'team-1', unread_count: 0, was_unread: 1 });
     if (p === '/channels') {
       return json({
         channels: [{ id: 'ch-1', type: 'O', name: 'sdk-dev', display_name: 'sdk-dev', notify_enabled: 1, sound_enabled: 0, is_alert: 0, threads_count: state.threads.length, unread_count: 2 }],
@@ -96,7 +98,7 @@ async function waitFrames(page) {
 
 async function openSettingsTab(page) {
   const panelVisible = await page.locator('[data-testid="side-panel"]').isVisible().catch(() => false);
-  if (!panelVisible) await page.getByRole('button', { name: 'Боковая панель' }).click();
+  if (!panelVisible) await page.getByTestId('edge-panel-grip').click();
   await page.locator('[data-testid="side-panel"]').getByRole('tab', { name: 'Настройки' }).click();
   await page.locator('[data-testid="theme-preset-grid"]').waitFor({ state: 'visible' });
 }

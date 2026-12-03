@@ -1,9 +1,16 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { api, type ChannelCategory, type ChannelSummary, type ThreadSummary } from '../api';
 import { useDraftIndex } from '../hooks/useDraftIndex';
-import { formatChannelName, TopicRowItem } from './nav/ChannelRows';
+import { useRailFilter } from '../hooks/useRailFilter';
+import { getActiveTeamIdSnapshot, subscribeActiveTeam } from '../lib/activeTeam';
+import { filterChannelTree, filterThreadsList } from '../lib/railFilter';
+import { clearThreadUnreadInList } from '../lib/threadView';
+import { formatChannelName } from './nav/ChannelRows';
+import { ChannelBrowserStates } from './nav/ChannelBrowserStates';
 import { ChannelCrumbHeader } from './nav/ChannelCrumbHeader';
 import ChannelTree from './nav/ChannelTree';
+import { RailSearchField } from './nav/RailSearchField';
+import { TopicListSection } from './nav/TopicListSection';
 
 export interface ChannelBrowserProps {
   selectedThreadId: string | null;
@@ -15,20 +22,15 @@ export interface ChannelBrowserProps {
   onReload?: () => void;
   onNotice?: (message: string) => void;
   onShowTechDetails?: (channel: ChannelSummary) => void;
-  /** AD-005 «Открыть ЛС»: nonce-запрос перехода на локальный dm_channel_id (0 вызовов к MM). */
   openDmRequest?: { channelId: string; nonce: number } | null;
 }
 
 const COLLAPSE_STORAGE_KEY = 'mostiq_collapsed_categories_v1';
+const readCollapsed = (): Record<string, boolean> => {
+  try { const raw = window.localStorage.getItem(COLLAPSE_STORAGE_KEY); return raw ? (JSON.parse(raw) as Record<string, boolean>) : {}; } catch { return {}; }
+};
 
-function readCollapsedCategories(): Record<string, boolean> {
-  try {
-    const raw = window.localStorage.getItem(COLLAPSE_STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
-  } catch { return {}; }
-}
-
-function useChannelBrowserData(activeChannel: ChannelSummary | null, reloadNonce: number) {
+function useChannelBrowserData(activeChannel: ChannelSummary | null, activeTeamId: string, reloadNonce: number) {
   const [channels, setChannels] = useState<ChannelSummary[]>([]);
   const [channelsLoaded, setChannelsLoaded] = useState(false);
   const [categories, setCategories] = useState<ChannelCategory[]>([]);
@@ -39,12 +41,12 @@ function useChannelBrowserData(activeChannel: ChannelSummary | null, reloadNonce
   useEffect(() => {
     let alive = true;
     if (reloadNonce === 0) setLoading(true);
-    api.channels()
+    api.channels(activeTeamId ? { teamId: activeTeamId } : undefined)
       .then((res) => { if (alive) { setChannels(res.channels); setCategories(res.categories ?? []); setChannelsLoaded(true); setError(null); } })
       .catch((err) => { if (alive) { setChannelsLoaded(true); setError(String(err)); } })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
-  }, [reloadNonce]);
+  }, [activeTeamId, reloadNonce]);
 
   useEffect(() => {
     if (!activeChannel) { setTopicsState({ channelId: null, items: [] }); return; }
@@ -57,29 +59,36 @@ function useChannelBrowserData(activeChannel: ChannelSummary | null, reloadNonce
     return () => { alive = false; };
   }, [activeChannel, reloadNonce]);
 
+  const clearTopicUnread = useCallback((threadId: string) => {
+    setTopicsState((prev) => ({ ...prev, items: clearThreadUnreadInList(prev.items, threadId) }));
+  }, []);
+
   const topicsReady = Boolean(activeChannel && topicsState.channelId === activeChannel.id);
   const topics = topicsReady ? topicsState.items : [];
-  return { channels, channelsLoaded, categories, topics, topicsReady, loading, error };
+  return { channels, channelsLoaded, categories, topics, topicsReady, clearTopicUnread, loading, error };
 }
 
-/** Channel & category tree with collapsible categories and topic drill-down. */
+/** Дерево каналов с быстрым фильтром уровня (REQ-03), пространствами (REQ-05) и топиками. */
 export default function ChannelBrowser({ selectedThreadId, onSelectThread, onSelectChannel, mmUrl, renderChannelMenu, renderTopicMenu, onReload, onNotice, onShowTechDetails, openDmRequest }: ChannelBrowserProps) {
+  const activeTeamId = useSyncExternalStore(subscribeActiveTeam, getActiveTeamIdSnapshot, () => '');
   const [activeChannel, setActiveChannel] = useState<ChannelSummary | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
-  const [collapsedMap, setCollapsedMap] = useState<Record<string, boolean>>(() => readCollapsedCategories());
+  const [collapsedMap, setCollapsedMap] = useState<Record<string, boolean>>(readCollapsed);
   const draftIds = useDraftIndex();
-  const { channels, channelsLoaded, categories, topics, topicsReady, loading, error } = useChannelBrowserData(activeChannel, reloadNonce);
+  const filter = useRailFilter();
+  const { channels, channelsLoaded, categories, topics, topicsReady, clearTopicUnread, loading, error } = useChannelBrowserData(activeChannel, activeTeamId, reloadNonce);
   const handleRowReload = useCallback(() => { setReloadNonce((n) => n + 1); onReload?.(); }, [onReload]);
   const handledDmNonceRef = useRef<number | null>(null);
   const pendingDmChannelRef = useRef<string | null>(null);
 
-  // AD-005: локальный ЛС из локального справочника channels + автооткрытие свежего треда ЛС.
+  useEffect(() => { setActiveChannel(null); filter.clear(); }, [activeTeamId]);
+
   useEffect(() => {
     if (!openDmRequest || handledDmNonceRef.current === openDmRequest.nonce) return;
     if (!channelsLoaded && channels.length === 0) return;
     handledDmNonceRef.current = openDmRequest.nonce;
     const dm = channels.find((c) => c.id === openDmRequest.channelId);
-    if (dm) { pendingDmChannelRef.current = dm.id; setActiveChannel(dm); }
+    if (dm) { pendingDmChannelRef.current = dm.id; setActiveChannel(dm); filter.clear(); }
     else onNotice?.('Локальный ЛС-канал не синхронизирован');
   }, [openDmRequest, channels, channelsLoaded, onNotice]);
 
@@ -93,48 +102,45 @@ export default function ChannelBrowser({ selectedThreadId, onSelectThread, onSel
   const toggleCategory = useCallback((catId: string) => {
     setCollapsedMap((prev) => {
       const cat = categories.find((c) => c.id === catId);
-      const current = catId in prev ? prev[catId] : Boolean(cat?.collapsed);
-      const next = { ...prev, [catId]: !current };
+      const next = { ...prev, [catId]: !(catId in prev ? prev[catId] : Boolean(cat?.collapsed)) };
       try { window.localStorage.setItem(COLLAPSE_STORAGE_KEY, JSON.stringify(next)); } catch { /* ignore */ }
       return next;
     });
   }, [categories]);
 
-  const handleSelectChannel = (ch: ChannelSummary) => {
-    setActiveChannel(ch);
-    onSelectChannel?.(ch);
-  };
+  const filteredTree = useMemo(() => filterChannelTree(channels, categories, filter.query), [channels, categories, filter.query]);
+  const effectiveCollapsed = useMemo(() => {
+    if (filteredTree.derivedExpandedIds.size === 0) return collapsedMap;
+    const next = { ...collapsedMap };
+    for (const cid of filteredTree.derivedExpandedIds) next[cid] = false;
+    return next;
+  }, [collapsedMap, filteredTree.derivedExpandedIds]);
+  const filteredTopics = useMemo(() => filterThreadsList(topics, filter.query), [topics, filter.query]);
+
+  const selectChannel = (ch: ChannelSummary) => { filter.clear(); setActiveChannel(ch); onSelectChannel?.(ch); };
+  const goBack = () => { filter.clear(); setActiveChannel(null); };
+  const selectTopic = (id: string) => { clearTopicUnread(id); onSelectThread(id); };
 
   return (
     <aside className="thread-list" aria-label="Каналы и топики" data-testid="channel-browser"
-      onKeyDown={(e) => { if (e.key === 'Escape' && activeChannel && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) { e.preventDefault(); setActiveChannel(null); } }}>
-      {error && (
-        <div role="alert" className="empty-card error"><p>Не удалось загрузить каналы или топики.</p><p className="empty-hint">Проверьте подключение к Mattermost и повторите попытку ({error}).</p></div>
+      onKeyDown={(e) => { if (e.key === 'Escape' && activeChannel && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) { e.preventDefault(); goBack(); } }}>
+      {activeChannel && <ChannelCrumbHeader channelTitle={formatChannelName(activeChannel)} isDm={activeChannel.type === 'D'} onBack={goBack} />}
+      <RailSearchField
+        query={filter.query}
+        placeholder={activeChannel ? 'Фильтр топиков…' : 'Фильтр каналов…'}
+        ariaLabel={activeChannel ? 'Фильтр топиков канала' : 'Фильтр каналов и категорий'}
+        matchedCount={activeChannel ? filteredTopics.length : filteredTree.channels.length}
+        totalCount={activeChannel ? topics.length : channels.length}
+        onChange={filter.setQuery}
+        onClear={filter.clear}
+        onKeyDown={filter.onKeyDown}
+      />
+      <ChannelBrowserStates error={error} loading={loading} hasActiveChannel={Boolean(activeChannel)} channelsCount={filteredTree.channels.length} topicsCount={filteredTopics.length} filterQuery={filter.query} />
+      {!activeChannel && filteredTree.channels.length > 0 && (
+        <ChannelTree channels={filteredTree.channels} categories={filteredTree.categories} collapsedMap={effectiveCollapsed} draftIds={draftIds} mmUrl={mmUrl}
+          onToggleCategory={toggleCategory} onSelectChannel={selectChannel} renderChannelMenu={renderChannelMenu} onReload={handleRowReload} onNotice={onNotice} onShowTechDetails={onShowTechDetails} />
       )}
-      {activeChannel && <ChannelCrumbHeader channelTitle={formatChannelName(activeChannel)} isDm={activeChannel.type === 'D'} onBack={() => setActiveChannel(null)} />}
-      {loading && <p className="muted-text">{activeChannel ? 'Загрузка топиков…' : 'Загрузка каналов…'}</p>}
-      {!loading && !error && !activeChannel && channels.length === 0 && (
-        <div className="empty-card"><p className="empty">Каналы пока не синхронизированы</p><p className="empty-hint">Подключите Mattermost в настройках и запустите синхронизацию.</p></div>
-      )}
-      {!loading && !error && activeChannel && topics.length === 0 && (
-        <div className="empty-card"><p className="empty">В этом канале нет тредов с ответами</p><p className="empty-hint">Вернитесь к списку каналов или выполните синхронизацию с Mattermost.</p></div>
-      )}
-      {!activeChannel && channels.length > 0 && (
-        <ChannelTree
-          channels={channels} categories={categories} collapsedMap={collapsedMap} draftIds={draftIds} mmUrl={mmUrl}
-          onToggleCategory={toggleCategory} onSelectChannel={handleSelectChannel} renderChannelMenu={renderChannelMenu}
-          onReload={handleRowReload} onNotice={onNotice} onShowTechDetails={onShowTechDetails}
-        />
-      )}
-      {activeChannel && topics.length > 0 && (
-        <ul className="topic-list" data-testid="channel-topic-list">
-          {topics.map((topic) => (
-            <li key={topic.id}>
-              <TopicRowItem topic={topic} selected={selectedThreadId === topic.id} onSelect={onSelectThread} rightActionSlot={renderTopicMenu?.(topic)} />
-            </li>
-          ))}
-        </ul>
-      )}
+      {activeChannel && <TopicListSection topics={filteredTopics} selectedThreadId={selectedThreadId} onSelectThread={selectTopic} renderTopicMenu={renderTopicMenu} />}
     </aside>
   );
 }

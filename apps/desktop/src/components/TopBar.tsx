@@ -1,32 +1,29 @@
 import type { CoreStatus } from '../api';
 import { formatCoreStatusLabel } from '../lib/statusLabels';
 import type { UiTheme, UiThemeInput } from '../theme';
+import { TeamSwitcher } from './TeamSwitcher';
 
 export interface TopBarProps {
   status: CoreStatus | null;
   meName: string;
-  sidePanelOpen: boolean;
+  sidePanelOpen?: boolean;
   mmUrl?: string;
   theme?: UiThemeInput;
   onThemeChange?: (t: UiTheme) => void;
   themeStatusText?: string | null;
-  onConnectMm: () => void;
-  onToggleSidePanel: () => void;
+  reloadKey?: number;
+  /** @deprecated UX v6 REQ-09: управление подключением и панелью вынесено в Настройки / хоткеи. */
+  onConnectMm?: () => void;
+  /** @deprecated UX v6 REQ-09: переключение боковой панели через edge-grip и Cmd/Ctrl+. */
+  onToggleSidePanel?: () => void;
 }
 
-/** Application header bar with brand, core status badge, collapsible diagnostics, and actions. */
-export function TopBar({
-  status,
-  meName,
-  sidePanelOpen,
-  mmUrl,
-  themeStatusText,
-  onConnectMm,
-  onToggleSidePanel,
-}: TopBarProps) {
+/** Верхняя панель без кнопок действий (REQ-06/REQ-09): бренд, статус ядра, пространства, профиль. */
+export function TopBar({ status, meName, mmUrl, themeStatusText, reloadKey = 0 }: TopBarProps) {
   const coreMeta = formatCoreStatusLabel(status?.state);
   const cleanMe = (meName || '').replace(/^@+/, '').trim();
   const meLabel = !cleanMe || cleanMe === 'me' ? 'Профиль не определён' : `@${cleanMe}`;
+  const coreReady = status?.state === 'ready';
 
   return (
     <header className="topbar">
@@ -54,22 +51,10 @@ export function TopBar({
             )}
           </div>
         </details>
+        <TeamSwitcher coreReady={coreReady} reloadKey={reloadKey} />
         <span className="topbar-me" data-testid="me-indicator">{meLabel}</span>
       </div>
-      <div className="topbar-actions">
-        <button
-          type="button"
-          data-testid="mm-connect-topbar-btn"
-          title={mmUrl ? `Подключено: ${mmUrl}` : 'Подключить Mattermost'}
-          onClick={onConnectMm}
-        >
-          Подключить MM
-        </button>
-        <button type="button" aria-expanded={sidePanelOpen} onClick={onToggleSidePanel}>
-          {sidePanelOpen ? 'Скрыть панель' : 'Боковая панель'}
-        </button>
-        {themeStatusText ? <span className="sr-only" role="status">{themeStatusText}</span> : null}
-      </div>
+      {themeStatusText ? <span className="sr-only" role="status">{themeStatusText}</span> : null}
     </header>
   );
 }

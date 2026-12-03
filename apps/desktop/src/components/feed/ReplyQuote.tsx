@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { displayAuthorLabel } from '../../lib/displayLabel';
 import type { ReplyQuote as ReplyQuoteData } from '../../lib/replyQuote';
+import { CompactMarkdown } from './CompactMarkdown';
 
 export type { ReplyQuoteData };
 
@@ -26,7 +27,7 @@ export const ReplyQuote = memo(function ReplyQuote({ quote, onJumpToMessage }: R
   const body = (
     <>
       {author ? <span className="reply-quote__author">{author}</span> : null}
-      {excerpt ? <span className="reply-quote__excerpt">{excerpt}</span> : null}
+      {excerpt ? <span className="reply-quote__excerpt"><CompactMarkdown text={excerpt} interactive={false} /></span> : null}
     </>
   );
 

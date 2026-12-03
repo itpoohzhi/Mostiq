@@ -1,7 +1,7 @@
 // Inbox / просмотр треда / explain / visited-история / профиль me.
 import { decide, listMuteRules, replay } from './anti-noise.js';
 import { burstSummaries } from './bursts.js';
-import { listChannelsWithTree } from './channel-tree.js';
+import { filterInboxByTeam, listChannelsWithTree, matchChannelTeam } from './channel-tree.js';
 import { queryRepliedThreadRows } from './channel-feed.js';
 import { getReactionsByPostIds } from './reactions-store.js';
 import { mergeThreadEffectiveNotify } from './thread-notify-overrides.js';
@@ -131,7 +131,7 @@ function inboxItem(db, t, decision, triage, { meId = '', includeBursts = false, 
     title_source: passport ? passport.title_source : 'auto', title_locked: passport ? passport.title_locked : 0,
     ...replyDto, reply_revision: num(triage.reply_revision ?? t.revision, 0),
     snooze_until: triage.snooze_until, pinned: triage.pinned,
-    reply_count: num(t.reply_count), unread_count: num(t.unread_count), mentions_count: num(t.mentions_count),
+    reply_count: num(t.reply_count), unread_count: num(t.unread_count), mentions_count: num(t.mentions_count), team_id: str(channel?.team_id),
     participants: [], first_post_at: num(t.first_post_at), last_post_at: num(t.last_post_at), last_reply_at: num(t.last_reply_at),
     last_user_id: lastUid, last_is_me: lastIsMe,
     focus_post_id: focusPostId, target_message_id: focusPostId,
@@ -201,15 +201,16 @@ function buildThreadsInbox(db, { tab = 'threads', now, max, offset, includeHidde
   return { items, total, has_more: hasMore, offset, counters: { hidden: 0, snoozed: 0, done: 0 }, include_hidden: !!includeHidden, me_user_id: meId, generated_at: now, crt_fallback_local: tab === 'threads' && !hasCrt, crt_source };
 }
 
-export function buildInbox(db, { now = Date.now(), includeHidden = false, includeDone = false, tab = 'all', limit = 50, offset = 0 } = {}) {
+export function buildInbox(db, { now = Date.now(), includeHidden = false, includeDone = false, tab = 'all', limit = 50, offset = 0, teamId = '' } = {}) {
   ensureChannelNotifyColumns(db);
-  const max = clampInt(limit, 1, 500, 50), notifySettings = getNotificationSettings(db);
+  const max = clampInt(limit, 1, 500, 50), notifySettings = getNotificationSettings(db), tf = str(teamId).trim();
   const meInfo = getMeInfo(db); const meId = str(meInfo.me_id); const meUsername = str(meInfo.user?.username);
   const includeBursts = num(db.prepare('SELECT COUNT(*) AS c FROM threads').get()?.c) <= 500;
-  if (tab === 'threads' || tab === 'all_threads') return buildThreadsInbox(db, { tab, now, max, offset: clampInt(offset, 0, Number.MAX_SAFE_INTEGER, 0), meId, meUsername, includeHidden: includeHidden !== false, includeDone: includeDone !== false, includeBursts, notifySettings });
-  const rows = queryTabCandidates(db, tab, meId, meUsername, max * 4), rules = listMuteRules(db);
+  if (tab === 'threads' || tab === 'all_threads') return filterInboxByTeam(db, buildThreadsInbox(db, { tab, now, max, offset: clampInt(offset, 0, Number.MAX_SAFE_INTEGER, 0), meId, meUsername, includeHidden: includeHidden !== false, includeDone: includeDone !== false, includeBursts, notifySettings }), tf);
+  const rows = queryTabCandidates(db, tab, meId, meUsername, tf ? max * 8 : max * 4), rules = listMuteRules(db);
   const items = [], counters = { hidden: 0, snoozed: 0, done: 0 };
   for (const t of rows) {
+    if (tf && !matchChannelTeam(db, t.channel_id, tf)) continue;
     const decision = decideRow(rules, t, now), triage = getTriage(db, t.id);
     if (decision.hidden) { counters.hidden += 1; if (!includeHidden && tab !== 'muted') continue; }
     if (tab === 'muted' && !decision.hidden) continue;
@@ -225,7 +226,7 @@ export function buildInbox(db, { now = Date.now(), includeHidden = false, includ
   return { items, total: items.length, counters, include_hidden: !!includeHidden, me_user_id: meId, generated_at: now };
 }
 
-export const listChannels = (db, { limit = 500 } = {}) => listChannelsWithTree(db, { limit });
+export const listChannels = (db, { limit = 500, teamId = '' } = {}) => listChannelsWithTree(db, { limit, teamId });
 
 export function listChannelThreads(db, channelId, { now = Date.now(), limit = 200 } = {}) {
   ensureChannelNotifyColumns(db);
