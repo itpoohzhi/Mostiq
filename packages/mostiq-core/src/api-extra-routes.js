@@ -1,17 +1,21 @@
 // Аддитивные UX v7 handlers: топ реакций и окно ленты вокруг сообщения.
 import { listChannelPosts } from './channel-feed.js';
+import { CHANNEL_ACTION_ROUTES, registerChannelActionRoutes } from './api-channel-actions.js';
 import { readMeUserId } from './identity.js';
 import { listTopReactions } from './reactions-store.js';
 import { clampInt, num, str } from './util.js';
 
 export const UX_V7_ROUTES = [
+  ...CHANNEL_ACTION_ROUTES,
   { method: 'GET', pattern: /^\/api\/v1\/reactions\/top$/, name: 'reactionsTop' },
 ];
 
 const ok = (body) => ({ status: 200, body });
 
-export function registerUxV7Routes({ db }) {
+export function registerUxV7Routes(deps) {
+  const { db } = deps;
   return {
+    ...registerChannelActionRoutes(deps),
     reactionsTop: ({ query }) => {
       const meUserId = str(readMeUserId(db)).trim();
       const result = listTopReactions(db, {

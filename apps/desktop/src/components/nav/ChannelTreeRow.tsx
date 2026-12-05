@@ -1,15 +1,17 @@
 import { memo, useCallback, useMemo, useState, type ReactNode } from 'react';
 import { apiFetch } from '../../api/client';
-import type { ChannelSummary } from '../../api';
+import type { ChannelCategory, ChannelSummary } from '../../api';
 import { AlertTriangleIcon, GlobeIcon, LockIcon, MessageSquareIcon, PencilIcon } from '../icons';
 import { DotMenu } from '../menu/DotMenu';
-import { buildChannelMenuItems, buildSafeChannelUrl, formatChannelName } from './ChannelRows';
+import { buildChannelMenuItems, buildSafeChannelUrl, formatChannelName, moveDmChannelCategory, NewCategoryDialog } from './ChannelRows';
 import { RowNotifyToggles } from './RowNotifyToggles';
 import { useRowNotify } from './useRowNotify';
 
 export interface ChannelTreeRowProps {
   channel: ChannelSummary;
   hasDraft?: boolean;
+  isFavorite?: boolean;
+  categories?: ChannelCategory[];
   onSelect: (channel: ChannelSummary) => void;
   rightActionSlot?: ReactNode;
   mmUrl?: string;
@@ -25,9 +27,10 @@ function ChannelTypeGlyph({ type }: { type: string }) {
 }
 
 export const ChannelTreeRow = memo(function ChannelTreeRow({
-  channel, hasDraft = false, onSelect, rightActionSlot, mmUrl = '', onReload, onNotice, onShowTechDetails,
+  channel, hasDraft = false, isFavorite, categories, onSelect, rightActionSlot, mmUrl = '', onReload, onNotice, onShowTechDetails,
 }: ChannelTreeRowProps) {
   const [localNotify, setLocalNotify] = useState<{ id: string; base: number | undefined; enabled: boolean } | null>(null);
+  const [newCatOpen, setNewCatOpen] = useState(false);
   const notifyEnabled = localNotify && localNotify.id === channel.id && localNotify.base === channel.notify_enabled ? localNotify.enabled : channel.notify_enabled !== 0;
   const rowNotify = useRowNotify({ scope: 'channel', id: channel.id, initialNotify: notifyEnabled, initialSound: channel.sound_enabled !== 0, onReload, onNotice });
   const unread = Math.max(Number(channel.unread_count ?? 0), Number(channel.unread_threads ?? 0));
@@ -46,8 +49,8 @@ export const ChannelTreeRow = memo(function ChannelTreeRow({
   }, [channel.id, channel.notify_enabled, onReload, onNotice]);
 
   const menuItems = useMemo(
-    () => buildChannelMenuItems(channel, notifyEnabled, channelUrl, handleToggleNotify, onNotice, onShowTechDetails),
-    [channel, notifyEnabled, channelUrl, handleToggleNotify, onNotice, onShowTechDetails],
+    () => buildChannelMenuItems(channel, notifyEnabled, channelUrl, handleToggleNotify, onNotice, onShowTechDetails, { isFavorite, categories, onReload, onRequestNewCategory: () => setNewCatOpen(true) }),
+    [channel, notifyEnabled, channelUrl, handleToggleNotify, onNotice, onShowTechDetails, isFavorite, categories, onReload],
   );
   const ariaLabel = `Канал ${name}${isUnread ? `, непрочитано ${unread}` : ''}, топиков: ${channel.threads_count}`;
 
@@ -59,10 +62,7 @@ export const ChannelTreeRow = memo(function ChannelTreeRow({
         {hasDraft && <span className="channel-draft-icon" data-testid={`channel-draft-icon-${channel.id}`} title="Есть черновик" aria-hidden="true"><PencilIcon size={12} aria-hidden /></span>}
         {channel.is_alert ? <span className="alert-badge" title="Alert-канал" aria-hidden="true"><AlertTriangleIcon size={12} aria-hidden /></span> : null}
         {isUnread ? (
-          <span
-            className={`channel-unread-pill tabular-nums${mentions > 0 ? ' channel-unread-pill--mention' : ''}`}
-            data-testid={`channel-unread-${channel.id}`}
-          >
+          <span className={`channel-unread-pill tabular-nums${mentions > 0 ? ' channel-unread-pill--mention' : ''}`} data-testid={`channel-unread-${channel.id}`}>
             {unreadLabel}
           </span>
         ) : <span className="channel-count tabular-nums">{channel.threads_count}</span>}
@@ -71,6 +71,7 @@ export const ChannelTreeRow = memo(function ChannelTreeRow({
         <RowNotifyToggles rowKey={rowKey} notifyEnabled={rowNotify.notifyEnabled} soundEnabled={rowNotify.soundEnabled} onToggleNotify={rowNotify.toggleNotify} onToggleSound={rowNotify.toggleSound} />
         {rightActionSlot ?? <DotMenu items={menuItems} label={`Меню канала ${name}`} rowKey={rowKey} testId={`channel-dot-menu-${channel.id}`} menuTestId={`channel-dot-menu-surface-${channel.id}`} />}
       </div>
+      <NewCategoryDialog open={newCatOpen} onClose={() => setNewCatOpen(false)} onSubmit={(displayName) => { void moveDmChannelCategory(channel, { displayName }, onReload, onNotice); }} />
     </div>
   );
 });

@@ -12,7 +12,8 @@
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "ui:smoke": "node electron/test/ui-smoke.mjs"
   },
   "dependencies": {
     "@tanstack/react-virtual": "^3.14.28",

@@ -1,3 +1,4 @@
+import SettingsModal from './components/settings/SettingsModal';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, getBridge, type ChannelSummary, type DirectoryUser, type MentionInteraction, type ThreadSummary } from './api';
 import LlmTokenModal, { LlmTokenContext } from './components/settings/LlmTokenModal';
@@ -33,6 +34,7 @@ import { normalizeTheme } from './theme';
 const RAIL_STACK_STYLE = { display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0, height: '100%' } as const;
 
 export default function App() {
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [llmModalOpen, setLlmModalOpen] = useState(false);
   const openLlmModal = useCallback(() => setLlmModalOpen(true), []);
   const closeLlmModal = useCallback(() => { setLlmModalOpen(false); sessionStorage.setItem('mostiq_llm_modal_dismissed', '1'); }, []);
@@ -62,7 +64,7 @@ export default function App() {
   const directory = useUsersDirectory({ enabled: coreReady, reloadKey: session.reloadKey });
   const activeTheme = normalizeTheme(uiSettings.theme);
   const openPassport = useCallback(() => { ws.setRightPanelOpen(true); ws.setActiveRightTab('passport'); }, [ws.setRightPanelOpen, ws.setActiveRightTab]);
-  const openSettings = useCallback(() => { ws.setRightPanelOpen(true); ws.setActiveRightTab('settings'); }, [ws.setRightPanelOpen, ws.setActiveRightTab]);
+  const openSettings = useCallback(() => setSettingsOpen(true), []);
   const toggleRightPanel = useCallback(() => ws.setRightPanelOpen(!ws.rightPanelOpen), [ws.rightPanelOpen, ws.setRightPanelOpen]);
   useAppHotkeys({ onOpenSettings: openSettings, onToggleRightPanel: toggleRightPanel });
   const closeTechDetails = useCallback(() => setTechDetails(null), []);
@@ -168,12 +170,14 @@ export default function App() {
   return (
     <LlmTokenContext.Provider value={openLlmModal}><ReactionsContext.Provider value={reactions}>
       <div className="app">
-        <TopBar llmAvailable={llm.llmAvailable} llmStatusReason={llm.llmStatusReason} status={session.status} meName={session.meName} sidePanelOpen={ws.rightPanelOpen} mmUrl={session.mmUrl} theme={activeTheme} themeStatusText={uiSettings.statusText} onThemeChange={(t) => void uiSettings.setPreset(t)} reloadKey={session.reloadKey} />
+        <TopBar onOpenSettings={openSettings} llmAvailable={llm.llmAvailable} llmStatusReason={llm.llmStatusReason} status={session.status} meName={session.meName} sidePanelOpen={ws.rightPanelOpen} mmUrl={session.mmUrl} theme={activeTheme} themeStatusText={uiSettings.statusText} onThemeChange={(t) => void uiSettings.setPreset(t)} reloadKey={session.reloadKey} />
         <Tabs onOpenFeed={() => { session.setNavMode('feed'); setSelectedChannel(null); setDrawerLeftOpen(false); }} value={session.tab} navMode={session.navMode} onChange={(nextTab) => { setSelectedChannel(null); railFilter.clear(); session.setTab(nextTab); session.setNavMode('inbox'); if (ws.layout.drawer) setDrawerLeftOpen(true); }} onToggleChannels={() => { session.setNavMode((m) => (m === 'channels' ? 'inbox' : 'channels')); if (ws.layout.drawer) setDrawerLeftOpen(true); }} onOpenSearch={() => { setSelectedChannel(null); session.openSearch(); setDrawerLeftOpen(false); }} />
         <NotificationStack notice={session.notice} error={session.error} notifications={session.notifications} onDismissNotice={() => session.setNotice(null)} onDismissError={() => session.setError(null)} onRetry={session.reload} onDismiss={session.dismissNotification} />
         <WorkspaceShell containerRef={workspaceRef} layout={ws.layout} leftWidth={ws.leftWidth} rightWidth={ws.rightWidth} rightPanelOpen={ws.rightPanelOpen} drawerLeftOpen={drawerLeftOpen} draggingSide={ws.draggingSide} onStartDrag={ws.startDrag} onStep={ws.stepResize} onReset={ws.resetWidth} onCloseDrawers={() => setDrawerLeftOpen(false)} onToggleRightPanel={toggleRightPanel} leftRail={leftRail} center={centerPane} rightPane={rightPane} />
         {undoToast && <UndoToast message={undoToast.message} onUndo={handleUndo} onDismiss={clearUndo} />}
         {llmModalOpen && <LlmTokenModal onClose={closeLlmModal} onSaved={() => llm.refresh(true)} />}
+        <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} threadId={selectedId} channelId={passport?.channel_id ?? null} channelName={passport?.channel_name ?? ''} theme={activeTheme} themeStatusText={uiSettings.statusText} onThemeChange={(t) => void uiSettings.setPreset(t)} uiSettings={uiSettings}
+          onChannelUpdated={(cfg) => setChannelOverrides((p) => ({ ...p, ...(cfg.channel_id ? { [cfg.channel_id]: cfg } : {}), ...(cfg.channel_name ? { [cfg.channel_name]: cfg } : {}) }))} />
         <TechDetailsModal target={techDetails} onClose={closeTechDetails} onNotice={handleNotice} />
       </div>
     </ReactionsContext.Provider></LlmTokenContext.Provider>

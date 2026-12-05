@@ -6,10 +6,10 @@ export const CORE_STARTED_AT = Date.now();
 export const MM_PRESENCE_NONCE_TTL_MS = 60 * 1000;
 const presenceNonces = new Map();
 
-function verifyPresenceConsent({ status, ts, nonce, confirm_token }) {
+function verifyPresenceConsent({ status, ts, nonce, confirm_token }, action = false) {
   const now = Date.now();
   const secret = process.env.MM_SEND_IPC_SECRET;
-  if (!secret || typeof status !== 'string' || !['online', 'away', 'dnd', 'offline'].includes(status)
+  if (!secret || typeof status !== 'string' || (!action && !['online', 'away', 'dnd', 'offline', 'custom', 'custom_delete'].includes(status))
     || !Number.isSafeInteger(ts) || ts < CORE_STARTED_AT || ts > now || now - ts >= MM_PRESENCE_NONCE_TTL_MS
     || typeof nonce !== 'string' || !nonce.trim() || typeof confirm_token !== 'string'
     || !/^[a-f0-9]{64}$/.test(confirm_token)) {
@@ -69,11 +69,11 @@ const ALLOWED_MM_REACTION_DELETE_RE = /^\/api\/v4\/users\/[A-Za-z0-9_:-]{1,64}\/
 
 // Проверка подтверждённой записи: пост — строго POST /api/v4/posts; реакция (scope='reaction') — POST /api/v4/reactions или DELETE user post reaction.
 // Проверка одноразового confirm_token и HMAC X-Mostiq-Send-Consent выполняется в mm-send.js / mm-reactions.js.
-export function assertConfirmedMmWrite(url, { method, confirmed = false, allowedOrigin, baseUrl = MM_BASE_URL, scope = 'post', status, ts, nonce, confirm_token } = {}) {
+export function assertConfirmedMmWrite(url, { method, confirmed = false, allowedOrigin, baseUrl = MM_BASE_URL, scope = 'post', status, action, ts, nonce, confirm_token } = {}) {
   if (confirmed !== true) {
     throw fail(400, 'MM_SEND_CONFIRMATION_REQUIRED', 'Отправка в Mattermost требует явного подтверждения (confirmed === true)');
   }
-  if (scope !== 'post' && scope !== 'reaction' && scope !== 'presence') {
+  if (!['post', 'reaction', 'presence', 'sidebar'].includes(scope)) {
     throw fail(403, 'MM_WRITE_FORBIDDEN', `Неизвестная область записи в Mattermost: ${str(scope) || 'пусто'}`);
   }
   const verb = str(method === undefined ? ALLOWED_WRITE_VERB : method).toUpperCase();
@@ -97,10 +97,19 @@ export function assertConfirmedMmWrite(url, { method, confirmed = false, allowed
     throw fail(400, 'MM_HOST_FORBIDDEN', `Разрешён только origin ${allowed.origin}, получен ${parsed.origin}`);
   }
   if (scope === 'presence') {
-    if (verb !== 'PUT' || parsed.pathname !== '/api/v4/users/me/status' || parsed.search || parsed.hash) {
+    const custom = parsed.pathname === '/api/v4/users/me/status/custom';
+    if (!(custom ? ['PUT', 'DELETE'].includes(verb) && ['custom', 'custom_delete'].includes(status)
+      : verb === 'PUT' && parsed.pathname === '/api/v4/users/me/status' && ['online', 'away', 'dnd', 'offline'].includes(status)) || parsed.search || parsed.hash) {
       throw fail(403, 'MM_WRITE_PATH_FORBIDDEN', 'Для статуса разрешён только PUT /api/v4/users/me/status');
     }
     verifyPresenceConsent({ status, ts, nonce, confirm_token });
+    return parsed;
+  }
+  if (scope === 'sidebar') {
+    const allowedPath = (verb === 'POST' && parsed.pathname === '/api/v4/users/me/preferences')
+      || (['POST', 'PUT'].includes(verb) && /^\/api\/v4\/users\/me\/teams\/[A-Za-z0-9_-]+\/channels\/categories(?:\/[A-Za-z0-9_-]+)?$/.test(parsed.pathname));
+    if (!allowedPath || parsed.search || parsed.hash) throw fail(403, 'MM_WRITE_PATH_FORBIDDEN', 'Запрещённый путь бокового меню');
+    verifyPresenceConsent({ status: `sidebar:${action || parsed.pathname}`, ts, nonce, confirm_token }, true);
     return parsed;
   }
   if (scope === 'reaction') {

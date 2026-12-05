@@ -1,0 +1,7 @@
+.chat-thinking { color: var(--text-secondary); animation: chat-thinking-pulse 1.2s ease-in-out infinite; }
+.chat-steps { border-top: 1px solid var(--border-subtle); padding-top: var(--space-2); }
+.chat-steps ol { padding-left: var(--space-5); }
+.chat-steps li { margin-block: var(--space-2); }
+.chat-steps pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; color: var(--text-secondary); }
+@keyframes chat-thinking-pulse { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .chat-thinking { animation: none; } }

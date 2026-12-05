@@ -87,7 +87,8 @@ export function ChannelFeedPanel({
       {feed.error && <div role="alert" className="banner banner-error">{feed.error}</div>}
       <MessageFeed
         messages={feed.posts}
-        threadId={null}
+        key={channel.id}
+        threadId={channel.id}
         meUserId={meUserId}
         highlightMessageId={focusPostId}
         scrollNonce={scrollNonce}

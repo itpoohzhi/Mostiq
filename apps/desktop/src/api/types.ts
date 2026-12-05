@@ -53,7 +53,7 @@ export interface ChannelCategory {
 export interface PostReactionSummary { emoji_name: string; count: number; me: boolean; users?: string[]; first_at?: number; }
 export interface ThreadSummary {
   peer_user_id?: string | null; peer_name?: string | null; author_id?: string | null;
-  subject?: string | null; title_locked?: boolean | number;
+  passport_title?: string | null; subject?: string | null; title_locked?: boolean | number;
   id: string; title: string; team_id?: string | null; channel_id?: string | null; channel_name?: string | null; resolved_display_name?: string | null;
   channel_type?: string | null; author_name?: string | null;
   is_dm?: boolean; unread?: number; unread_count?: number; reply_count?: number;
@@ -260,7 +260,7 @@ export interface NotificationSettings {
 }
 
 export type ReasoningMode = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'auto';
-export type RightPanelTab = 'passport' | 'settings';
+export type RightPanelTab = 'passport' | 'chat';
 
 export interface WorkspaceSettings {
   left_width: number; right_width: number; right_panel_open: boolean; active_right_tab: RightPanelTab;
@@ -280,24 +280,8 @@ export interface LlmSettingsUpdate {
 }
 
 export type { MessageLayout, UiTheme, UiThemeInput };
-export type SidebarMode = 'compact' | 'normal' | 'wide';
-export type FeedStyle = 'bubbles' | 'list';
-export type UiDensity = 'compact' | 'cozy' | 'roomy';
-export type BubbleRadius = 'sharp' | 'soft' | 'round';
-export type ContrastMode = 'normal' | 'high';
-export type WallpaperMode = 'gray' | 'theme' | 'sage' | 'sand' | 'lavender' | 'sky' | 'off';
-
-export interface UiAppearance {
-  wallpaper_mode?: WallpaperMode;
-  sidebar_mode: SidebarMode; feed_style: FeedStyle; density: UiDensity;
-  bubble_radius: BubbleRadius; bubble_tails: boolean; contrast: ContrastMode; overrides: Record<string, string>;
-  message_layout?: MessageLayout; bot_collapse?: boolean;
-}
-export interface UiSettingsV2Response {
-  settings: { schema_version: 2; theme: string; appearance: UiAppearance };
-  capabilities: { schema: number; overrides: boolean; presets: string[]; group_window_ms?: number }; rev: number;
-}
-export interface UiSettings { theme: UiThemeInput }
+export * from "./appearanceTypes";
+export * from "./chatTypes";
 export interface MeInfo {
   id: string; username?: string; display_name?: string; email?: string; avatar_url?: string | null;
 }
@@ -312,6 +296,5 @@ declare global {
     desktopApi?: { openExternal?: (url: string) => Promise<ExternalOpenResponse | boolean> };
   }
 }
-
 export * from './realtimeTypes';
 export type { PresenceStatus, CustomStatusDto, UserPresenceDto, CrtTab } from './types-presence';

@@ -29,7 +29,7 @@ export function isRawTechnicalId(s?: string | null): boolean {
 
 function cleanDisplayText(value?: string | null): string {
   const trimmed = typeof value === 'string' ? value.trim() : '';
-  return trimmed && !isRawTechnicalId(trimmed) ? trimmed : '';
+  return trimmed && !isRawTechnicalId(trimmed) && !/^(Личная переписка|Личные сообщения)$/i.test(trimmed) ? trimmed : '';
 }
 
 export function displayChannelLabel(
@@ -94,7 +94,7 @@ export function displayAuthorLabel(
 }
 
 export function displayThreadTitle(input: ThreadTitleInput): string {
-  if (input.is_dm && !input.title_locked && !input.passport_title) {
+  if (input.is_dm && !input.title_locked && !cleanDisplayText(input.passport_title)) {
     const peer = displayPeerName(input.peer_name);
     return peer ? `Личная переписка с ${peer}` : 'Личная переписка';
   }
@@ -102,7 +102,7 @@ export function displayThreadTitle(input: ThreadTitleInput): string {
   const source = cleanDisplayText(input?.passport_title)
     || cleanDisplayText(input?.title)
     || cleanDisplayText(input?.first_preview || input?.preview);
-  return source ? formatThreadSubject(source, { maxLen: 64, fallback }) : fallback;
+  return !source && input.is_dm && displayPeerName(input.peer_name) ? `Личная переписка с ${displayPeerName(input.peer_name)}` : source ? formatThreadSubject(source, { maxLen: 64, fallback }) : fallback;
 }
 
 /** Не выдаём служебную подпись диалога за имя собеседника. */

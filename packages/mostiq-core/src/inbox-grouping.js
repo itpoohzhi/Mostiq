@@ -1,6 +1,7 @@
 // Чистая группировка последовательных одинаковых сообщений ботов/вебхуков в ленте (REQ-UXV9-03, REQ-UXV9-09).
 import { createHash } from 'node:crypto';
 import { parseJson, str } from './util.js';
+import { usableLabel, dmTitle } from './thread-identity.js';
 
 export const DEFAULT_BOT_COLLAPSE_WINDOW_MS = 300_000;
 export const BOT_COLLAPSE_MAX_EXPANDED = 20;
@@ -211,6 +212,11 @@ export function dedupeInboxRows(items, { meId = '', isDm = isDmItem, sumFields =
     if (!g.rows) return g.raw;
     if (!g.dm || g.rows.length === 1) return g.winner;
     const merged = { ...g.winner, merged_thread_ids: g.rows.map((r) => str(r.thread_id || r.id)) };
+    const peer = [g.winner, ...g.rows].find((r) => usableLabel(r.peer_name));
+    merged.peer_name = usableLabel(peer?.peer_name) || null;
+    merged.peer_user_id = peer?.peer_user_id || g.rows.find((r) => r.peer_user_id)?.peer_user_id || null;
+    if (merged.peer_name && !merged.title_locked) merged.title = dmTitle(merged.peer_name);
+    merged.preview = g.winner.preview ?? [...g.rows].sort((a, b) => rowTs(b) - rowTs(a)).find((r) => r.preview != null)?.preview ?? '';
     for (const f of sumFields) if (g.rows.some((r) => r[f] !== undefined)) merged[f] = sumOf(g.rows, f);
     const uid = str(merged.last_user_id);
     if ('needs_reply' in merged && (merged.last_is_me === true || (uid && (uid === 'me' || (meId && uid === meId))))) merged.needs_reply = false;

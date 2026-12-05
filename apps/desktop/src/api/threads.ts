@@ -24,6 +24,7 @@ function unwrap<T>(payload: unknown, key: string): T {
 function normalizeSummary(value: Record<string, unknown>): ThreadSummary {
   return {
     ...normalizeThreadIdentity(value),
+    passport_title: typeof value.passport_title === 'string' ? value.passport_title : null,
     id: String(value.id ?? value.thread_id ?? ''),
     title: String(value.title ?? value.thread_id ?? 'Без названия'),
     channel_id: value.channel_id ? String(value.channel_id) : null,
@@ -274,3 +275,10 @@ export async function fetchChannelThreads(channelId: string): Promise<{ threads:
   return { threads: list<Record<string, unknown>>(raw, ['items', 'threads']).map(normalizeSummary) };
 }
 export * from './mmRealtime';
+
+export const markChannelViewed = (channelId: string) =>
+  apiFetch<{ ok?: boolean }>(`/channels/${enc(channelId)}/view`, { method: 'POST', body: {} });
+export const fetchPresenceMe = () => apiFetch<import('./chatTypes').MyPresenceResponse>('/presence/me');
+export const setCustomStatus = ({ clear, ...payload }: { emoji?: string; text?: string; clear?: boolean }) =>
+  apiFetch<import('./chatTypes').MyPresenceResponse>('/presence/me/custom', { method: clear ? 'DELETE' : 'PUT', body: payload });
+export { sendChatMessageAsync } from './batch2';

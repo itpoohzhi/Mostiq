@@ -156,3 +156,108 @@ test('UX-v13 REQ-02: preload -> registerIpc -> ipc-send пробрасывает
   assert.equal(calls[3].pathname, '/channels/c_dev/send');
   assert.equal(calls[3].body.reply_to_post_id, 'p2');
 });
+
+test('UX-v14: preload -> registerIpc -> handleSetCustomStatus, handleToggleFavorite, handleMoveChannelCategory, handleSetStatus', async () => {
+  const { createRequire } = await import('node:module');
+  const { createHmac, randomBytes } = await import('node:crypto');
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { SEND_CONSENT_HEADER } = await import('../security.mjs');
+  const { handleSetStatus } = await import('../security-sidebar.mjs');
+  const { registerIpc } = await import('../ipc.mjs');
+
+  const secret = randomBytes(32).toString('hex');
+  const calls = [];
+  const handlers = new Map();
+  let allow = true;
+  const client = {
+    async request(pathname, init = {}) {
+      calls.push({ pathname, method: init.method || 'GET', headers: init.headers || {}, body: init.body || {} });
+      if (pathname.endsWith('/category') && init.body?.display_name) return { ok: true, category_id: 'cat-new' };
+      return { ok: true };
+    },
+  };
+  registerIpc({
+    ipcMain: { handle: (ch, fn) => handlers.set(ch, fn) }, shell: { openExternal: async () => {} },
+    client, port: 8787, track: 'mostiq', dataDir: '/tmp/m', getStatus: () => ({}), getAppInfo: () => ({}),
+    showNotificationToast: () => {}, isTrustedSender: (ev) => Boolean(ev?.trusted), openMmAuth: () => {}, clearMmAuth: () => {},
+    confirmSendDialog: async () => ({ response: allow ? 1 : 0 }), sendIpcSecret: secret, env: {},
+  });
+  const exposed = new Map();
+  const code = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../preload.cjs'), 'utf8');
+  const localRequire = createRequire(import.meta.url);
+  new Function('require', 'module', 'exports', code)((id) => (id === 'electron' ? {
+    contextBridge: { exposeInMainWorld: (n, api) => exposed.set(n, api) },
+    ipcRenderer: { invoke: (ch, payload) => handlers.get(ch)({ trusted: true }, payload), on: () => {}, removeListener: () => {} },
+  } : localRequire(id)), { exports: {} }, {});
+
+  const api = exposed.get('mostiq');
+  const hmac = (status, b) => createHmac('sha256', secret).update(`${status}:${b.ts}:${b.nonce}`).digest('hex');
+
+  const st = await handleSetStatus({ status: 'dnd', dnd_end_time: 1900000000, client, confirmSendDialog: async () => true, secret });
+  assert.equal(st.ok, true);
+  assert.equal(calls[0].pathname, '/api/presence/me');
+  assert.equal(calls[0].body.dnd_end_time, 1900000000);
+  assert.equal(calls[0].headers[SEND_CONSENT_HEADER], hmac('dnd', calls[0].body));
+
+  const cs = await api.setCustomStatus({ text: 'На встрече', emoji: ':calendar:', confirm_token: 'forged' });
+  assert.equal(cs.ok, true);
+  assert.equal(calls[1].pathname, '/presence/me/custom');
+  assert.equal(calls[1].method, 'PUT');
+  assert.equal(calls[1].body.text, 'На встрече');
+  assert.equal(calls[1].body.emoji, 'calendar');
+  assert.equal(calls[1].headers[SEND_CONSENT_HEADER], hmac('custom', calls[1].body));
+
+  const csDel = await api.setCustomStatus({ clear: true });
+  assert.equal(csDel.ok, true);
+  assert.equal(calls[2].method, 'DELETE');
+  assert.equal(calls[2].headers[SEND_CONSENT_HEADER], hmac('custom_delete', calls[2].body));
+
+  const fav = await api.toggleFavorite({ channelId: 'ch_1', teamId: 't_1', favorite: true });
+  assert.equal(fav.ok, true);
+  assert.equal(calls[3].pathname, '/channels/ch_1/favorite');
+  assert.equal(calls[3].body.favorite, true);
+  assert.equal(calls[3].headers[SEND_CONSENT_HEADER], hmac('sidebar:preferences', calls[3].body));
+
+  const mv = await api.moveChannelCategory({ channelId: 'dm_1', teamId: 't_1', categoryId: 'favorites' });
+  assert.equal(mv.ok, true);
+  assert.equal(calls[4].pathname, '/channels/dm_1/category');
+  assert.equal(calls[4].body.category_id, 'favorites');
+  assert.equal(calls[4].body.action, 'move');
+  assert.equal(calls[4].headers[SEND_CONSENT_HEADER], hmac('sidebar:move', calls[4].body));
+
+  const cr = await api.moveChannelCategory({ channelId: 'dm_1', teamId: 't_1', displayName: 'Важные' });
+  assert.equal(cr.ok, true);
+  assert.equal(cr.category_id, 'cat-new');
+  assert.equal(calls[5].body.display_name, 'Важные');
+  assert.equal(calls[5].body.action, 'create');
+  assert.equal(calls[5].headers[SEND_CONSENT_HEADER], hmac('sidebar:create', calls[5].body));
+
+  allow = false;
+  assert.deepEqual(await api.toggleFavorite({ channelId: 'ch_1', favorite: false }), { cancelled: true });
+  assert.equal(calls.length, 6);
+});
+
+test('UX-v14: security-sidebar валидирует входные параметры в main-процессе', async () => {
+  const {
+    handleMoveChannelCategory, handleSetCustomStatus, handleSetStatus, handleToggleFavorite,
+  } = await import('../security-sidebar.mjs');
+  const noop = { client: { request: async () => ({ ok: true }) }, confirmSendDialog: async () => true, secret: 's' };
+
+  assert.deepEqual(await handleSetStatus({ status: 'online', dnd_end_time: 1000, ...noop }), { ok: false, error_code: 'MM_STATUS_INVALID' });
+  assert.deepEqual(await handleSetStatus({ status: 'dnd', dnd_end_time: -5, ...noop }), { ok: false, error_code: 'MM_STATUS_INVALID' });
+  assert.deepEqual(await handleSetStatus({ status: 'dnd', dnd_end_time: 1.5, ...noop }), { ok: false, error_code: 'MM_STATUS_INVALID' });
+
+  assert.deepEqual(await handleSetCustomStatus({ text: 'a'.repeat(101), ...noop }), { ok: false, error_code: 'MM_CUSTOM_STATUS_INVALID' });
+  assert.deepEqual(await handleSetCustomStatus({ text: 'bad\u0007', ...noop }), { ok: false, error_code: 'MM_CUSTOM_STATUS_INVALID' });
+  assert.deepEqual(await handleSetCustomStatus({ emoji: 'bad emoji!', ...noop }), { ok: false, error_code: 'MM_CUSTOM_STATUS_INVALID' });
+  assert.deepEqual(await handleSetCustomStatus({ text: 'ok', duration: 'bad duration', ...noop }), { ok: false, error_code: 'MM_CUSTOM_STATUS_INVALID' });
+  assert.deepEqual(await handleSetCustomStatus({ text: 'ok', expires_at: 0, ...noop }), { ok: false, error_code: 'MM_CUSTOM_STATUS_INVALID' });
+  assert.deepEqual(await handleSetCustomStatus({ text: 'ok', expires_at: 'bad\n', ...noop }), { ok: false, error_code: 'MM_CUSTOM_STATUS_INVALID' });
+
+  assert.deepEqual(await handleToggleFavorite({ channelId: 'ch_1', teamId: 'bad team', favorite: true, ...noop }), { ok: false, error_code: 'MM_SIDEBAR_INVALID' });
+  assert.deepEqual(await handleMoveChannelCategory({ channelId: 'ch_1', teamId: '../x', categoryId: 'favorites', ...noop }), { ok: false, error_code: 'MM_SIDEBAR_INVALID' });
+  assert.deepEqual(await handleMoveChannelCategory({ channelId: 'ch_1', displayName: 'x'.repeat(65), ...noop }), { ok: false, error_code: 'MM_SIDEBAR_INVALID' });
+  assert.deepEqual(await handleMoveChannelCategory({ channelId: 'ch_1', displayName: 'bad\u0000', ...noop }), { ok: false, error_code: 'MM_SIDEBAR_INVALID' });
+});
