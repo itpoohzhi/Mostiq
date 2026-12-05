@@ -6,6 +6,7 @@ import {
   PASSPORT_SUMMARY_DEFAULT,
   clampSummaryPostsLimit,
 } from './passport.js';
+import { safeAuthorLabel } from './author-label.js';
 import { str, num } from './util.js';
 
 export const PASSPORT_HEAD_POSTS = 3;
@@ -32,7 +33,7 @@ function postIdentity(post) {
 }
 
 export function formatPromptPost(post) {
-  const author = str(post?.author_name || post?.author || post?.user_id || 'unknown').trim() || 'unknown';
+  const author = safeAuthorLabel(post?.author_name || post?.author) || 'unknown';
   const message = str(post?.message).replace(/\s+/g, ' ').trim().slice(0, MAX_POST_CHARS);
   return `${author}: ${message}`;
 }

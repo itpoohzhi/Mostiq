@@ -1,4 +1,6 @@
 // Домен индексатора: единственный сериализованный SQLite writer и lifecycle worker.
+import { buildIndexProgress, SIX_MONTHS_MS } from './indexer-progress.js';
+export { SIX_MONTHS_MS };
 import { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import { withTransaction, getMeta } from './db.js';
@@ -9,18 +11,16 @@ import { readSecretFile } from './secret-store.js';
 import { upsertMmPostsBatch } from './mm-post-upsert.js';
 import { extractPostMentions, recomputeThreadReplyState } from './reply-state-projector.js';
 import { fail, str, num, clampInt } from './util.js';
-
 export const WRITE_PRIORITY = Object.freeze({
   USER: 0, REALTIME: 1, CRT: 2, CHAT: 3, BACKFILL: 4, MAINTENANCE: 5,
 });
 export const DEFAULT_INDEXER_BUDGETS = Object.freeze({
-  maxPagesPerCycle: 8, perPage: 60, softCapMs: 45_000,
+  cutoffMs: SIX_MONTHS_MS, maxPagesPerCycle: 8, perPage: 60, softCapMs: 45_000,
   pacingMs: 120, overlapMs: 6 * 3600 * 1000,
 });
 const CYCLE_MS = 5 * 60 * 1000;
 const hasTable = (db, name) => Boolean(db.prepare(
   "SELECT 1 AS ok FROM sqlite_master WHERE type='table' AND name=?",).get(name));
-
 export function createSerializedWriter({ userQueueLimit = 64, backfillQueueLimit = 2 } = {}) {
   const queues = Array.from({ length: 6 }, () => []);
   let active = false;
@@ -66,7 +66,6 @@ export function createSerializedWriter({ userQueueLimit = 64, backfillQueueLimit
   };
   return { enqueueWrite, drain, get pending() { return queues.reduce((n, q) => n + q.length, 0) + Number(active); } };
 }
-
 function writeCursor(db, patch, now) {
   const c = { ...patch, channel_id: str(patch.channel_id) };
   db.prepare(`INSERT INTO index_channel_cursor(
@@ -85,7 +84,6 @@ function writeCursor(db, patch, now) {
       num(c.stagnant_runs), num(c.pages_in_run), str(c.last_error_code),
       num(c.next_retry_at), num(c.consecutive_failures), now);
 }
-
 export function commitIndexerPage(db, page, { now = Date.now() } = {}) {
   const posts = Array.isArray(page.posts) ? page.posts : [];
   if (posts.length > 60) throw fail(400, 'INDEXER_PAGE_TOO_LARGE', 'Backfill страница ограничена 60 постами');
@@ -103,18 +101,29 @@ export function commitIndexerPage(db, page, { now = Date.now() } = {}) {
     return { ...summary, cursor: patch, checkpointAt: now };
   });
 }
-
 export function createIndexerService({
   db, dataDir = '', workerPath = fileURLToPath(new URL('./indexer-worker.js', import.meta.url)),
   fetchImpl = globalThis.fetch, now = Date.now, writer = createSerializedWriter(),
-  budgets = {}, cycleMs = CYCLE_MS, resolveRun = null,
+  budgets = {}, cycleMs = CYCLE_MS, resolveRun = null, emit = null,
 } = {}) {
   if (!db) throw new TypeError('db is required');
   applyBatch2Migrations(db, { now: now() });
   applySchemaV3(db);
   const existingEnabled = db.prepare('SELECT 1 AS present FROM app_settings WHERE key = ?').get('indexer_enabled');
   if (!existingEnabled) setAppSetting(db, 'indexer_enabled', true, now());
-  const state = { phase: 'idle', worker_rss_bytes: 0, pages: 0, last_checkpoint_at: 0, last_error_code: '', failed_channels: [] };
+  let emitter = typeof emit === 'function' ? emit : null;
+  const state = { current_channel: '', cutoff_at: 0, cycle_started_at: 0, phase: 'idle', worker_rss_bytes: 0, pages: 0, last_checkpoint_at: 0, last_error_code: '', failed_channels: [] };
+  const effectiveCutoffMs = clampInt(budgets.cutoffMs, 0, Number.MAX_SAFE_INTEGER, DEFAULT_INDEXER_BUDGETS.cutoffMs);
+  const resolveCutoffAt = () => state.cutoff_at > 0 ? state.cutoff_at
+    : effectiveCutoffMs > 0 ? Math.max(0, now() - effectiveCutoffMs) : 0;
+  const channelLabel = (channelId) => {
+    const row = db.prepare('SELECT display_name, resolved_display_name, name FROM channels WHERE id = ?').get(str(channelId));
+    return str(row?.resolved_display_name) || str(row?.display_name) || str(row?.name) || str(channelId);
+  };
+  const getProgress = () => buildIndexProgress(db, state, resolveCutoffAt());
+  const emitProgress = () => { if (typeof emitter === 'function') emitter('index.progress', getProgress()); };
+  const setEmitter = (fn) => { emitter = typeof fn === 'function' ? fn : null; };
+  const clearProgress = () => { state.current_channel = ''; emitProgress(); };
   let worker = null;
   let activeRun = null;
   let timer = null;
@@ -136,6 +145,9 @@ export function createIndexerService({
     const result = commitIndexerPage(db, msg, { now: now() });
     state.pages += 1; state.worker_rss_bytes = num(msg.rssBytes);
     state.last_checkpoint_at = result.checkpointAt; state.last_error_code = '';
+    state.current_channel = channelLabel(msg.channelId || msg.cursorPatch?.channel_id);
+    if (num(msg.cutoffAt) > 0) state.cutoff_at = num(msg.cutoffAt);
+    emitProgress();
     return result;
   });
   const spawn = () => {
@@ -163,6 +175,7 @@ export function createIndexerService({
           activeRun = null; state.phase = 'degraded';
           run.reject(fail(502, state.last_error_code, str(msg.message, 'Ошибка фоновой индексации')));
         }
+        clearProgress();
       } else if (msg.type === 'cycle_done' && activeRun?.worker === instance) {
         const run = activeRun;
         activeRun = null;
@@ -183,12 +196,13 @@ export function createIndexerService({
           state.phase = 'idle';
           if (degradedCount === 0 && state.failed_channels.length === 0) state.last_error_code = '';
         }
-        run.resolve(msg);
+        clearProgress(); run.resolve(msg);
       }
     });
     instance.on('error', (err) => {
       state.last_error_code = str(err.code, 'WORKER_ERROR');
       if (activeRun?.worker === instance) { activeRun.reject(err); activeRun = null; state.phase = 'degraded'; }
+      clearProgress();
     });
     instance.on('exit', () => {
       if (worker === instance) worker = null;
@@ -196,6 +210,7 @@ export function createIndexerService({
         activeRun.reject(fail(500, 'WORKER_EXITED', 'Worker остановлен; durable cursor сохранён'));
         activeRun = null; state.phase = stopping ? 'stopped' : 'idle';
       }
+      clearProgress();
     });
     worker = instance;
     return instance;
@@ -211,12 +226,15 @@ export function createIndexerService({
       return { skipped: true, reason: 'MM_SESSION_REQUIRED', pages: 0 };
     }
     state.phase = 'running';
+    state.cycle_started_at = now();
+    state.cutoff_at = effectiveCutoffMs > 0 ? Math.max(0, now() - effectiveCutoffMs) : 0;
+    clearProgress();
     const instance = spawn();
     let resolve; let reject;
     const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
     activeRun = { worker: instance, resolve, reject, promise };
     instance.postMessage({ type: 'run_cycle', runId: `index_${now()}`, mmUrl,
-      token, channels: channels(), budgets: { ...DEFAULT_INDEXER_BUDGETS, ...budgets } });
+      token, cutoffAt: state.cutoff_at, channels: channels(), budgets: { ...DEFAULT_INDEXER_BUDGETS, ...budgets } });
     return promise;
   };
   const start = () => {
@@ -246,7 +264,7 @@ export function createIndexerService({
         new Promise((resolve) => setTimeout(resolve, 100).unref())]);
       if (worker === instance) await instance.terminate();
     }
-    worker = null; state.phase = 'stopped';
+    worker = null; state.phase = 'stopped'; clearProgress();
   };
   const setEnabled = (value) => {
     if (typeof value !== 'boolean') throw fail(400, 'INDEXER_ENABLED_BOOLEAN', 'enabled должен быть boolean');
@@ -260,7 +278,7 @@ export function createIndexerService({
   };
   const getStatus = () => ({ enabled: enabled(), phase: state.phase, worker_rss_bytes: state.worker_rss_bytes,
     pages: state.pages, backlog_channels: channels().filter((c) => c.phase !== 'complete' && c.phase !== 'degraded').length,
-    failed_channels: state.failed_channels,
+    cutoff_at: resolveCutoffAt(), index_progress: getProgress(), failed_channels: state.failed_channels,
     last_checkpoint_at: state.last_checkpoint_at, last_error_code: state.last_error_code });
-  return { enqueueWrite: writer.enqueueWrite, commitPage, start, runCycleNow, stop, getStatus, setEnabled };
+  return { enqueueWrite: writer.enqueueWrite, commitPage, start, runCycleNow, stop, getStatus, getProgress, setEmitter, setEnabled };
 }

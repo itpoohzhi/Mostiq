@@ -19,6 +19,8 @@ const MAX_BODY_BYTES = 1024 * 1024;
 const LOOPBACK_HOSTS = ['127.0.0.1', 'localhost', '::1'];
 
 export const SSE_EVENT_TYPES = [
+  'index.progress',
+  'mm.synced', 'mm.session.updated',
   'hello',
   'search.visited',
   'passport.updated',
@@ -140,6 +142,7 @@ function wrapHealthHandler(baseHealth, deps) {
       ...res,
       body: {
         ...res.body,
+        index_progress: deps.indexer?.getProgress?.() ?? null,
         mm_write_policy: hasIpcSecret ? 'confirmed_ipc_only' : 'ipc_required',
         mm_ws_status: ws ? ws.status : 'stopped',
         llm_available: Boolean(llm.llm_available),
@@ -241,6 +244,7 @@ export async function startServer({
       db, dataDir: dir, token: resolvedToken, llmClient: client, hasCustomLlmClient, env, now,
       consentVerifier, mmSendFetch, llmModelsFetch, fetchImpl: resolvedFetch, indexer,
     });
+    indexer.setEmitter?.(core.emit);
     const { server, emit, emitNotificationCreated, clients, deps } = core;
     const mmRealtime = new MmRealtimeClient({ db, dataDir: dir, WebSocketImpl, syncFn, emit, emitNotificationCreated, now });
     deps.mmRealtime = mmRealtime;

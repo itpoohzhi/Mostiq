@@ -69,7 +69,7 @@ export function normalizeChannel(raw, { meId = '', users = new Map() } = {}) {
   };
 }
 
-// Whitelist props: только reply_to_post_id / root_id / attachments. permalink и URL-ключи не копируем.
+// Whitelist props: reply_to_post_id, root_id, attachments и поля webhook/bot.
 function safeProps(raw, rootId) {
   const props = pick(raw, ['props'], {});
   const src = props && typeof props === 'object' && !Array.isArray(props) ? props : {};
@@ -79,6 +79,14 @@ function safeProps(raw, rootId) {
   }
   if (rootId) out.root_id = rootId;
   if (Array.isArray(src.attachments)) out.attachments = src.attachments;
+  if (src.from_webhook === true || src.from_webhook === 'true') out.from_webhook = true;
+  if (src.is_bot === true || src.is_bot === 'true') out.is_bot = true;
+  if (typeof src.override_username === 'string' && src.override_username.trim() !== '') {
+    out.override_username = src.override_username.trim();
+  }
+  if (typeof src.override_icon_url === 'string' && src.override_icon_url.trim() !== '') {
+    out.override_icon_url = src.override_icon_url.trim();
+  }
   return out;
 }
 

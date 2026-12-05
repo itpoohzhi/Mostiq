@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, fetchLlmModels, subscribeEvents, type UiAppearance } from '../api';
+import { LLM_PRESETS } from './settings/LlmTokenModal';
 import AppearanceSection from './settings/AppearanceSection';
 import IndexerAndHomeSettings from './settings/IndexerAndHomeSettings';
 import OverrideEditor from './settings/OverrideEditor';
@@ -20,19 +21,35 @@ interface Props {
   onSetOverride?: (name: string, val: string | null) => void; onResetToPreset?: () => void;
 }
 
-function applyCoreSessionEvent(ev: unknown, setMmSession: React.Dispatch<React.SetStateAction<MmSessionState>>, setMmSyncMsg: (msg: string) => void, reloadMm: () => void) {
-  const p = ev as { type?: string; body?: string } & Partial<MmSessionState>;
+function mergePolicy(prev: PolicySettings, raw: Partial<PolicySettings>): PolicySettings {
+  const next = { ...prev, ...raw };
+  const sz = Number(next.toast_font_size);
+  next.toast_font_size = Number.isFinite(sz) ? Math.min(22, Math.max(12, Math.round(sz))) : prev.toast_font_size;
+  return next;
+}
+
+function applyCoreSessionEvent(
+  ev: unknown,
+  setMmSession: React.Dispatch<React.SetStateAction<MmSessionState>>,
+  setMmSyncMsg: (msg: string) => void,
+  reloadMm: () => void,
+  setPolicy: React.Dispatch<React.SetStateAction<PolicySettings>>,
+) {
+  const p = ev as { type?: string; body?: string; scope?: string; settings?: unknown } & Partial<MmSessionState>;
   if (p?.type === 'mm.session.updated') { setMmSession((prev) => ({ ...prev, ...p })); if (p.has_session) setMmSyncMsg('Сессия подключена, выполняется синхронизация…'); reloadMm(); }
   else if (p?.type === 'mm.synced') { setMmSyncMsg(p.body || 'Синхронизация Mattermost завершена'); reloadMm(); }
   else if (p?.type === 'mm.auth.cancelled') setMmSyncMsg('Окно входа закрыто без авторизации');
   else if (p?.type === 'core.ready') reloadMm();
+  else if (p?.type === 'settings.updated' && p.scope === 'notifications' && p.settings && typeof p.settings === 'object') {
+    setPolicy((prev) => mergePolicy(prev, p.settings as Partial<PolicySettings>));
+  }
 }
 
 export default function SettingsPanel(props: Props) {
   const { threadId, channelId, channelName, onChannelUpdated, theme, themeStatusText, onThemeChange, uiSettings, overridesEnabled = true } = props;
   const [channel, setChannel] = useState<ChannelSettings>({ channel_id: channelId ?? '', channel_name: channelName, notify_enabled: true, sound_enabled: false, is_alert: /^(alert|inc)/i.test(channelName) });
-  const [policy, setPolicy] = useState<PolicySettings>({ silent_toasts: true, mention_override: true, mention_sound: true, alert_auto_detect: true });
-  const [llm, setLlm] = useState<LlmConfig>({ base_url: 'https://gigagateway.eye.salute.ru/litellm/v1', model: 'web-access/moonshotai/Kimi-K2.6', has_token: false, auto_enrich_enabled: false, auto_enrich_interval_min: 15, search_assist_enabled: true, reasoning_effort: 'minimal', search_reasoning_effort: null });
+  const [policy, setPolicy] = useState<PolicySettings>({ silent_toasts: true, mention_override: true, mention_sound: true, alert_auto_detect: true, toast_font_size: 15 });
+  const [llm, setLlm] = useState<LlmConfig>({ base_url: LLM_PRESETS[0].url, model: LLM_PRESETS[0].model, provider: LLM_PRESETS[0].provider, has_token: false, auto_enrich_enabled: false, auto_enrich_interval_min: 15, search_assist_enabled: true, reasoning_effort: 'off', search_reasoning_effort: null });
   const [tokenDraft, setTokenDraft] = useState('');
   const [availableModels, setAvailableModels] = useState<string[]>([]);
   const [llmAvailable, setLlmAvailable] = useState(true);
@@ -59,14 +76,17 @@ export default function SettingsPanel(props: Props) {
       if (alive && res && typeof res === 'object') { const d = ((res as { settings?: Partial<LlmConfig> }).settings ?? res) as Partial<LlmConfig>; setLlm((p) => ({ ...p, ...d, has_token: Boolean(d.has_token ?? (res as { has_token?: boolean }).has_token) })); }
     }).catch(() => {});
     const loadPolicy = callApi(['getNotificationPolicy', 'notificationPolicy'], 'GET', '/settings/notifications').then((res) => {
-      if (alive && res && typeof res === 'object') setPolicy((p) => ({ ...p, ...(res as Partial<PolicySettings>) }));
+      if (alive && res && typeof res === 'object') {
+        const d = ((res as { settings?: Partial<PolicySettings> }).settings ?? res) as Partial<PolicySettings>;
+        setPolicy((p) => mergePolicy(p, d));
+      }
     }).catch(() => {});
     const loadMm = () => callApi([], 'GET', '/mm/session').then((res) => {
       if (alive && res && typeof res === 'object') setMmSession((p) => ({ ...p, ...(res as Partial<MmSessionState>) }));
     }).catch(() => {});
     void Promise.all([loadLlm, loadPolicy, loadMm()]);
     // W2-09: SSE + Electron IPC — статус MM обновляется по mm.session.updated/mm.synced и core.ready.
-    const onEvent = (ev: unknown) => applyCoreSessionEvent(ev, setMmSession, setMmSyncMsg, () => void loadMm());
+    const onEvent = (ev: unknown) => applyCoreSessionEvent(ev, setMmSession, setMmSyncMsg, () => void loadMm(), setPolicy);
     const w = window as unknown as { mostiq?: { onCoreEvent?: (cb: (p: unknown) => void) => () => void } };
     const unsubIpc = w.mostiq?.onCoreEvent?.(onEvent);
     const unsubSse = subscribeEvents(onEvent);
@@ -93,7 +113,7 @@ export default function SettingsPanel(props: Props) {
     if (/^(alert|inc)/i.test(channel.channel_name)) updateChannel({ is_alert: true });
   });
   const updatePolicy = (patch: Partial<PolicySettings>) => {
-    const next = { ...policy, ...patch };
+    const next = mergePolicy(policy, patch);
     setPolicy(next);
     void run(async () => { await callApi(['saveNotificationPolicy', 'updateNotificationPolicy'], 'PATCH', '/settings/notifications', next, [next]); });
   };
@@ -139,7 +159,7 @@ export default function SettingsPanel(props: Props) {
       <SettingsAccordion title="Канал" testId="channel-accordion"><ChannelSection channel={safeChannel} onToggle={updateChannel} onDetectAlerts={detectAlerts} /></SettingsAccordion>
       <SettingsAccordion title="Политика уведомлений" testId="policy-accordion"><PolicySection policy={policy} onChange={updatePolicy} /></SettingsAccordion>
       <SettingsAccordion title="Anti-Noise & Replay" testId="anti-noise-accordion"><AntiNoiseSection threadId={threadId} channelName={channelName} run={run} /></SettingsAccordion>
-      <SettingsAccordion title="LLM (GigaGateway)" testId="llm-accordion"><LlmSection llm={llm} tokenDraft={tokenDraft} availableModels={availableModels} testResult={testResult} onChange={(patch) => setLlm((p) => ({ ...p, ...patch }))} onTokenChange={setTokenDraft} onSave={saveLlm} onTest={testLlm} /></SettingsAccordion>
+      <SettingsAccordion title="LLM (GigaChat / Cloud.ru)" testId="llm-accordion"><LlmSection llm={llm} tokenDraft={tokenDraft} availableModels={availableModels} testResult={testResult} onChange={(patch) => setLlm((p) => ({ ...p, ...patch }))} onTokenChange={setTokenDraft} onSave={saveLlm} onTest={testLlm} /></SettingsAccordion>
       <IndexerAndHomeSettings llmAvailable={llmAvailable} onNotice={setTestResult} />
     </section>
   );

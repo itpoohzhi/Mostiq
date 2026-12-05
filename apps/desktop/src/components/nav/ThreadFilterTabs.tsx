@@ -1,5 +1,3 @@
-import type { CSSProperties } from 'react';
-
 export type ThreadFilter = 'all' | 'unreads' | 'favorites';
 export type ThreadFilterMode = ThreadFilter;
 
@@ -7,6 +5,8 @@ export interface ThreadFilterTabsProps {
   value: ThreadFilter;
   unreadCount?: number;
   onChange: (value: ThreadFilter) => void;
+  /** Оставлен для совместимости: вид сегмента задают классы `.thread-seg*`. */
+  inline?: boolean;
 }
 
 const FILTERS = [
@@ -15,51 +15,40 @@ const FILTERS = [
   { value: 'favorites', label: 'Избранные' },
 ] as const;
 
-const GROUP_STYLE: CSSProperties = {
-  display: 'flex',
-  flexWrap: 'wrap',
-  gap: 'var(--space-1)',
-  padding: 'var(--space-2)',
-  flexShrink: 0,
-};
+const BADGE_CAP = 99;
 
-const BUTTON_STYLE: CSSProperties = {
-  display: 'inline-flex',
-  alignItems: 'center',
-  gap: 'var(--space-1)',
-  padding: 'var(--space-1) var(--space-2)',
-  borderRadius: 'var(--radius-pill)',
-  font: 'inherit',
-};
+function StarIcon() {
+  return (
+    <svg className="thread-seg__icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4"
+      strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d="M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6z" />
+    </svg>
+  );
+}
 
 /** Управляемые фильтры: выбор и подсчёт тредов остаются у вызывающей стороны. */
 export function ThreadFilterTabs({ value, unreadCount = 0, onChange }: ThreadFilterTabsProps) {
   return (
-    <div role="tablist" aria-label="Фильтры тредов" data-testid="thread-filter-tabs" style={GROUP_STYLE}>
-      {FILTERS.map((filter) => {
-        const selected = value === filter.value;
-        return (
-          <button
-            key={filter.value}
-            type="button"
-            role="tab"
-            aria-selected={selected}
-            data-filter={filter.value}
-            onClick={() => onChange(filter.value)}
-            style={{
-              ...BUTTON_STYLE,
-              color: selected ? 'var(--accent-text)' : 'var(--text-secondary)',
-              background: selected ? 'var(--surface-active)' : 'transparent',
-              borderColor: selected ? 'var(--accent-bar)' : 'var(--border-subtle)',
-            }}
-          >
-            {filter.label}
-            {filter.value === 'unreads' && unreadCount > 0 && (
-              <span className="badge" data-testid="thread-filter-unread-count">{unreadCount}</span>
-            )}
-          </button>
-        );
-      })}
+    <div role="tablist" aria-label="Фильтры тредов" data-testid="thread-filter-tabs" className="thread-seg">
+      {FILTERS.map((filter) => (
+        <button
+          key={filter.value}
+          type="button"
+          role="tab"
+          className="thread-seg__btn"
+          aria-selected={value === filter.value}
+          data-filter={filter.value}
+          onClick={() => onChange(filter.value)}
+        >
+          {filter.value === 'favorites' && <StarIcon />}
+          <span className="thread-seg__label">{filter.label}</span>
+          {filter.value === 'unreads' && unreadCount > 0 && (
+            <span className="badge thread-seg__badge" data-testid="thread-filter-unread-count">
+              {unreadCount > BADGE_CAP ? `${BADGE_CAP}+` : unreadCount}
+            </span>
+          )}
+        </button>
+      ))}
     </div>
   );
 }

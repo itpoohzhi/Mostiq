@@ -4,6 +4,7 @@ import { isCrtEligible } from './crt-eligibility.js';
 import { getMeta, setMeta, withTransaction } from './db.js';
 import { mmAllowlistedGetJson } from './mm-allowlist.js';
 import { upsertMmPostsBatch } from './mm-post-upsert.js';
+import { dedupeCrtRows, readSnapshotSlice } from './crt-slice.js';
 import { boolInt, clampInt, fail, newId, num, str } from './util.js';
 
 export const MAX_CRT_ENTRIES = 20_000;
@@ -151,10 +152,6 @@ function computeQueryHash({ filterUnread, teamId, tab }) {
     .slice(0, 16);
 }
 
-function encodeCursor(snapshotId, pos) {
-  return `${snapshotId}:${pos}`;
-}
-
 function decodeCursor(cursor) {
   const raw = str(cursor).trim();
   const idx = raw.lastIndexOf(':');
@@ -165,39 +162,8 @@ function decodeCursor(cursor) {
   return { snapshotId, pos };
 }
 
-function readSnapshotSlice(db, snapshotId, afterPos, pageLimit) {
-  const rows = db.prepare(`
-    SELECT s.pos, c.*,
-      c.thread_id AS id,
-      COALESCE(NULLIF(p.title, ''), NULLIF(t.title, ''), NULLIF(SUBSTR(TRIM(rp.message), 1, 120), ''), c.thread_id) AS title,
-      COALESCE(ch.name, '') AS channel_name,
-      COALESCE(NULLIF(ch.resolved_display_name, ''), NULLIF(ch.display_name, ''), ch.name, '') AS resolved_display_name,
-      COALESCE(ch.type, '') AS channel_type,
-      COALESCE(ch.is_muted, 0) AS muted,
-      COALESCE(tr.status, 'inbox') AS triage_status,
-      COALESCE(tr.pinned, 0) AS pinned,
-      SUBSTR(TRIM(COALESCE(rp.message, '')), 1, 160) AS first_preview,
-      COALESCE(NULLIF(t.last_post_at, 0), NULLIF(c.last_post_at, 0), s.activity_at) AS last_post_at,
-      COALESCE(NULLIF(t.last_post_at, 0), NULLIF(c.last_post_at, 0), s.activity_at) AS last_ts
-    FROM crt_page_snapshot s
-    JOIN mm_crt_threads c ON c.thread_id = s.thread_id
-    LEFT JOIN threads t ON t.id = c.thread_id
-    LEFT JOIN channels ch ON ch.id = c.channel_id
-    LEFT JOIN thread_passports p ON p.thread_id = c.thread_id
-    LEFT JOIN triage_state tr ON tr.thread_id = c.thread_id
-    LEFT JOIN posts rp ON rp.id = COALESCE(NULLIF(c.root_post_id, ''), c.thread_id)
-    WHERE s.snapshot_id = ? AND s.pos > ?
-    ORDER BY s.pos ASC
-    LIMIT ?
-  `).all(snapshotId, afterPos, pageLimit + 1);
-  const hasMore = rows.length > pageLimit;
-  const items = hasMore ? rows.slice(0, pageLimit) : rows;
-  const nextCursor = hasMore && items.length ? encodeCursor(snapshotId, items[items.length - 1].pos) : null;
-  return { items, hasMore, nextCursor };
-}
-
 export function queryCrtThreadRows(db, { filterUnread = false, teamId = '', tab = 'all' } = {}) {
-  return db.prepare(`
+  const rows = db.prepare(`
     SELECT t.*, c.*, c.thread_id AS id,
       CASE
         WHEN COALESCE(t.explicit_unfollow, 0) = 1 THEN 0
@@ -217,6 +183,7 @@ export function queryCrtThreadRows(db, { filterUnread = false, teamId = '', tab 
     ORDER BY COALESCE(tr.pinned, 0) DESC,
       COALESCE(NULLIF(c.last_reply_at, 0), c.activity_at) DESC, c.thread_id DESC
   `).all(teamId, teamId, Number(filterUnread || tab === 'unreads'), tab).filter(isCrtEligible);
+  return dedupeCrtRows(db, rows);
 }
 
 function buildCrtSnapshot(db, { filterUnread, teamId, tab, queryHash, now }) {

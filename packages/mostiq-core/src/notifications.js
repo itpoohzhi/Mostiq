@@ -8,6 +8,10 @@ import { newId, str, num, lower, jsonText, parseJson, clampInt, fail, isTextMent
 import { ensureChannelNotifyColumns, getNotificationSettings, findAlertMask } from './notification-settings.js';
 export { DEFAULT_NOTIFICATION_SETTINGS, ensureChannelNotifyColumns, getAppSetting, setAppSetting, getNotificationSettings, updateNotificationSettings, matchMask, detectAlertChannels, updateChannelNotifications } from './notification-settings.js';
 export { buildNotificationDto, isTextMention };
+export { TOAST_FONT_SIZE_DEFAULT, TOAST_FONT_SIZE_MIN, TOAST_FONT_SIZE_MAX } from './notification-settings.js';
+export { dropUnclosedMarkers } from './notification-dto.js';
+
+export const isTruthyFlag = (v) => v === true || v === 1 || v === '1' || String(v ?? '').trim().toLowerCase() === 'true';
 
 export const DEBOUNCE_WINDOW_MS = 1500;
 export const NOTIFICATION_ACTIONS = ['open', 'dismiss', 'snooze'];
@@ -65,11 +69,13 @@ export function mapEvent(row) {
   const payload = parseJson(row.payload_json, {});
   const dto = payload.schema_version === 'notification/v1'
     ? payload
-    : buildNotificationDto({ ...payload, id: row.id, thread_id: row.thread_id, channel_id: row.channel_id, kind: row.kind, play_sound: num(row.sound) === 1, created_at: num(row.created_at) });
+    : buildNotificationDto({ ...payload, id: row.id, thread_id: row.thread_id, channel_id: row.channel_id, user_id: row.user_id, kind: row.kind, play_sound: num(row.sound) === 1, created_at: num(row.created_at) });
   return {
     id: row.id, thread_id: row.thread_id, channel_id: row.channel_id,
     post_id: str(row.post_id || dto.post_id),
-    user_id: row.user_id, kind: row.kind, payload: { ...payload, ...dto },
+    user_id: str(row.user_id || dto.user_id), kind: row.kind, payload: { ...payload, ...dto },
+    avatar_url: str(dto.avatar_url), is_bot: Boolean(dto.is_bot), override_icon_url: str(dto.override_icon_url),
+    click_channel: dto.click_channel ?? (safeId(dto.channel_id || row.channel_id) ? { kind: 'channel', channel_id: safeId(dto.channel_id || row.channel_id) } : null),
     sound: num(row.sound), suppressed: num(row.suppressed), decision: parseJson(row.decision_json, null),
     debounce_key: str(row.debounce_key), created_at: num(row.created_at), acted_at: num(row.acted_at), action: str(row.action),
     schema_version: dto.schema_version, title: dto.title, body: dto.body,
@@ -91,12 +97,16 @@ function buildEnrichedPayload(db, input, { id, ctx, postId, decision, playSound,
   const ch = ctx.channelId ? db.prepare('SELECT id, team_id, type, name, display_name, resolved_display_name FROM channels WHERE id = ?').get(ctx.channelId) : null;
   const th = ctx.threadId ? db.prepare('SELECT id, title, reply_count FROM threads WHERE id = ?').get(ctx.threadId) : null;
   const tp = ctx.threadId ? db.prepare('SELECT title FROM thread_passports WHERE thread_id = ?').get(ctx.threadId) : null;
-  const usr = ctx.userId ? db.prepare('SELECT id, username, first_name, last_name, nickname, display_name FROM users WHERE id = ?').get(ctx.userId) : null;
+  const usr = ctx.userId ? db.prepare('SELECT id, username, first_name, last_name, nickname, display_name, is_bot FROM users WHERE id = ?').get(ctx.userId) : null;
   const post = postId ? db.prepare('SELECT message, file_ids_json, props_json FROM posts WHERE id = ?').get(postId) : null;
   const postProps = parseJson(post?.props_json, {});
   const extra = input.payload && typeof input.payload === 'object' ? input.payload : {};
   const dto = buildNotificationDto({
     id, thread_id: ctx.threadId, channel_id: ctx.channelId, post_id: postId,
+    user_id: ctx.userId, is_bot: input.isBot !== undefined || input.is_bot !== undefined
+      ? isTruthyFlag(input.isBot !== undefined ? input.isBot : input.is_bot)
+      : isTruthyFlag(usr?.is_bot) || isTruthyFlag(postProps?.is_bot) || isTruthyFlag(postProps?.from_webhook),
+    override_icon_url: str(input.overrideIconUrl ?? input.override_icon_url ?? postProps?.override_icon_url).trim(),
     team_id: str(input.teamId ?? input.team_id ?? ch?.team_id),
     channel_type: str(input.channelType ?? input.channel_type ?? ch?.type),
     channel_name: str(input.channelName ?? input.channel_name).trim() || str(ch?.resolved_display_name || ch?.display_name || ch?.name),

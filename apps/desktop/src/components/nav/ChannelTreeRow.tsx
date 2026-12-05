@@ -31,7 +31,9 @@ export const ChannelTreeRow = memo(function ChannelTreeRow({
   const notifyEnabled = localNotify && localNotify.id === channel.id && localNotify.base === channel.notify_enabled ? localNotify.enabled : channel.notify_enabled !== 0;
   const rowNotify = useRowNotify({ scope: 'channel', id: channel.id, initialNotify: notifyEnabled, initialSound: channel.sound_enabled !== 0, onReload, onNotice });
   const unread = Math.max(Number(channel.unread_count ?? 0), Number(channel.unread_threads ?? 0));
+  const mentions = Number((channel as { mentions_count?: number }).mentions_count ?? 0);
   const isUnread = unread > 0;
+  const unreadLabel = unread > 99 ? '99+' : String(unread);
   const name = formatChannelName(channel);
   const rowKey = `ch-${channel.id}`;
   const channelUrl = buildSafeChannelUrl(mmUrl, channel);
@@ -56,8 +58,14 @@ export const ChannelTreeRow = memo(function ChannelTreeRow({
         <span className="channel-item__name thread-title">{name}</span>
         {hasDraft && <span className="channel-draft-icon" data-testid={`channel-draft-icon-${channel.id}`} title="Есть черновик" aria-hidden="true"><PencilIcon size={12} aria-hidden /></span>}
         {channel.is_alert ? <span className="alert-badge" title="Alert-канал" aria-hidden="true"><AlertTriangleIcon size={12} aria-hidden /></span> : null}
-        {isUnread ? <span className="channel-unread-pill tabular-nums" data-testid={`channel-unread-${channel.id}`}>{unread}</span>
-          : <span className="channel-count tabular-nums">{channel.threads_count}</span>}
+        {isUnread ? (
+          <span
+            className={`channel-unread-pill tabular-nums${mentions > 0 ? ' channel-unread-pill--mention' : ''}`}
+            data-testid={`channel-unread-${channel.id}`}
+          >
+            {unreadLabel}
+          </span>
+        ) : <span className="channel-count tabular-nums">{channel.threads_count}</span>}
       </button>
       <div className="rail-row__actions">
         <RowNotifyToggles rowKey={rowKey} notifyEnabled={rowNotify.notifyEnabled} soundEnabled={rowNotify.soundEnabled} onToggleNotify={rowNotify.toggleNotify} onToggleSound={rowNotify.toggleSound} />

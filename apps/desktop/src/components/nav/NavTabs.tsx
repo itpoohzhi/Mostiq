@@ -13,6 +13,7 @@ export interface TabsProps {
   onChange: (tab: TabKey) => void;
   onToggleChannels?: () => void;
   onOpenSearch?: () => void;
+  onOpenFeed?: () => void;
   threadFilters?: ThreadFilterTabsProps;
 }
 
@@ -36,7 +37,7 @@ function TabButton({ label, active, focusable, className, testId, buttonRef, onC
 }
 
 /** Triage navigation tabs: Каналы №0, «Треды» в TABS, Поиск и адаптивное меню «Ещё ▾». */
-export function NavTabs({ value, navMode = 'inbox', onChange, onToggleChannels, onOpenSearch, threadFilters }: TabsProps) {
+export function NavTabs({ value, navMode = 'inbox', onChange, onToggleChannels, onOpenSearch, onOpenFeed, threadFilters }: TabsProps) {
   const tabsRef = useRef<HTMLDivElement | null>(null);
   const moreBtnRef = useRef<HTMLButtonElement | null>(null);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -46,8 +47,8 @@ export function NavTabs({ value, navMode = 'inbox', onChange, onToggleChannels, 
 
   const channelsActive = Boolean(onToggleChannels) && navMode === 'channels';
   const allItems = useMemo<NavItem[]>(
-    () => buildNavItems({ value, navMode, onChange, onToggleChannels, onOpenSearch }),
-    [value, navMode, onChange, onToggleChannels, onOpenSearch],
+    () => buildNavItems({ value, navMode, onChange, onToggleChannels, onOpenSearch, onOpenFeed }),
+    [value, navMode, onChange, onToggleChannels, onOpenSearch, onOpenFeed],
   );
 
   useLayoutEffect(() => {

@@ -87,6 +87,8 @@ function unwrapLlmSettings(payload: unknown): LlmSettings {
   return {
     ...(nested as unknown as LlmSettings),
     has_token: hasToken,
+    keychain_key: typeof (root.keychain_key ?? nested.keychain_key) === 'string' ? String(root.keychain_key ?? nested.keychain_key) : null,
+    keychain_supported: typeof (root.keychain_supported ?? nested.keychain_supported) === 'boolean' ? Boolean(root.keychain_supported ?? nested.keychain_supported) : undefined,
     ...(tokenSource !== undefined ? { token_source: tokenSource } : {}),
     ...(llmAvailable !== undefined ? { llm_available: llmAvailable } : {}),
     ...(llmStatusReason !== undefined ? { llm_status_reason: llmStatusReason } : {}),

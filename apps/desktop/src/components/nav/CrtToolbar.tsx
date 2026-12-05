@@ -4,10 +4,6 @@ import { CrtModeIcon } from './CrtModeIcon';
 import { ThreadFilterTabs, type ThreadFilterMode, type ThreadFilterTabsProps } from './ThreadFilterTabs';
 import { RailSearchField } from './RailSearchField';
 
-const CRT_BAR_STYLE = {
-  flexShrink: 0, padding: 'var(--space-2)', display: 'flex', alignItems: 'center', gap: 'var(--space-1)',
-} as const;
-
 export interface CrtToolbarProps {
   statusText: string;
   refreshing: boolean;
@@ -30,40 +26,39 @@ export function CrtToolbar({
     ? 'CRT. Показать все локальные треды (не MM CRT)'
     : 'Все локальные треды (не MM CRT). Показать CRT';
 
+  const hasFilters = Boolean(threadFilters || onFilterChange || filter !== undefined);
+
   return (
     <>
-    <div className="feed-load-more" data-testid="crt-toolbar" style={CRT_BAR_STYLE}>
-      <span className="muted-text" data-testid="crt-status" title={statusText || modeTitle}>
-        {isCrt ? 'CRT' : 'Локальные'}
-      </span>
-      <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 'var(--space-1)' }}>
-        <button
-          type="button"
-          className="micro-toggle"
-          data-testid="threads-mode-toggle"
-          data-mode={threadsMode}
-          aria-pressed={isCrt}
-          aria-label={modeTitle}
-          title={modeTitle}
-          onClick={(e) => { e.stopPropagation(); onToggleMode(); }}
-        >
-          <CrtModeIcon mode={threadsMode} />
-        </button>
-        <DotMenu
-          items={[{ id: 'crt-refresh', label: refreshing ? 'Обновление…' : 'Обновить CRT', disabled: refreshing, onSelect: onRefresh }]}
-          label="Действия тредов"
-          testId="threads-menu"
-          menuTestId="threads-menu-surface"
+    <div className="crt-toolbar" data-testid="crt-toolbar">
+      <button
+        type="button"
+        className="micro-toggle"
+        data-testid="threads-mode-toggle"
+        data-mode={threadsMode}
+        aria-pressed={isCrt}
+        aria-label={modeTitle}
+        title={modeTitle}
+        onClick={(e) => { e.stopPropagation(); onToggleMode(); }}
+      >
+        <CrtModeIcon mode={threadsMode} />
+        <span className="crt-toggle__label" data-testid="crt-status" title={statusText || modeTitle}>CRT</span>
+      </button>
+      {hasFilters && (
+        <ThreadFilterTabs
+          inline
+          value={threadFilters?.value ?? filter ?? 'all'}
+          unreadCount={threadFilters?.unreadCount ?? 0}
+          onChange={threadFilters?.onChange ?? onFilterChange ?? (() => {})}
         />
-      </div>
-    </div>
-    {(threadFilters || onFilterChange || filter !== undefined) && (
-      <ThreadFilterTabs
-        value={threadFilters?.value ?? filter ?? 'all'}
-        unreadCount={threadFilters?.unreadCount ?? 0}
-        onChange={threadFilters?.onChange ?? onFilterChange ?? (() => {})}
+      )}
+      <DotMenu
+        items={[{ id: 'crt-refresh', label: refreshing ? 'Обновление…' : 'Обновить CRT', disabled: refreshing, onSelect: onRefresh }]}
+        label="Действия тредов"
+        testId="threads-menu"
+        menuTestId="threads-menu-surface"
       />
-    )}
+    </div>
     {query !== undefined && onQueryChange && (
       <RailSearchField
         query={query}

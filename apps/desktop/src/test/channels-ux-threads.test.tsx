@@ -27,20 +27,20 @@ describe('NavTabs: «Каналы» на 1-м месте, «Треды» и «П
     const onToggle = vi.fn();
     const onSearch = vi.fn();
     const { container } = render(
-      <NavTabs value="threads" onChange={onChange} onToggleChannels={onToggle} onOpenSearch={onSearch} />,
+      <NavTabs value="threads" onOpenFeed={vi.fn()} onChange={onChange} onToggleChannels={onToggle} onOpenSearch={onSearch} />,
     );
     const tabs = screen.getAllByRole('tab');
-    expect(tabs.map((t) => t.textContent)).toEqual(['Каналы', ...TABS.map((t) => t.label), 'Поиск']);
-    expect(tabs[0].getAttribute('data-testid')).toBe('toggle-channels-btn');
+    expect(tabs.map((t) => t.textContent)).toEqual(['Лента', 'Каналы', ...TABS.map((t) => t.label), 'Поиск']);
+    expect(tabs[0].getAttribute('data-testid')).toBe('nav-tab-feed');
     const threadsTab = screen.getByTestId('nav-tab-threads');
     expect(threadsTab.textContent).toBe('Треды');
     expect(threadsTab.getAttribute('aria-selected')).toBe('true');
     expect(tabs[tabs.length - 1].getAttribute('data-testid')).toBe('nav-tab-search');
     fireEvent.click(threadsTab);
     expect(onChange).toHaveBeenCalledWith('threads');
-    fireEvent.click(tabs[0]);
+    fireEvent.click(tabs[1]);
     expect(onToggle).toHaveBeenCalledTimes(1);
-    fireEvent.keyDown(tabs[0], { key: 'ArrowRight' });
+    fireEvent.keyDown(tabs[1], { key: 'ArrowRight' });
     expect(onChange).toHaveBeenCalledWith('needs_reply');
     expect(container.querySelectorAll('button button')).toHaveLength(0);
     expect(fetchSpy).not.toHaveBeenCalled();

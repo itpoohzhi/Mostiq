@@ -11,7 +11,7 @@ import { str, fail, preview, newId } from './util.js';
 
 export const MM_SEND_TTL_SEC = 120;
 const MM_TOKEN_FILE = 'mm-session-token';
-const BINDING_FIELDS = ['channel_id', 'root_id', 'text_sha256'];
+const BINDING_FIELDS = ['channel_id', 'root_id', 'text_sha256', 'reply_to_post_id'];
 const storesByDb = new WeakMap();
 
 // Владелец состояния подтверждений: инкапсулированные #tokens, без module-level mutable state.
@@ -25,12 +25,13 @@ export class MmSendConsentStore {
     this.#now = now;
   }
 
-  issue({ channel_id, root_id, text_sha256 }) {
+  issue({ channel_id, root_id, text_sha256, reply_to_post_id = '' }) {
     this.pruneExpired();
     const confirmToken = newId('mmsend');
     const expiresAt = this.#now() + this.#ttlMs;
     this.#tokens.set(confirmToken, {
       channel_id: str(channel_id), root_id: str(root_id), text_sha256: str(text_sha256), expires_at: expiresAt,
+      reply_to_post_id: str(reply_to_post_id).trim(),
     });
     return { confirm_token: confirmToken, expires_at: expiresAt, ttl_sec: Math.round(this.#ttlMs / 1000) };
   }
@@ -43,7 +44,7 @@ export class MmSendConsentStore {
     if (!record) return null;
     this.#tokens.delete(key);
     for (const field of BINDING_FIELDS) {
-      if (binding[field] !== undefined && str(binding[field]) !== record[field]) return null;
+      if (binding[field] !== undefined && (field === 'reply_to_post_id' ? str(binding[field]).trim() : str(binding[field])) !== record[field]) return null;
     }
     return { ...record };
   }
@@ -91,6 +92,7 @@ export function prepareMmSend(db, payload = {}, { store = getMmSendConsentStore(
   const threadId = str(payload.thread_id || payload.threadId).trim();
   const reqChannelId = str(payload.channel_id || payload.channelId).trim();
   const reqRootId = str(payload.root_id || payload.rootId).trim();
+  const replyToPostId = str(payload.reply_to_post_id || payload.replyToPostId).trim();
   const text = str(payload.text);
   if (!threadId && !reqChannelId) throw fail(400, 'MM_SEND_THREAD_REQUIRED', 'Нужен thread_id или channel_id');
   if (!text.trim()) throw fail(400, 'MM_SEND_EMPTY_TEXT', 'Текст сообщения пуст');
@@ -98,9 +100,20 @@ export function prepareMmSend(db, payload = {}, { store = getMmSendConsentStore(
   let rootId = '';
   if (threadId) {
     const thread = db.prepare('SELECT id, channel_id, root_post_id FROM threads WHERE id = ?').get(threadId);
-    if (!thread) throw fail(404, 'MM_THREAD_NOT_FOUND', `Тред не найден: ${threadId}`);
-    channelId = str(thread.channel_id);
-    rootId = str(thread.root_post_id) || str(thread.id);
+    if (thread) {
+      channelId = str(thread.channel_id);
+      rootId = str(thread.root_post_id) || str(thread.id);
+    } else {
+      const post = db.prepare('SELECT id, channel_id, thread_id FROM posts WHERE id = ?').get(threadId);
+      if (!post) throw fail(404, 'MM_THREAD_NOT_FOUND', `Тред не найден: ${threadId}`);
+      if (reqChannelId && str(post.channel_id) !== reqChannelId) {
+        throw fail(400, 'MM_ROOT_CHANNEL_MISMATCH', 'Пост не принадлежит указанному каналу');
+      }
+      channelId = str(post.channel_id);
+      const parentThread = post.thread_id
+        ? db.prepare('SELECT id, root_post_id FROM threads WHERE id = ?').get(str(post.thread_id)) : null;
+      rootId = str(parentThread?.root_post_id) || str(post.thread_id) || str(post.id);
+    }
   } else {
     const channelRow = db.prepare('SELECT id FROM channels WHERE id = ?').get(reqChannelId);
     if (!channelRow) throw fail(404, 'MM_CHANNEL_NOT_FOUND', `Канал не найден: ${reqChannelId}`);
@@ -119,14 +132,21 @@ export function prepareMmSend(db, payload = {}, { store = getMmSendConsentStore(
       rootId = '';
     }
   }
+  if (replyToPostId) {
+    const replyPost = db.prepare('SELECT id, channel_id FROM posts WHERE id = ?').get(replyToPostId);
+    if (replyPost && str(replyPost.channel_id) !== channelId) {
+      throw fail(400, 'MM_ROOT_CHANNEL_MISMATCH', 'Пост ответа не принадлежит каналу');
+    }
+  }
   const channel = db.prepare('SELECT * FROM channels WHERE id = ?').get(channelId) || {};
   const channelName = str(channel.display_name) || str(channel.resolved_display_name) || str(channel.name) || channelId;
   const sha = textSha256(text);
-  const issued = store.issue({ channel_id: channelId, root_id: rootId, text_sha256: sha });
+  const issued = store.issue({ channel_id: channelId, root_id: rootId, text_sha256: sha, reply_to_post_id: replyToPostId });
   const previewLimit = 1000;
   const textTruncated = text.length > previewLimit;
   return {
     ...issued,
+    ...(replyToPostId ? { reply_to_post_id: replyToPostId } : {}),
     channel_id: channelId,
     root_id: rootId,
     channel_name: channelName,
@@ -158,7 +178,8 @@ function verifySendProofs(payload, { env, store, consentVerifier, consentHeader 
   }
   const confirmToken = str(payload.confirm_token).trim();
   const record = confirmToken
-    ? store.consume(confirmToken, { text_sha256: textSha256(payload.text), root_id: str(payload.root_id) || undefined })
+    ? store.consume(confirmToken, { text_sha256: textSha256(payload.text), root_id: str(payload.root_id) || undefined,
+      reply_to_post_id: payload.reply_to_post_id !== undefined ? str(payload.reply_to_post_id).trim() : undefined })
     : null;
   if (!record) throw fail(403, 'MM_SEND_CONSENT_REQUIRED', 'Нужен действующий одноразовый confirm_token');
   const fields = { confirm_token: confirmToken, channel_id: record.channel_id, root_id: record.root_id, text_sha256: record.text_sha256 };
@@ -180,7 +201,8 @@ async function postConfirmedToMm(record, text, { db, dataDir, fetchImpl }) {
       'content-type': 'application/json', accept: 'application/json',
       ...(token ? { authorization: `Bearer ${token}` } : {}),
     },
-    body: JSON.stringify({ channel_id: record.channel_id, root_id: record.root_id, message: text }),
+    body: JSON.stringify({ channel_id: record.channel_id, root_id: record.root_id, message: text,
+      ...(record.reply_to_post_id ? { props: { reply_to_post_id: record.reply_to_post_id } } : {}) }),
     redirect: 'error',
   });
   if (!res || !res.ok) throw fail(502, 'MM_SEND_FAILED', `Mattermost POST /api/v4/posts -> ${res ? res.status : 'нет ответа'}`);

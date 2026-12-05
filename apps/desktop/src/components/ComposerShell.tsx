@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { MmSendResult } from '../api/realtimeTypes';
 import { DotMenu } from './menu/DotMenu';
 import { ComposerInput } from './composer/ComposerInput';
@@ -44,9 +44,32 @@ export function ComposerShell({
   const effectiveThreadId = replyTarget?.threadId || threadId || null;
   const ipcAvailable = typeof window !== 'undefined' && typeof window.mostiq?.mmConfirmSend === 'function';
   const { sending, sendError, sendNotice, sendNow } = useMmSend({
-    threadId: effectiveThreadId, channelId: effectiveThreadId ? null : channelId,
-    rootId: replyTarget?.threadId ?? null, text: value, disabled, sendDisabled, onSent,
+    threadId: effectiveThreadId, channelId,
+    rootId: replyTarget?.threadId ?? null, replyToPostId: replyTarget?.postId ?? null,
+    text: value, disabled, sendDisabled, onSent,
   });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const onDraftSync = (event: Event) => {
+      if (disabled) return;
+      const detail = (event as CustomEvent<{ threadId?: string; value?: string }>).detail;
+      const id = detail?.threadId;
+      if (!id || (id !== effectiveThreadId && id !== threadId) || typeof detail?.value !== 'string') return;
+      onChange(detail.value);
+      const focusEnd = () => {
+        const el = textareaRef.current;
+        if (!el || el.disabled) return;
+        el.focus();
+        const end = el.value.length;
+        el.setSelectionRange(end, end);
+      };
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(focusEnd);
+      else focusEnd();
+    };
+    window.addEventListener('mostiq:draft-sync', onDraftSync);
+    return () => window.removeEventListener('mostiq:draft-sync', onDraftSync);
+  }, [disabled, effectiveThreadId, threadId, onChange]);
 
   const applySelectionEdit = (fn: (s: { value: string; selectionStart: number; selectionEnd: number }) => { value: string; selectionStart: number; selectionEnd: number } | null) => {
     const el = textareaRef.current;

@@ -71,14 +71,18 @@ test('GET /api/v1/inbox санитизирует raw DM/ID и сохраняет
     assertCleanText(item.title);
   }
 
-  const dmPreview = byId.get('t_dm_preview');
-  assert.equal(dmPreview.channel_name, 'Личные сообщения');
-  assert.equal(dmPreview.resolved_display_name, 'Личные сообщения');
-  assert.equal(dmPreview.title, 'Обсудим релиз завтра');
-
-  const dmEmpty = byId.get('t_dm_empty');
-  assert.equal(dmEmpty.channel_name, 'Личные сообщения');
-  assert.equal(dmEmpty.title, 'Тред без заголовка');
+  // REQ-01 UX-v11: два треда одного DM-канала схлопываются в одну строку (победитель — свежайший), unread суммируется.
+  const dmRows = res.body.items.filter((item) => item.channel_id === 'c_dm_raw');
+  assert.equal(dmRows.length, 1);
+  const dm = dmRows[0];
+  assert.equal(dm.thread_id, 't_dm_empty');
+  assert.equal(dm.channel_name, 'Личные сообщения');
+  assert.equal(dm.resolved_display_name, 'Личные сообщения');
+  assert.equal(dm.is_dm, true);
+  assert.equal(dm.peer_user_id, 'u_alpha123');
+  assert.equal(dm.peer_name, null);
+  assert.equal(dm.title, 'Личная переписка');
+  assert.equal(dm.unread_count, 2);
 
   const unk = byId.get('t_unknown_ch');
   assert.equal(unk.channel_name, 'Канал');
@@ -100,12 +104,12 @@ test('GET /api/v1/threads/:id санитизирует DM-канал и неиз
   assert.equal(dmThread.status, 200);
   assert.equal(dmThread.body.channel.name, 'Личные сообщения');
   assert.equal(dmThread.body.channel.resolved_display_name, 'Личные сообщения');
-  assert.deepEqual(postAuthors(dmThread.body.items), ['Участник']);
+  assert.deepEqual(postAuthors(dmThread.body.items), ['']);
 
   const unkThread = await api(srv.url, srv.token, '/api/v1/threads/t_unknown_ch');
   assert.equal(unkThread.status, 200);
   assert.equal(unkThread.body.channel, null);
-  assert.deepEqual(postAuthors(unkThread.body.items), ['Участник']);
+  assert.deepEqual(postAuthors(unkThread.body.items), ['']);
 
   const knownThread = await api(srv.url, srv.token, '/api/v1/threads/t_known');
   assert.equal(knownThread.status, 200);

@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS users (
   nickname TEXT NOT NULL DEFAULT '',
   display_name TEXT NOT NULL DEFAULT '',
   is_me INTEGER NOT NULL DEFAULT 0,
+  is_bot INTEGER NOT NULL DEFAULT 0,
   raw_json TEXT NOT NULL DEFAULT '{}',
   updated_at INTEGER NOT NULL DEFAULT 0
 );
@@ -93,6 +94,8 @@ CREATE TABLE IF NOT EXISTS posts (
 );
 CREATE INDEX IF NOT EXISTS posts_thread_time ON posts(thread_id, create_at, seq);
 CREATE INDEX IF NOT EXISTS posts_time ON posts(create_at DESC);
+CREATE INDEX IF NOT EXISTS posts_time_id_idx ON posts(create_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS posts_user_time_id_idx ON posts(user_id, create_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS posts_burst ON posts(burst_id);
 
 CREATE VIRTUAL TABLE IF NOT EXISTS posts_fts USING fts5(

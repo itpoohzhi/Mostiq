@@ -149,3 +149,56 @@ test('чистота: входные rows и props не мутируются, п
   assert.deepEqual([...first.entries()], [...second.entries()]);
   assert.equal(first.get('p_reply').reply_to_excerpt, 'корень с переносом');
 });
+
+import { extractWebhookMeta, sanitizeAttachments } from '../src/reply-meta.js';
+
+test('C-04: extractWebhookMeta нормализует from_webhook, override_username<=64 и строго https: для иконок', () => {
+  const longName = `  ${'Б'.repeat(80)}  `;
+  const row = post('p_wh', 'alert', {
+    props: {
+      from_webhook: 'true',
+      override_username: longName,
+      override_icon_url: 'http://insecure.example/icon.png',
+    },
+  });
+  const meta = extractWebhookMeta(row);
+  assert.equal(meta.from_webhook, true);
+  assert.equal(meta.is_bot, true);
+  assert.equal(Array.from(meta.override_username).length, 64);
+  assert.equal(meta.override_icon_url, null);
+
+  const httpsRow = post('p_wh2', 'alert', {
+    props: { from_webhook: true, override_icon_url: 'https://cdn.example/bot.png' },
+  });
+  assert.equal(extractWebhookMeta(httpsRow).override_icon_url, 'https://cdn.example/bot.png');
+});
+
+test('C-04: sanitizeAttachments фильтрует цвета и опасные схемы URL', () => {
+  const attachments = sanitizeAttachments({
+    attachments: [
+      {
+        color: '#22c55e',
+        title: 'Build',
+        title_link: 'https://ci.example/1',
+        author_link: 'javascript:alert(1)',
+        author_icon: 'http://ci.example/a.png',
+        image_url: 'https://ci.example/img.png',
+        thumb_url: 'data:image/png;base64,AAA',
+        footer_icon: 'https://ci.example/f.png',
+        fields: [{ title: 'Env', value: 'prod', short: 1 }],
+      },
+      { color: 'red;position:fixed', title_link: 'http://ok.example/x' },
+    ],
+  });
+  assert.equal(attachments.length, 2);
+  assert.equal(attachments[0].color, '#22c55e');
+  assert.equal(attachments[0].title_link, 'https://ci.example/1');
+  assert.equal(attachments[0].author_link, null);
+  assert.equal(attachments[0].author_icon, null);
+  assert.equal(attachments[0].image_url, 'https://ci.example/img.png');
+  assert.equal(attachments[0].thumb_url, null);
+  assert.equal(attachments[0].footer_icon, 'https://ci.example/f.png');
+  assert.deepEqual(attachments[0].fields, [{ title: 'Env', value: 'prod', short: true }]);
+  assert.equal(attachments[1].color, null);
+  assert.equal(attachments[1].title_link, 'http://ok.example/x');
+});

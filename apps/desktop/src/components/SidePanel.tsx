@@ -27,6 +27,7 @@ export interface SidePanelProps {
   llmAvailable?: boolean;
   llmStatusReason?: string | null;
   mentionContext?: MentionInteraction;
+  onTagClick?: (tag: string) => void;
 }
 
 const SIDE_TABS: { key: SidePanelTab; label: string }[] = [
@@ -74,6 +75,7 @@ export default function SidePanel(props: SidePanelProps) {
               onSave={props.onSavePassport}
               onEnrich={props.onEnrichPassport}
               onNotice={props.onNotice}
+              onTagClick={props.onTagClick}
             />
             <ThreadChatPanel
               scopeKind={scopeKind}

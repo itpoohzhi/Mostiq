@@ -52,7 +52,7 @@ test('произвольные URL-ключи props не копируются (u
     },
   }));
   const props = JSON.parse(p.props_json);
-  assert.deepEqual(Object.keys(props).sort(), ['reply_to_post_id']);
+  assert.deepEqual(Object.keys(props).sort(), ['from_webhook', 'reply_to_post_id']);
   assert.ok(!p.props_json.includes('evil.example'));
 });
 

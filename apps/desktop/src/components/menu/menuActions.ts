@@ -113,8 +113,9 @@ export async function copyToClipboardSafe(text: string): Promise<boolean> {
 }
 
 function quoteLine(author: string, text: string): string {
-  const name = String(author ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Участник';
+  const name = String(author ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
   const excerpt = String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
+  if (!name) return excerpt ? `> ${excerpt}` : '';
   return excerpt ? `> ${name}: ${excerpt}` : `> ${name}`;
 }
 
@@ -126,8 +127,12 @@ export function appendReplyQuoteToDraft(threadId: string, author: string, text: 
   let prev = '';
   try { prev = window.localStorage?.getItem(key) ?? ''; } catch { prev = ''; }
   const line = quoteLine(author, text);
+  if (!line) return '';
   const next = prev.trim() ? `${prev.replace(/\s+$/, '')}\n${line}\n` : `${line}\n`;
   try { window.localStorage?.setItem(key, next); } catch { /* квота/приватный режим */ }
+  if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+    window.dispatchEvent(new CustomEvent('mostiq:draft-sync', { detail: { threadId: id, value: next } }));
+  }
   return next;
 }
 

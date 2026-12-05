@@ -20,9 +20,9 @@ describe('Триаж, Workspace и Side Panel вкладки', () => {
     const mock = renderApp();
     const navTabs = within(document.querySelector('.tabs') as HTMLElement).getAllByRole('tab');
     expect(navTabs.map((t) => t.textContent)).toEqual([
-      'Каналы', 'Нужен ответ', '@Упоминания', 'Активные', 'Закреплённые', 'Замьюченные', 'Треды', 'Поиск',
+      'Лента', 'Каналы', 'Нужен ответ', '@Упоминания', 'Активные', 'Закреплённые', 'Замьюченные', 'Треды', 'Поиск',
     ]);
-    expect(navTabs[0].getAttribute('data-testid')).toBe('toggle-channels-btn');
+    expect(navTabs[0].getAttribute('data-testid')).toBe('nav-tab-feed');
     expect(navTabs[0].getAttribute('aria-selected')).toBe('false');
     expect(screen.getByTestId('nav-tab-needs_reply').getAttribute('aria-selected')).toBe('true');
     expect(screen.queryByTestId('theme-quick-toggle')).toBeNull();
@@ -237,7 +237,7 @@ describe('Настройки: аккордеоны, Anti-Noise, LLM SSOT & Secur
     const llm = within(settings).getByTestId('llm-settings');
     await waitFor(() => expect(within(llm).getByTestId('llm-availability-status').textContent).toContain('LLM доступен · моделей: 2'));
     const effortSel = within(llm).getByTestId('llm-reasoning-select') as HTMLSelectElement;
-    expect(effortSel.value).toBe('minimal');
+    expect(effortSel.value).toBe('off');
     fireEvent.change(effortSel, { target: { value: 'off' } });
     fireEvent.click(within(llm).getByRole('button', { name: 'Сохранить LLM' }));
     await waitFor(() => expect(mock.calls.some((c) => c.method === 'PATCH' && c.path === '/settings/llm' && JSON.stringify(c.body).includes('"off"'))).toBe(true));

@@ -2,16 +2,18 @@ import type { ReasoningMode } from '../../api';
 
 const GLOBAL_OPTIONS: { value: ReasoningMode; label: string }[] = [
   { value: 'off', label: 'Без размышлений (быстро)' },
-  { value: 'minimal', label: 'Минимум (по умолчанию)' },
   { value: 'low', label: 'Низкий' },
+  { value: 'medium', label: 'Средний' },
+  { value: 'high', label: 'Высокий' },
   { value: 'auto', label: 'Авто' },
 ];
 
 const SEARCH_OPTIONS: { value: '' | ReasoningMode; label: string }[] = [
   { value: '', label: 'Как глобальный' },
   { value: 'off', label: 'Без размышлений (макс. скорость)' },
-  { value: 'minimal', label: 'Минимум' },
   { value: 'low', label: 'Низкий' },
+  { value: 'medium', label: 'Средний' },
+  { value: 'high', label: 'Высокий' },
   { value: 'auto', label: 'Авто' },
 ];
 
@@ -32,7 +34,7 @@ export default function LlmEffortSelect({
         <select
           aria-label="Уровень размышлений LLM"
           data-testid="llm-reasoning-select"
-          value={reasoningEffort}
+          value={reasoningEffort === 'minimal' ? 'low' : reasoningEffort}
           onChange={(e) => onChangeReasoning(e.target.value as ReasoningMode)}
         >
           {GLOBAL_OPTIONS.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
@@ -43,7 +45,7 @@ export default function LlmEffortSelect({
         <select
           aria-label="Размышления для поиска LLM"
           data-testid="llm-search-reasoning-select"
-          value={searchReasoningEffort ?? ''}
+          value={searchReasoningEffort === 'minimal' ? 'low' : searchReasoningEffort ?? ''}
           onChange={(e) => onChangeSearchReasoning(e.target.value ? (e.target.value as ReasoningMode) : null)}
         >
           {SEARCH_OPTIONS.map((opt) => <option key={opt.value || 'inherit'} value={opt.value}>{opt.label}</option>)}

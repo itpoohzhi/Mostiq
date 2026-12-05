@@ -123,7 +123,8 @@ describe('контраст: якоря пресета и парные overrides'
   it('одиночный цвет с низким контрастом к якорю отклоняется', () => {
     expectCode({ '--bubble-bg-self': BLACK }, LIGHT, 'OVERRIDE_CONTRAST_LOW');
     expectCode({ '--bubble-bg-other': BLACK }, LIGHT, 'OVERRIDE_CONTRAST_LOW');
-    expectCode({ '--rail-bg': WHITE }, LIGHT, 'OVERRIDE_CONTRAST_LOW');
+    // Светлый рейл LIGHT (railTextL тёмный): тёмный фон даёт низкий контраст.
+    expectCode({ '--rail-bg': BLACK }, LIGHT, 'OVERRIDE_CONTRAST_LOW');
     expectCode({ '--text-link': WHITE }, LIGHT, 'OVERRIDE_CONTRAST_LOW');
     expectCode({ '--accent-primary': WHITE }, LIGHT, 'OVERRIDE_CONTRAST_LOW');
     expectCode({ '--accent-hover': GRAY }, LIGHT, 'OVERRIDE_CONTRAST_LOW');
@@ -141,7 +142,7 @@ describe('контраст: якоря пресета и парные overrides'
     assert.deepEqual(sanitizeAndValidateOverrides({ '--bubble-bg-self': bg }, LIGHT), { '--bubble-bg-self': bg });
     // ...но пара линк/фон пузыря в одном запросе ниже 4.5:1.
     expectCode({ '--text-link': fg, '--bubble-bg-self': bg }, LIGHT, 'OVERRIDE_CONTRAST_LOW');
-    expectCode({ '--text-link': BLACK, '--rail-bg': WHITE }, LIGHT, 'OVERRIDE_CONTRAST_LOW');
+    expectCode({ '--text-link': BLACK, '--rail-bg': BLACK }, LIGHT, 'OVERRIDE_CONTRAST_LOW');
   });
   it('полупрозрачный цвет композитится и может провалить контраст', () => {
     expectCode({ '--bubble-bg-self': 'rgba(255,255,255,0.01)' }, LIGHT, 'OVERRIDE_CONTRAST_LOW');
@@ -163,7 +164,7 @@ describe('канонизация успешных значений', () => {
     assert.deepEqual(out, { '--accent-primary': BLACK });
   });
   it('смешанный валидный набор возвращается целиком', () => {
-    const input = { '--sidebar-w': '300px', '--bubble-radius': '12px', '--rail-bg': BLACK };
+    const input = { '--sidebar-w': '300px', '--bubble-radius': '12px', '--rail-bg': WHITE };
     assert.deepEqual(sanitizeAndValidateOverrides(input, LIGHT), input);
   });
 });

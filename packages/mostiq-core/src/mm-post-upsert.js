@@ -18,10 +18,16 @@ function parseRawPost(rawPost) {
 
 function sanitizePostProps(raw, rootId) {
   const src = raw.props && typeof raw.props === 'object' && !Array.isArray(raw.props) ? raw.props : {};
+  const fromWebhook = src.from_webhook === true || src.from_webhook === 'true';
+  const isBot = src.is_bot === true || src.is_bot === 'true';
   return {
     ...(typeof src.reply_to_post_id === 'string' && src.reply_to_post_id ? { reply_to_post_id: src.reply_to_post_id } : {}),
     ...(rootId ? { root_id: rootId } : {}),
     ...(Array.isArray(src.attachments) ? { attachments: src.attachments } : {}),
+    ...(fromWebhook ? { from_webhook: true } : {}),
+    ...(isBot ? { is_bot: true } : {}),
+    ...(typeof src.override_username === 'string' && src.override_username.trim() ? { override_username: src.override_username.trim() } : {}),
+    ...(typeof src.override_icon_url === 'string' && src.override_icon_url.trim() ? { override_icon_url: src.override_icon_url.trim() } : {}),
   };
 }
 

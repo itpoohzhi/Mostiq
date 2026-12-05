@@ -6,6 +6,29 @@ export const MAX_TITLE_CODE_POINTS = 120;
 export const MAX_BODY_CODE_POINTS = 400;
 export const MAX_DTO_BYTES = 16 * 1024;
 
+export function dropUnclosedMarkers(value) {
+  let text = str(value);
+  const fences = [...text.matchAll(/```/g)];
+  if (fences.length % 2) text = text.slice(0, fences.at(-1).index);
+  const maskCode = (s) => s.replace(/```[\s\S]*?```|`[^`]*`/g, (code) => ' '.repeat(code.length));
+  const link = /\[[^\]\n]*\]\([^\)\n]*$|\[[^\]\n]*$/.exec(maskCode(text));
+  if (link) text = text.slice(0, link.index);
+  // Токенизация от длинного маркера к короткому сохраняет закрытые пары.
+  const pending = new Map();
+  for (const match of maskCode(text).matchAll(/\*\*\*|\*\*|__|~~|`/g)) {
+    const marker = match[0];
+    if (pending.has(marker)) pending.delete(marker);
+    else pending.set(marker, match.index);
+  }
+  for (const [marker, index] of [...pending].sort((a, b) => b[1] - a[1])) text = text.slice(0, index) + text.slice(index + marker.length);
+  return text;
+}
+
+function safeIconUrl(value) {
+  try { const u = new URL(str(value)); return u.protocol === 'https:' && !u.username && !u.password ? u.href : ''; }
+  catch { return ''; }
+}
+
 export function sliceCodePoints(value, max) {
   const chars = Array.from(str(value));
   if (chars.length <= max) return chars.join('');
@@ -88,11 +111,11 @@ function shrinkFieldToBudget(dto, key) {
     if (byteSize(dto) <= MAX_DTO_BYTES) lo = mid;
     else hi = mid - 1;
   }
-  dto[key] = chars.slice(0, lo).join('');
+  dto[key] = dropUnclosedMarkers(chars.slice(0, lo).join(''));
 }
 
-// Бюджет режет только attachments/body/thread_title/title: post_id и click неприкосновенны (REQ-05).
-function enforceByteBudget(dto) {
+// Бюджет режет вложения и текст: post_id, user_id, click и click_channel неприкосновенны.
+export function enforceByteBudget(dto) {
   if (byteSize(dto) <= MAX_DTO_BYTES) return dto;
   while (dto.attachments.length > 0 && byteSize(dto) > MAX_DTO_BYTES) {
     dto.attachments = dto.attachments.slice(0, Math.floor(dto.attachments.length / 2));
@@ -100,6 +123,7 @@ function enforceByteBudget(dto) {
   if (byteSize(dto) > MAX_DTO_BYTES) shrinkFieldToBudget(dto, 'body');
   if (byteSize(dto) > MAX_DTO_BYTES) shrinkFieldToBudget(dto, 'thread_title');
   if (byteSize(dto) > MAX_DTO_BYTES) shrinkFieldToBudget(dto, 'title');
+  if (byteSize(dto) > MAX_DTO_BYTES) shrinkFieldToBudget(dto, 'author_name');
   return dto;
 }
 
@@ -108,10 +132,11 @@ export function buildNotificationDto(raw = {}) {
   const threadId = safeId(raw.thread_id ?? raw.threadId);
   const teamId = safeId(raw.team_id ?? raw.teamId);
   const postId = safeId(raw.post_id ?? raw.postId);
-  const authorName = sliceCodePoints(str(raw.author_name ?? raw.authorName).trim(), 120);
+  const safeUserId = safeId(raw.user_id ?? raw.userId);
+  const authorName = dropUnclosedMarkers(sliceCodePoints(str(raw.author_name ?? raw.authorName).trim(), 120));
   const isDm = str(raw.channel_type ?? raw.channelType).toUpperCase() === 'D';
   const channelName = resolveChannelName(raw, isDm, authorName);
-  const threadTitle = sliceCodePoints(str(raw.thread_title ?? raw.threadTitle).trim(), 200);
+  const threadTitle = dropUnclosedMarkers(sliceCodePoints(str(raw.thread_title ?? raw.threadTitle).trim(), 200));
   const attachments = normalizeAttachments(raw.attachments);
   const fileIds = Array.isArray(raw.file_ids ?? raw.fileIds) ? (raw.file_ids ?? raw.fileIds) : [];
   const attachmentCount = resolveAttachmentCount(raw, attachments, fileIds);
@@ -123,12 +148,15 @@ export function buildNotificationDto(raw = {}) {
     thread_id: threadId || str(raw.thread_id ?? raw.threadId),
     channel_id: channelId || str(raw.channel_id ?? raw.channelId),
     post_id: postId,
+    user_id: safeUserId, avatar_url: safeUserId ? `/api/v1/users/${safeUserId}/avatar` : '',
+    is_bot: Boolean(raw.is_bot ?? raw.isBot), override_icon_url: safeIconUrl(raw.override_icon_url ?? raw.overrideIconUrl),
+    click_channel: channelId ? { kind: 'channel', channel_id: channelId } : null,
     is_dm: isDm,
     channel_name: channelName,
     thread_title: threadTitle,
     author_name: authorName,
-    title: resolveTitle(authorName, channelName),
-    body: resolveBody(raw, attachments, attachmentCount),
+    title: dropUnclosedMarkers(resolveTitle(authorName, channelName)),
+    body: dropUnclosedMarkers(resolveBody(raw, attachments, attachmentCount)),
     attachments, attachment_count: attachmentCount,
     reply_count: Math.max(0, num(raw.reply_count ?? raw.replyCount, 0)),
     reason, priority,

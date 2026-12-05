@@ -146,3 +146,114 @@ export function enrichReplyMeta(db, rows, { usersById = null, maxExcerpt = 160, 
   const extraById = missing.length ? fetchExtraPosts(db, missing) : new Map();
   return buildReplyMetaIndex(list, { usersById, maxExcerpt, extraById, includeRootFallback });
 }
+
+const ATTACHMENT_COLORS = new Set(['good', 'warning', 'danger']);
+const HEX_COLOR_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+
+export function normalizeHttpsUrl(raw) {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function normalizeHttpOrHttpsUrl(raw) {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function sanitizeAttachmentColor(raw) {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const low = trimmed.toLowerCase();
+  if (ATTACHMENT_COLORS.has(low)) return low;
+  if (HEX_COLOR_RE.test(trimmed)) return trimmed;
+  return null;
+}
+
+export function sanitizeAttachments(props) {
+  const list = props && typeof props === 'object' ? props.attachments : null;
+  if (!Array.isArray(list) || list.length === 0) return [];
+  const out = [];
+  for (const item of list) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const fields = Array.isArray(item.fields)
+      ? item.fields
+          .filter((f) => f && typeof f === 'object' && !Array.isArray(f))
+          .map((f) => ({
+            title: f.title == null ? '' : String(f.title),
+            value: f.value == null ? '' : String(f.value),
+            short: Boolean(f.short),
+          }))
+      : [];
+    out.push({
+      color: sanitizeAttachmentColor(item.color),
+      pretext: item.pretext == null ? '' : String(item.pretext),
+      title: item.title == null ? '' : String(item.title),
+      title_link: normalizeHttpOrHttpsUrl(item.title_link),
+      text: item.text == null ? '' : String(item.text),
+      fallback: item.fallback == null ? '' : String(item.fallback),
+      author_name: item.author_name == null ? '' : String(item.author_name),
+      author_link: normalizeHttpOrHttpsUrl(item.author_link),
+      author_icon: normalizeHttpsUrl(item.author_icon),
+      image_url: normalizeHttpsUrl(item.image_url),
+      thumb_url: normalizeHttpsUrl(item.thumb_url),
+      footer: item.footer == null ? '' : String(item.footer),
+      footer_icon: normalizeHttpsUrl(item.footer_icon),
+      fields,
+    });
+  }
+  return out;
+}
+
+function isTrue(v) {
+  return v === true || v === 'true';
+}
+
+function attachmentHasContent(att) {
+  return Boolean(att.title || att.text || att.pretext || att.fallback || att.footer || att.author_name
+    || att.image_url || att.thumb_url || att.fields.length > 0);
+}
+
+// REQ-05/06 (AD-004): бот-пост = пустой message + (вложение с footer/footer_icon/author_name ИЛИ type==='slack_attachment'),
+// либо явные флаги webhook/bot. Имя: override_username → attachment.author_name → приложение из footer → 'Бот'.
+export function extractWebhookMeta(row) {
+  const props = postProps(row);
+  const fromWebhook = isTrue(props.from_webhook);
+  const fromBotFlag = isTrue(props.from_bot);
+  const attachments = sanitizeAttachments(props);
+  const firstAtt = attachments[0] || null;
+  const emptyMessage = !String(row?.message ?? '').trim();
+  const isSlackAttachment = emptyMessage && str(row?.type) === 'slack_attachment';
+  const hasAttachmentSignal = Boolean(firstAtt && (firstAtt.footer || firstAtt.footer_icon || firstAtt.author_name));
+  const isAttachmentAlert = emptyMessage && (hasAttachmentSignal || isSlackAttachment);
+  const isBot = Boolean(row?.is_bot || fromWebhook || fromBotFlag || isTrue(props.is_bot) || isAttachmentAlert);
+  const rawOverrideName = typeof props.override_username === 'string' ? props.override_username.trim() : '';
+  const footerApp = firstAtt?.footer ? firstAtt.footer.split(/\s+v?\d/i)[0].trim() : '';
+  const fallbackAlertName = isAttachmentAlert ? (firstAtt?.author_name || footerApp || 'Бот') : '';
+  const effectiveName = rawOverrideName || fallbackAlertName;
+  const overrideUsername = effectiveName ? Array.from(effectiveName).slice(0, 64).join('') : null;
+  const overrideIconUrl = normalizeHttpsUrl(props.override_icon_url);
+  const isEmptyAttachment = emptyMessage && (isSlackAttachment || attachments.length > 0) && !attachments.some(attachmentHasContent);
+  return {
+    from_webhook: fromWebhook || isAttachmentAlert,
+    is_bot: isBot,
+    override_username: overrideUsername,
+    override_icon_url: overrideIconUrl,
+    is_empty_attachment: isEmptyAttachment,
+    attachments,
+  };
+}

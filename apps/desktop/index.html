@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; connect-src 'self' http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:*; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
+      content="default-src 'self'; connect-src 'self' http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:*; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
     />
     <title>MostIQ — Мостик</title>
     <script>
@@ -24,10 +24,14 @@
           density: appearance.density,
           bubbleRadius: appearance.bubble_radius || appearance.bubbleRadius,
           contrast: appearance.contrast,
+          messageLayout: appearance.message_layout || appearance.messageLayout,
         };
         for (const [key, value] of Object.entries(fields)) {
           if (['string', 'number', 'boolean'].includes(typeof value)) data[key] = String(value);
         }
+        const wallpaperModes = ['gray', 'theme', 'sage', 'sand', 'lavender', 'sky', 'off'];
+        const wallpaper = appearance.wallpaper_mode || appearance.wallpaper;
+        data.wallpaper = wallpaperModes.includes(wallpaper) ? wallpaper : 'gray';
         const tail = appearance.bubble_tails ?? appearance.bubbleTail;
         if (typeof tail === 'boolean' || tail === 'true' || tail === 'false') data.bubbleTail = String(tail);
       } catch {}

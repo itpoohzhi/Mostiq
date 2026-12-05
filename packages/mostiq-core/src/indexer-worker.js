@@ -5,8 +5,9 @@ import { assertSafeMmOrigin, mmAllowlistedGetJson } from './mm-allowlist.js';
 import { normalizeMmPost } from './mm-post-upsert.js';
 import { str, num, clampInt } from './util.js';
 
+export const SIX_MONTHS_MS = 180 * 24 * 60 * 60 * 1000;
 export const WORKER_DEFAULTS = Object.freeze({
-  maxPagesPerCycle: 8, perPage: 60, softCapMs: 45_000,
+  cutoffMs: SIX_MONTHS_MS, maxPagesPerCycle: 8, perPage: 60, softCapMs: 45_000,
   pacingMs: 120, overlapMs: 6 * 3600 * 1000,
 });
 const MIB = 1024 * 1024;
@@ -18,6 +19,8 @@ function budgetsOf(input = {}) {
     perPage: clampInt(input.perPage, 1, 60, 60),
     softCapMs: clampInt(input.softCapMs, 1, 3600_000, 45_000),
     pacingMs: clampInt(input.pacingMs, 100, 250, 120),
+    cutoffMs: clampInt(input.cutoffMs, 0, Number.MAX_SAFE_INTEGER, WORKER_DEFAULTS.cutoffMs),
+    cutoffAt: clampInt(input.cutoffAt, 0, Number.MAX_SAFE_INTEGER, 0),
     overlapMs: clampInt(input.overlapMs, 0, Number.MAX_SAFE_INTEGER, WORKER_DEFAULTS.overlapMs),
   };
 }
@@ -75,6 +78,8 @@ export async function runWorkerChannelStep(options = {}) {
   const budget = budgetsOf(options.budgets);
   const startedAt = num(options.startedAt, Date.now());
   const clock = options.now || Date.now;
+  const defaultCutoff = budget.cutoffMs > 0 ? Math.max(0, clock() - budget.cutoffMs) : 0;
+  const cutoffAt = Math.max(0, num(options.cutoffAt, budget.cutoffAt > 0 ? budget.cutoffAt : defaultCutoff));
   if (!/^[a-z0-9]{26}$/.test(channelId)) throw new TypeError('Invalid Mattermost channel id');
   const commitPage = options.commitPage;
   if (typeof commitPage !== 'function') throw new TypeError('commitPage is required');
@@ -106,7 +111,9 @@ export async function runWorkerChannelStep(options = {}) {
     const loop = detectStagnation(state.cursor, page, hash, newCount);
     const atOverlap = options.mode === 'incremental' && page.oldestCreateAt > 0
       && page.oldestCreateAt <= num(state.cursor.newest_create_at, clock()) - budget.overlapMs;
-    const done = page.posts.length < budget.perPage || !page.nextBefore || atOverlap;
+    const postsInWindow = cutoffAt > 0 ? page.posts.filter((p) => p.create_at >= cutoffAt) : page.posts;
+    const atCutoff = cutoffAt > 0 && page.oldestCreateAt > 0 && page.oldestCreateAt < cutoffAt;
+    const done = page.posts.length < budget.perPage || !page.nextBefore || atOverlap || atCutoff;
     const cursorPatch = {
       channel_id: channelId, phase: loop.degraded ? 'degraded' : done ? 'complete' : 'backfill',
       newest_before: state.cursor.newest_before || page.latestPostId,
@@ -118,7 +125,7 @@ export async function runWorkerChannelStep(options = {}) {
       pages_in_run: num(state.cursor.pages_in_run) + 1, last_error_code: loop.errorCode,
     };
     state.rssBytes = num(options.rssBytes, process.memoryUsage().rss);
-    const message = { type: 'commit_page', runId: options.runId, channelId, posts: page.posts,
+    const message = { type: 'commit_page', runId: options.runId, channelId, posts: postsInWindow, cutoffAt,
       cursorPatch, pageHash: hash, rssBytes: state.rssBytes, mode: options.mode || 'backfill' };
     const ack = await commitPage(message);
     if (ack?.ok === false) throw Object.assign(new Error(ack.code || 'PAGE_COMMIT_FAILED'), { code: ack.code });
@@ -142,6 +149,8 @@ export async function runWorkerCycle(message, context = {}) {
   if (message.mmUrl) assertSafeMmOrigin(message.mmUrl);
   const budget = budgetsOf(message.budgets);
   const startedAt = Date.now();
+  const cutoffAt = Math.max(0, num(message.cutoffAt, budget.cutoffAt > 0 ? budget.cutoffAt
+    : budget.cutoffMs > 0 ? Math.max(0, startedAt - budget.cutoffMs) : 0));
   let pagesFetched = 0;
   const results = [];
   const failedChannels = [];
@@ -150,7 +159,7 @@ export async function runWorkerCycle(message, context = {}) {
     if (pagesFetched >= budget.maxPagesPerCycle || Date.now() - startedAt >= budget.softCapMs || context.stopRequested?.()) break;
     try {
       const result = await runWorkerChannelStep({
-        ...message, ...context, cursor: channel, startedAt, pagesFetched,
+        ...message, ...context, cutoffAt, cursor: channel, startedAt, pagesFetched,
         budgets: { ...budget, maxPagesPerCycle: budget.maxPagesPerCycle },
       });
       pagesFetched += result.pages;

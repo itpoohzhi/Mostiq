@@ -8,22 +8,17 @@ export type ResolvedEmoji =
   | { kind: 'glyph'; char: string; name: string; label: string }
   | { kind: 'badge'; text: string; name: string; label: string; tone: 'info' | 'task' | 'comment' | 'neutral' };
 
-const EMOJI_CACHE = new Map<string, ResolvedEmoji>();
+const EMOJI_CACHE = new Map<string, ResolvedEmoji | null>();
 
-function badgeLabel(canonical: string): string {
-  const clean = canonical.replace(/[-_]+/g, ' ').trim() || 'emoji';
-  const chars = Array.from(clean);
-  return chars.length <= 12 ? clean : chars.slice(0, 12).join('');
-}
-
-export function resolveEmoji(rawName: string): ResolvedEmoji {
+export function resolveEmoji(rawName: string): ResolvedEmoji | null {
   const stripped = String(rawName || '').trim().replace(/^:|:$/g, '');
   const label = `:${stripped || 'emoji'}:`;
   const key = normalizeShortcodeKey(stripped);
-  const cached = EMOJI_CACHE.get(key || stripped);
-  if (cached && cached.label === label) return cached;
+  const cacheKey = key || stripped;
+  const cached = EMOJI_CACHE.get(cacheKey);
+  if (cached !== undefined && (cached === null || cached.label === label)) return cached;
 
-  let resolved: ResolvedEmoji;
+  let resolved: ResolvedEmoji | null = null;
   if (key === 'status-info') {
     resolved = { kind: 'badge', text: 'INFO', name: key, label, tone: 'info' };
   } else if (key === 'jira_task') {
@@ -38,11 +33,9 @@ export function resolveEmoji(rawName: string): ResolvedEmoji {
       resolved = { kind: 'glyph', char: idxChar, name: key, label };
     } else if (key === 'comment') {
       resolved = { kind: 'badge', text: 'COMMENT', name: key, label, tone: 'comment' };
-    } else {
-      resolved = { kind: 'badge', text: badgeLabel(key || stripped), name: key || stripped, label, tone: 'neutral' };
     }
   }
 
-  if (EMOJI_CACHE.size < 1000) EMOJI_CACHE.set(key || stripped, resolved);
+  if (EMOJI_CACHE.size < 1000 && cacheKey) EMOJI_CACHE.set(cacheKey, resolved);
   return resolved;
 }

@@ -86,6 +86,7 @@ describe('W19: SidePanel + ThreadChatPanel sibling', () => {
     expect(passportEl.parentElement).toBe(chatEl.parentElement);
     expect(passportEl.compareDocumentPosition(chatEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(chatEl.getAttribute('data-llm-available')).toBe('false');
+    expect(screen.getByTestId('thread-chat-toggle').textContent).toContain('Чат с моделью по треду');
     expect(screen.getByTestId('chat-llm-hint').textContent).toContain('LLM отключён в настройках');
     await waitFor(() => expect(screen.getByTestId('chat-messages').textContent).toContain('th-77'));
     expect(calls.some((c) => c.path === '/chat/sessions/thread/th-10?channel_id=ch-10')).toBe(true);
@@ -104,7 +105,7 @@ describe('W19: SidePanel + ThreadChatPanel sibling', () => {
     );
     await waitFor(() => expect(screen.getByTestId('chat-messages').textContent).toContain('Ответ в ЛС'));
     expect(calls.some((c) => c.path === '/chat/sessions/dm/dm-42?channel_id=dm-42')).toBe(true);
-    expect(screen.getByTestId('thread-chat-toggle').textContent).toContain('Чат по диалогу');
+    expect(screen.getByTestId('thread-chat-toggle').textContent).toContain('Чат с моделью по диалогу');
     expect(view.container.querySelectorAll('button button').length).toBe(0);
   });
 });

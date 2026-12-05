@@ -1,7 +1,5 @@
-import type { UiTheme, UiThemeInput } from '../theme';
-
+import type { MessageLayout, UiTheme, UiThemeInput } from '../theme';
 export type TabKey = 'needs_reply' | 'mentions' | 'active' | 'pinned' | 'muted' | 'threads';
-
 export const TABS: { key: TabKey; label: string }[] = [
   { key: 'needs_reply', label: 'Нужен ответ' },
   { key: 'mentions', label: '@Упоминания' },
@@ -10,35 +8,22 @@ export const TABS: { key: TabKey; label: string }[] = [
   { key: 'muted', label: 'Замьюченные' },
   { key: 'threads', label: 'Треды' },
 ];
-
 export interface RequestOptions { method?: string; body?: unknown; signal?: AbortSignal }
-
 export interface CoreStatus {
-  state: 'starting' | 'ready' | 'stopped' | 'error';
-  port: number;
-  pid: number | null;
-  dataDir: string; restarts: number;
+  state: 'starting' | 'ready' | 'stopped' | 'error'; port: number; pid: number | null; dataDir: string; restarts: number;
 }
-
 export interface CoreEvent {
-  type: string;
-  thread_id?: string;
-  title?: string;
-  body?: string;
-  priority?: 'low' | 'normal' | 'high';
-  scope?: string;
-  settings?: unknown;
-  rev?: number;
+  type: string; thread_id?: string; channel_id?: string; post_id?: string;
+  title?: string; body?: string; priority?: 'low' | 'normal' | 'high'; scope?: string; settings?: unknown; rev?: number;
 }
-
 export interface MmBridge {
   request<T>(path: string, init?: RequestOptions): Promise<T>;
+  requestBinary?: (path: string) => Promise<{ ok?: boolean; contentType?: string; base64?: string }>;
   status(): Promise<CoreStatus>;
   onEvent(callback: (event: CoreEvent) => void): () => void;
   toast?(payload: { title: string; body: string }): Promise<void> | void;
   mmReaction?(payload: { postId: string; emojiName: string; action: 'add' | 'remove' }): Promise<{ ok: boolean; reactions?: PostReactionSummary[]; cancelled?: boolean; error?: string; code?: string }>;
 }
-
 export interface ChannelSummary {
   id: string;
   team_id?: string;
@@ -55,7 +40,6 @@ export interface ChannelSummary {
   unread_count: number;
   last_post_at?: number;
 }
-
 export interface ChannelCategory {
   id: string;
   team_id?: string;
@@ -68,6 +52,8 @@ export interface ChannelCategory {
 
 export interface PostReactionSummary { emoji_name: string; count: number; me: boolean; users?: string[]; first_at?: number; }
 export interface ThreadSummary {
+  peer_user_id?: string | null; peer_name?: string | null; author_id?: string | null;
+  subject?: string | null; title_locked?: boolean | number;
   id: string; title: string; team_id?: string | null; channel_id?: string | null; channel_name?: string | null; resolved_display_name?: string | null;
   channel_type?: string | null; author_name?: string | null;
   is_dm?: boolean; unread?: number; unread_count?: number; reply_count?: number;
@@ -90,6 +76,32 @@ export interface DirectoryUser {
   dm_channel_id?: string | null;
 }
 
+export interface MessageAttachmentField { title: string; value: string; short?: boolean; }
+
+export interface MessageAttachment {
+  color?: string | null;
+  pretext?: string;
+  title?: string;
+  title_link?: string | null;
+  text?: string;
+  author_name?: string;
+  author_link?: string | null;
+  author_icon?: string | null;
+  image_url?: string | null;
+  thumb_url?: string | null;
+  footer?: string;
+  footer_icon?: string | null;
+  fields?: MessageAttachmentField[];
+}
+
+export interface WebhookMeta {
+  from_webhook: boolean;
+  is_bot: boolean;
+  override_username?: string | null;
+  override_icon_url?: string | null;
+  attachments?: MessageAttachment[];
+}
+
 export interface ThreadMessage {
   id: string;
   author: string;
@@ -101,9 +113,15 @@ export interface ThreadMessage {
   root_id?: string;
   channel_id?: string;
   reply_count?: number;
+  thread_participants?: Array<{ id: string; name?: string; username?: string }>;
   reactions?: PostReactionSummary[];
   props?: Record<string, unknown>;
   file_ids?: string[];
+  webhook?: WebhookMeta;
+  collapsed_count?: number;
+  collapsed_ids?: string[];
+  collapsed_last_ts?: number;
+  collapsed_items?: ThreadMessage[];
   reply_to_post_id?: string;
   reply_to_author?: string;
   reply_to_excerpt?: string;
@@ -238,12 +256,10 @@ export interface ChannelNotificationSetting {
 }
 
 export interface NotificationSettings {
-  enabled: boolean;
-  channels: ChannelNotificationSetting[];
-  alert_channels?: string[];
+  enabled: boolean; channels: ChannelNotificationSetting[]; alert_channels?: string[]; toast_font_size?: number;
 }
 
-export type ReasoningMode = 'off' | 'minimal' | 'low' | 'auto';
+export type ReasoningMode = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'auto';
 export type RightPanelTab = 'passport' | 'settings';
 
 export interface WorkspaceSettings {
@@ -253,6 +269,7 @@ export interface WorkspaceSettingsResult {
   settings: WorkspaceSettings; rev: number; degraded_legacy_core: boolean;
 }
 export interface LlmSettings {
+  keychain_key?: string | null; keychain_supported?: boolean;
   provider?: string; model?: string; base_url?: string; enabled?: boolean; timeout_ms?: number;
   reasoning_effort?: ReasoningMode; search_reasoning_effort?: ReasoningMode | null;
   effective_search_reasoning_effort?: ReasoningMode; llm_fast_mode?: boolean; has_token: boolean;
@@ -262,16 +279,19 @@ export interface LlmSettingsUpdate {
   reasoning_effort?: ReasoningMode; search_reasoning_effort?: ReasoningMode | null; token?: string;
 }
 
-export type { UiTheme, UiThemeInput };
+export type { MessageLayout, UiTheme, UiThemeInput };
 export type SidebarMode = 'compact' | 'normal' | 'wide';
 export type FeedStyle = 'bubbles' | 'list';
 export type UiDensity = 'compact' | 'cozy' | 'roomy';
 export type BubbleRadius = 'sharp' | 'soft' | 'round';
 export type ContrastMode = 'normal' | 'high';
+export type WallpaperMode = 'gray' | 'theme' | 'sage' | 'sand' | 'lavender' | 'sky' | 'off';
 
 export interface UiAppearance {
+  wallpaper_mode?: WallpaperMode;
   sidebar_mode: SidebarMode; feed_style: FeedStyle; density: UiDensity;
   bubble_radius: BubbleRadius; bubble_tails: boolean; contrast: ContrastMode; overrides: Record<string, string>;
+  message_layout?: MessageLayout; bot_collapse?: boolean;
 }
 export interface UiSettingsV2Response {
   settings: { schema_version: 2; theme: string; appearance: UiAppearance };

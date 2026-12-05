@@ -1,0 +1,42 @@
+/* Идентификация автора: скелетон, нерезолвленный автор, продолжение без пустой шапки (ux-contracts §4.2, §7.1). */
+
+.author-skeleton {
+  display: inline-block;
+  width: 88px;
+  height: 10px;
+  border-radius: 4px;
+  background: var(--surface-skeleton);
+  vertical-align: middle;
+}
+.reply-quote__author .author-skeleton { width: 64px; }
+.author-avatar[data-author-state="pending"],
+.msg-avatar[data-author-state="pending"],
+.bubble-avatar[data-author-state="pending"] {
+  background: var(--surface-skeleton);
+  color: transparent;
+}
+
+[data-author-state="unresolved"] {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+/* Продолжение: шапка выходит из потока, ⋯ видно по hover/focus-within */
+.message[data-continuation="true"] { position: relative; }
+.message[data-continuation="true"] .message-header {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-2);
+  width: auto;
+  min-height: 0;
+  padding: 0;
+  opacity: 0;
+  transition: opacity var(--duration-fast) ease;
+}
+.message[data-continuation="true"]:hover .message-header,
+.message[data-continuation="true"]:focus-within .message-header { opacity: 1; }
+.message[data-continuation="true"] .message-body-wrap { padding-top: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .message[data-continuation="true"] .message-header { transition: none; }
+}
