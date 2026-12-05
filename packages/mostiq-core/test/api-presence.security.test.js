@@ -6,6 +6,7 @@ import { startServer } from '../src/index.js';
 import { saveMmSession } from '../src/mm-session.js';
 import { CORE_STARTED_AT, MM_PRESENCE_NONCE_TTL_MS } from '../src/mm-ro.js';
 import { seededDb, api } from './helpers.js';
+import { isBlockedIp, registerPresenceRoutes } from '../src/api-presence.js';
 
 const MM_URL = 'https://mm.sberdevices.ru';
 const TOKEN = 'tok-mm-secret-9f3a';
@@ -214,4 +215,35 @@ test('C-16: GET /api/media/proxy-icon отклоняет http:, loopback/private
   assert.equal((await rawGet(env.srv, '/api/media/proxy-icon?url=http%3A%2F%2Fexample.com%2Fa.png')).status, 400);
   assert.equal((await rawGet(env.srv, '/api/media/proxy-icon?url=https%3A%2F%2F127.0.0.1%2Fa.png')).status, 403);
   assert.equal((await rawGet(env.srv, '/api/media/proxy-icon?url=https%3A%2F%2F10.0.0.1%2Fa.png')).status, 403);
+});
+
+test('F-001: isBlockedIp блокирует site-local fec0::/10 и расширенные IPv4-mapped формы IPv6', () => {
+  for (const ip of ['fec0::1', 'feff::1', 'fef0:0:0:0:0:0:0:1', '0:0:0:0:0:ffff:7f00:1', '::ffff:127.0.0.1',
+    '::127.0.0.1', '::', '::1', '0:0:0:0:0:0:0:1', 'fc00::1', 'fd12::1', 'fe80::1', 'febf::1', 'ff02::1',
+    '100::1', '2001:db8::1', 'fe80::1%en0', '[::1]'.slice(1, -1)]) {
+    assert.equal(isBlockedIp(ip), true, ip);
+  }
+  for (const ip of ['2606:4700:4700::1111', '2001:4860:4860::8888', 'fe7f::1', 'ff', '8.8.8.8']) {
+    assert.equal(isBlockedIp(ip), ip === 'ff', ip);
+  }
+});
+
+test('F-001: proxy-icon отвечает 403 PROXY_ICON_FORBIDDEN_IP для fec0::1/feff::1 (literal и через DNS), httpsRequest не вызывается', async () => {
+  for (const addr of ['fec0::1', 'feff::1']) {
+    for (const mode of ['literal', 'dns']) {
+      let requests = 0;
+      const routes = registerPresenceRoutes({
+        db: null, dataDir: null,
+        dnsLookup: async () => [{ address: addr, family: 6 }],
+        httpsRequest: () => { requests += 1; throw new Error('не должен вызываться'); },
+      });
+      const url = mode === 'literal' ? `https://[${addr}]/icon.png` : 'https://icons.example.test/icon.png';
+      await assert.rejects(
+        routes.proxyIcon({ query: new URLSearchParams({ url }) }),
+        (err) => err.status === 403 && err.code === 'PROXY_ICON_FORBIDDEN_IP',
+        `${mode} ${addr}`,
+      );
+      assert.equal(requests, 0, `${mode} ${addr}: httpsRequest`);
+    }
+  }
 });

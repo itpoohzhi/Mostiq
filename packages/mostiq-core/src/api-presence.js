@@ -51,6 +51,49 @@ const BLOCKED_IPV4_CIDRS = [
   ['240.0.0.0', 4],
 ];
 
+// Разбор валидного IPv6 (после net.isIP) в 128-битный BigInt; поддерживает «::» и хвост IPv4.
+function ipv6ToBigInt(ip) {
+  let text = ip;
+  const lastColon = text.lastIndexOf(':');
+  if (text.includes('.')) {
+    const v4 = ipv4ToInt(text.slice(lastColon + 1));
+    if (v4 === null) return null;
+    text = `${text.slice(0, lastColon + 1)}${(v4 >>> 16).toString(16)}:${(v4 & 0xffff).toString(16)}`;
+  }
+  const halves = text.split('::');
+  if (halves.length > 2) return null;
+  const head = halves[0] ? halves[0].split(':') : [];
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const missing = 8 - head.length - tail.length;
+  if (halves.length === 2 ? missing < 1 : missing !== 0) return null;
+  const groups = [...head, ...Array(halves.length === 2 ? missing : 0).fill('0'), ...tail];
+  if (groups.length !== 8) return null;
+  let value = 0n;
+  for (const g of groups) {
+    if (!/^[0-9a-f]{1,4}$/.test(g)) return null;
+    value = (value << 16n) | BigInt(parseInt(g, 16));
+  }
+  return value;
+}
+
+// Заблокированные IPv6-диапазоны: [база, длина префикса].
+const BLOCKED_IPV6_CIDRS = [
+  ['::', 128], // unspecified
+  ['::1', 128], // loopback
+  ['::', 96], // IPv4-compatible (устаревший ::/96, включает ::a.b.c.d)
+  ['::ffff:0:0', 96], // IPv4-mapped
+  ['64:ff9b::', 96], // NAT64
+  ['100::', 64], // discard-only
+  ['2001:db8::', 32], // documentation
+  ['fc00::', 7], // ULA
+  ['fe80::', 10], // link-local
+  ['fec0::', 10], // deprecated site-local
+  ['ff00::', 8], // multicast
+].map(([base, prefix]) => {
+  const shift = BigInt(128 - prefix);
+  return { net: ipv6ToBigInt(base) >> shift, shift };
+});
+
 export function isBlockedIp(rawIp) {
   const ip = String(rawIp || '').trim().toLowerCase().split('%')[0];
   const ver = net.isIP(ip);
@@ -60,12 +103,9 @@ export function isBlockedIp(rawIp) {
     return BLOCKED_IPV4_CIDRS.some(([base, prefix]) => inIpv4Cidr(ipInt, base, prefix));
   }
   if (ver === 6) {
-    if (ip === '::' || ip === '::1') return true;
-    if (ip.startsWith('::ffff:')) return true; // ::ffff:0:0/96 (IPv4-mapped IPv6)
-    if (/^f[cd][0-9a-f]{2}:/.test(ip) || /^f[cd][0-9a-f]{2}$/.test(ip)) return true; // fc00::/7
-    if (/^fe[89ab][0-9a-f]:/.test(ip)) return true; // fe80::/10
-    if (/^ff[0-9a-f]{2}:/.test(ip)) return true; // ff00::/8
-    return false;
+    const value = ipv6ToBigInt(ip);
+    if (value === null) return true; // fail-closed
+    return BLOCKED_IPV6_CIDRS.some(({ net: n, shift }) => (value >> shift) === n);
   }
   return true;
 }
