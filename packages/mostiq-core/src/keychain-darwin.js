@@ -74,7 +74,13 @@ function sanitizeExecError(err) {
   return safe;
 }
 
-function runExecFile(execFileFn, file, args, options) {
+// Экранирование секрета для парсера `security -i`: двойные кавычки, `\\` и `"` экранируются обратным слэшем.
+function quoteSecurityArg(value) {
+  return `"${value.replace(/[\\"]/g, '\\$&')}"`;
+}
+
+// stdinInput (опционально) передаётся в stdin дочернего процесса, а не в argv (чтобы не светиться в `ps`).
+function runExecFile(execFileFn, file, args, options, stdinInput) {
   return new Promise((resolve, reject) => {
     let settled = false;
     const done = (err, stdout) => {
@@ -85,6 +91,11 @@ function runExecFile(execFileFn, file, args, options) {
     };
     try {
       const maybe = execFileFn(file, args, options, (err, stdout) => done(err, stdout));
+      if (stdinInput !== undefined && maybe && maybe.stdin && typeof maybe.stdin.end === 'function') {
+        // EPIPE при раннем выходе дочернего процесса не должен ронять процесс (ошибка и так придёт в callback).
+        if (typeof maybe.stdin.on === 'function') maybe.stdin.on('error', () => {});
+        maybe.stdin.end(stdinInput);
+      }
       if (maybe && typeof maybe.then === 'function') {
         maybe.then(
           (res) => done(null, res && typeof res === 'object' && 'stdout' in res ? res.stdout : res),
@@ -144,18 +155,21 @@ export async function writeGenericPassword(
   if (platform !== 'darwin') return false;
   const safeService = assertSafeServiceArg(service);
   const safeAccount = assertSafeArg(account, 'account');
-  if (typeof secret !== 'string' || secret.length === 0) {
+  if (typeof secret !== 'string' || secret.length === 0 || /[\r\n\0]/.test(secret)) {
     throw new TypeError('Invalid keychain secret');
   }
   if (typeof execFile !== 'function') {
     throw new TypeError('execFile must be a function');
   }
   try {
+    // Секрет только через stdin интерактивного `security -i`, никогда через argv.
+    const command = `add-generic-password -U -s ${quoteSecurityArg(safeService)} -a ${quoteSecurityArg(safeAccount)} -w ${quoteSecurityArg(secret)}\n`;
     await runExecFile(
       execFile,
       'security',
-      ['add-generic-password', '-U', '-s', safeService, '-a', safeAccount, '-w', secret],
+      ['-i'],
       { shell: false, timeout: SECURITY_TIMEOUT_MS },
+      command,
     );
   } catch {
     // Исходная ошибка не пробрасывается: в ней может быть argv с секретом.

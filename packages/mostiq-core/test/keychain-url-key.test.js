@@ -80,9 +80,16 @@ test('readGenericPassword: URL как service, account==null -> без -a; не�
 
 test('writeGenericPassword: account по умолчанию mostiq, shell:false, не-darwin -> false', async () => {
   const calls = [];
-  const execFile = (bin, args, opts, cb) => { calls.push({ bin, args, opts }); cb(null, ''); };
+  const stdins = [];
+  const execFile = (bin, args, opts, cb) => {
+    calls.push({ bin, args, opts });
+    cb(null, '');
+    return { stdin: { end: (data) => stdins.push(data) } };
+  };
   assert.equal(await writeGenericPassword({ service: URL_KEY, secret: 'sk-new' }, { platform: 'darwin', execFile }), true);
-  assert.deepEqual(calls[0].args, ['add-generic-password', '-U', '-s', URL_KEY, '-a', 'mostiq', '-w', 'sk-new']);
+  // Секрет не в argv: команда уходит через stdin `security -i`.
+  assert.deepEqual(calls[0].args, ['-i']);
+  assert.equal(stdins[0], `add-generic-password -U -s "${URL_KEY}" -a "mostiq" -w "sk-new"\n`);
   assert.equal(calls[0].bin, 'security');
   assert.equal(calls[0].opts.shell, false);
   assert.equal(await writeGenericPassword({ service: URL_KEY, secret: 's' }, { platform: 'linux', execFile }), false);
