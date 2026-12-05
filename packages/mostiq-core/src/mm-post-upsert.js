@@ -290,5 +290,7 @@ export function markChannelViewed(db, channelId, { now = Date.now() } = {}) {
   const cid = str(channelId).trim();
   if (!cid) return { ok: false, channel_id: '', updated_threads: 0 };
   const res = db.prepare('UPDATE threads SET unread_count = 0, updated_at = MAX(updated_at, ?) WHERE channel_id = ? AND unread_count > 0').run(now, cid);
-  return { ok: true, channel_id: cid, updated_threads: num(res.changes, 0) };
+  const crt = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'mm_crt_threads'").get()
+    ? db.prepare('UPDATE mm_crt_threads SET unread = 0, unread_replies = 0, unread_mentions = 0, updated_at = MAX(updated_at, ?) WHERE channel_id = ? AND (unread <> 0 OR unread_replies <> 0 OR unread_mentions <> 0)').run(now, cid) : null;
+  return { ok: true, channel_id: cid, updated_threads: num(res.changes, 0), updated_crt: num(crt?.changes, 0) };
 }

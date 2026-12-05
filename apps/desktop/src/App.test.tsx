@@ -29,7 +29,7 @@ describe('Триаж, Workspace и Side Panel вкладки', () => {
 
     const sidePanel = screen.getByTestId('side-panel');
     const sideTabs = within(sidePanel).getAllByRole('tab');
-    expect(sideTabs.map((t) => t.textContent)).toEqual(['Паспорт', 'Настройки']);
+    expect(sideTabs.map((t) => t.textContent)).toEqual(['Паспорт', 'Чат с моделью']);
     expect(sideTabs[0].getAttribute('aria-selected')).toBe('true');
     expect(screen.queryByTestId('sticky-passport')).toBeNull();
 
@@ -201,8 +201,7 @@ describe('Настройки: аккордеоны, Anti-Noise, LLM SSOT & Secur
   it('управляет аккордеонами Настроек, Anti-Noise, LLM reasoning_effort, SSOT и TriageBar', async () => {
     const mock = renderApp();
     await screen.findByTestId('slim-thread-header');
-    const sidePanel = screen.getByTestId('side-panel');
-    fireEvent.click(within(sidePanel).getByRole('tab', { name: 'Настройки' }));
+    fireEvent.keyDown(window, { key: ',', metaKey: true });
     const settings = await screen.findByTestId('settings-panel');
 
     for (const id of ['appearance', 'mm-connection', 'channel', 'policy', 'anti-noise', 'llm']) {
@@ -251,7 +250,8 @@ describe('Настройки: аккордеоны, Anti-Noise, LLM SSOT & Secur
     await waitFor(() => expect(screen.getByTestId('menu-item-ai-summary').getAttribute('aria-disabled')).toBeNull());
     fireEvent.click(screen.getByTestId('chat-header-dot-menu'));
 
-    fireEvent.click(within(sidePanel).getByRole('tab', { name: 'Паспорт' }));
+    fireEvent.click(screen.getByTestId('settings-modal-close'));
+    fireEvent.click(within(screen.getByTestId('side-panel')).getByRole('tab', { name: 'Паспорт' }));
     expect(await screen.findByTestId('passport-panel')).toBeTruthy();
 
     fireEvent.click(screen.getByTestId('chat-header-dot-menu'));

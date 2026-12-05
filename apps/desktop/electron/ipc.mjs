@@ -4,12 +4,17 @@ import {
   API_PREFIX,
   CORE_HOST,
   coreBaseUrl,
-  handleSetStatus,
   isLoopbackUrl,
   parseSafeExternalUrl,
   readApiToken,
   sanitizeApiRequest,
 } from './security.mjs';
+import {
+  handleMoveChannelCategory,
+  handleSetCustomStatus,
+  handleSetStatus,
+  handleToggleFavorite,
+} from './security-sidebar.mjs';
 import { registerReactionIpc } from './ipc-reactions.mjs';
 import { confirmSendViaCore } from './ipc-send.mjs';
 
@@ -28,6 +33,9 @@ export const CHANNELS = Object.freeze({
   mmConfirmSend: 'mm:confirm-send',
   mmReaction: 'mm:reaction',
   setMyStatus: 'mostiq:set-status',
+  setCustomStatus: 'mostiq:set-custom-status',
+  toggleFavorite: 'mostiq:toggle-favorite',
+  moveChannelCategory: 'mostiq:move-channel-category',
 });
 
 function isConnRefused(err) {
@@ -221,12 +229,17 @@ export function registerIpc({
     return { ok: true };
   });
   handle(CHANNELS.mmConfirmSend, (payload) => confirmSendViaCore({ client, confirmSendDialog, sendIpcSecret, env }, payload));
+  const secret = () => (typeof sendIpcSecret === 'string' && sendIpcSecret.trim()) || env.MM_SEND_IPC_SECRET;
   handle(CHANNELS.setMyStatus, (payload) => handleSetStatus({
     status: payload.status,
+    dnd_end_time: payload.dnd_end_time,
     client,
     confirmSendDialog,
-    secret: () => (typeof sendIpcSecret === 'string' && sendIpcSecret.trim()) || env.MM_SEND_IPC_SECRET,
+    secret,
   }));
+  handle(CHANNELS.setCustomStatus, (payload) => handleSetCustomStatus({ ...payload, client, confirmSendDialog, secret }));
+  handle(CHANNELS.toggleFavorite, (payload) => handleToggleFavorite({ ...payload, client, confirmSendDialog, secret }));
+  handle(CHANNELS.moveChannelCategory, (payload) => handleMoveChannelCategory({ ...payload, client, confirmSendDialog, secret }));
   registerReactionIpc(ipcMain, {
     isTrustedSender,
     callCore: async (method, reqPath, body, headers) => {

@@ -95,7 +95,7 @@ export default function ThreadOrContext(props: ThreadOrContextProps) {
   ) : null;
 
   if (isChannelContext) {
-    const focusPostId = props.targetMessageId ?? detail?.focus_post_id ?? selectedId ?? undefined;
+    const focusPostId = props.targetMessageId ?? undefined;
     return (
       <>
         {returnBar}

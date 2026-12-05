@@ -1,5 +1,8 @@
 // Chat-сервис (REQ-05): prompt assembly <= 64 KiB, tool-loop <= 4 tools / <= 5 steps, deadline и AGENTS.md.
 import { readAgentsFile } from './agents-store.js';
+import { startAsyncChatTurn, getActiveTurn, assertChatTurnIdle } from './chat-async-runner.js';
+export const getActiveChatTurn = getActiveTurn;
+export const sendChatMessageAsync = (deps, opts) => sendChatMessage(deps, { ...opts, async: true });
 import { getAgentHomeSettings, updateAgentHomeSettings, readConfiguredAgentsFile, saveConfiguredAgentsFile } from './agent-home-settings.js';
 import { appendChatMessage, compactChatSession, getChatSession, getOrCreateChatSession, listChatMessages } from './chat-store.js';
 import { executeChatToolCall, getLocalThread, wrapUntrustedContent } from './chat-tools.js';
@@ -146,7 +149,7 @@ function runToolBatch(db, toolCalls, { mmUrl, toolCount, maxTools, recordedCalls
   return { used, toolMessages };
 }
 
-async function executeTurnLoop(deps, cfg, initialMessages, { mmUrl, turnDeadlineMs, maxSteps, maxTools }) {
+export async function executeTurnLoop(deps, cfg, initialMessages, { mmUrl, turnDeadlineMs, maxSteps, maxTools, onStep = () => {} }) {
   const llmFn = typeof deps.llmCall === 'function' ? deps.llmCall : (opts) => defaultLlmCall(deps, cfg, opts);
   const loopMessages = [...initialMessages];
   const turnBudget = createDeadlineBudget(turnDeadlineMs);
@@ -157,6 +160,7 @@ async function executeTurnLoop(deps, cfg, initialMessages, { mmUrl, turnDeadline
   let tokensOut = 0;
   try {
     for (let step = 1; step <= maxSteps; step += 1) {
+      onStep({ type: 'thinking', step });
       const rem = turnBudget.remainingMs();
       if (rem <= 0 || turnBudget.isTimedOut()) throw fail(504, 'turn_timeout', 'Превышен общий таймаут ответа чата');
       const stepMs = Math.min(LLM_REQUEST_DEADLINE_MS, rem);
@@ -179,7 +183,9 @@ async function executeTurnLoop(deps, cfg, initialMessages, { mmUrl, turnDeadline
         return { content: stepRes.content, steps: step, toolCalls: recordedCalls, toolResults: recordedResults, tokensIn, tokensOut };
       }
       loopMessages.push({ role: 'assistant', content: stepRes.content || '', tool_calls: stepRes.toolCalls.map((t) => ({ id: t.id, type: 'function', function: { name: t.name, arguments: jsonText(t.args, '{}') } })) });
+      for (const call of stepRes.toolCalls) onStep({ type: 'tool_call', step, ...call });
       const batch = runToolBatch(deps.db, stepRes.toolCalls, { mmUrl, toolCount, maxTools, recordedCalls, recordedResults });
+      for (const result of batch.toolMessages) onStep({ type: 'tool_result', step, ...result });
       toolCount = batch.used;
       loopMessages.push(...batch.toolMessages);
     }
@@ -189,26 +195,30 @@ async function executeTurnLoop(deps, cfg, initialMessages, { mmUrl, turnDeadline
   }
 }
 
-export async function sendChatMessage(deps, { sessionId, scopeKind, scopeId, channelId = '', text = '', clientMessageId = '', expectedGeneration, turnDeadlineMs = TURN_DEADLINE_MS, maxSteps = MAX_STEPS_PER_TURN, maxTools = MAX_TOOLS_PER_TURN } = {}) {
+export async function sendChatMessage(deps, { sessionId, scopeKind, scopeId, channelId = '', text = '', clientMessageId = '', expectedGeneration, async: asyncTurn = false, turnDeadlineMs = TURN_DEADLINE_MS, maxSteps = MAX_STEPS_PER_TURN, maxTools = MAX_TOOLS_PER_TURN } = {}) {
   const { db, now = Date.now } = deps;
   const userText = str(text).trim();
   if (!userText) throw fail(400, 'EMPTY_MESSAGE', 'Текст сообщения не может быть пустым');
   const cfg = assertLlmAvailable(deps);
   const session = sessionId ? getChatSession(db, sessionId) : getOrCreateChatSession(db, { scopeKind, scopeId, channelId, now: now() });
+  assertChatTurnIdle(session.session_id);
   const expectedGen = expectedGeneration ?? session.generation;
   const mmUrl = deps.dataDir ? getMmSession(db, deps.dataDir).mm_url : '';
   const promptMessages = buildBoundedPrompt(db, session, userText, mmUrl);
   const userMsg = appendChatMessage(db, { sessionId: session.session_id, expectedGeneration: expectedGen, role: 'user', content: userText, clientMessageId, now: now() });
-  const loop = await executeTurnLoop(deps, cfg, promptMessages, {
+  const execute = (onStep) => executeTurnLoop(deps, cfg, promptMessages, {
+    onStep,
     mmUrl,
     turnDeadlineMs: clampInt(turnDeadlineMs, 50, TURN_DEADLINE_MS, TURN_DEADLINE_MS),
     maxSteps: clampInt(maxSteps, 1, MAX_STEPS_PER_TURN, MAX_STEPS_PER_TURN),
     maxTools: clampInt(maxTools, 1, MAX_TOOLS_PER_TURN, MAX_TOOLS_PER_TURN),
   });
-  const assistantMsg = appendChatMessage(db, {
+  const complete = (loop) => appendChatMessage(db, {
     sessionId: session.session_id, expectedGeneration: expectedGen, role: 'assistant', content: loop.content,
     toolCalls: loop.toolCalls, toolResults: loop.toolResults, tokensIn: loop.tokensIn, tokensOut: loop.tokensOut, now: now(),
   });
+  if (asyncTurn) return startAsyncChatTurn(deps, { session, user_message: userMsg, execute, complete });
+  const loop = await execute(), assistantMsg = complete(loop);
   return { session: getChatSession(db, session.session_id), user_message: userMsg, assistant_message: assistantMsg, steps: loop.steps, tool_calls: loop.toolCalls };
 }
 

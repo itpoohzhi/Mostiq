@@ -13,6 +13,9 @@ import { readSecretFile } from './secret-store.js';
 import { fail } from './util.js';
 
 export const PRESENCE_ROUTES = [
+  { method: 'GET', pattern: /^\/api\/(?:v1\/)?presence\/me$/, name: 'getMyPresence' },
+  { method: 'PUT', pattern: /^\/api\/(?:v1\/)?presence\/me\/custom$/, name: 'setMyCustomPresence' },
+  { method: 'DELETE', pattern: /^\/api\/(?:v1\/)?presence\/me\/custom$/, name: 'clearMyCustomPresence' },
   { method: 'GET', pattern: /^\/api\/(?:v1\/)?files\/([^/]+)$/, name: 'mmFile' },
   { method: 'GET', pattern: /^\/api\/(?:v1\/)?files\/([^/]+)\/thumbnail$/, name: 'mmFileThumbnail' },
   { method: 'GET', pattern: /^\/api\/(?:v1\/)?presence$/, name: 'presence' },
@@ -197,6 +200,14 @@ async function fetchPinnedHttpsIcon(parsedUrl, { dnsLookup, httpsRequest }) {
 export function registerPresenceRoutes(deps) {
   const { db, dataDir } = deps;
   const presence = createPresenceService({ ...deps, fetchImpl: deps.fetchImpl || globalThis.fetch });
+  const customPresence = async (body = {}, method) => {
+    const origin = assertSafeMmUrl(getMmSession(db, dataDir).mm_url);
+    if (!body.confirm_token || body.confirmed !== true) throw fail(403, 'MM_SEND_CONSENT_REQUIRED', 'Нужно IPC-подтверждение статуса');
+    assertConfirmedMmWrite(`${origin}/api/v4/users/me/status/custom`, {
+      ...body, method, scope: 'presence', allowedOrigin: origin, status: body.status === 'custom_delete' && method === 'DELETE' ? 'custom_delete' : 'custom',
+    });
+    return { status: 200, body: await presence.setMyCustomStatus({ customStatus: method === 'DELETE' ? null : body.customStatus ?? body.custom_status ?? body }) };
+  };
   const fileResponse = async (params, variant) => {
     let id;
     try { id = decodeURIComponent(params[0]); } catch { throw fail(400, 'FILE_BAD_ID', 'Некорректный идентификатор файла'); }
@@ -209,6 +220,9 @@ export function registerPresenceRoutes(deps) {
     return { status: 200, body: file.buffer, headers: file.headers };
   };
   return {
+    getMyPresence: async () => ({ status: 200, body: await presence.getMyStatus() }),
+    setMyCustomPresence: ({ body }) => customPresence(body, 'PUT'),
+    clearMyCustomPresence: ({ body }) => customPresence(body, 'DELETE'),
     mmFile: ({ params }) => fileResponse(params, 'full'),
     mmFileThumbnail: ({ params }) => fileResponse(params, 'thumbnail'),
     presence: async ({ query }) => {
@@ -226,7 +240,7 @@ export function registerPresenceRoutes(deps) {
       if (!PRESENCE_STATUSES.includes(body?.status)) {
         throw fail(400, 'INVALID_PRESENCE_STATUS', 'Статус должен быть online|away|dnd|offline');
       }
-      // Не принимаем другие записываемые поля: подтверждение привязано только к status.
+      // Подтверждение привязано к выбранному status; customStatus меняется отдельным роутом.
       if (!body.confirm_token || body.confirmed !== true) {
         throw fail(403, 'MM_SEND_CONSENT_REQUIRED', 'Нужно действующее IPC-подтверждение статуса');
       }
@@ -237,7 +251,7 @@ export function registerPresenceRoutes(deps) {
         confirmed: body.confirmed, status: body.status, ts: body.ts,
         nonce: body.nonce, confirm_token: body.confirm_token,
       });
-      return { status: 200, body: await presence.setMyStatus({ status: body.status }) };
+      return { status: 200, body: await presence.setMyStatus({ status: body.status, dnd_end_time: body.dnd_end_time }) };
     },
     userAvatar: async ({ params }) => {
       let id;

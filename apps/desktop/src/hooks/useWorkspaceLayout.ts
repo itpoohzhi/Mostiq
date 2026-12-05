@@ -25,7 +25,7 @@ function readLocalLayout(): WorkspaceSettings {
       left_width: clampNumber(Number(p.left_width), LEFT_WIDTH_MIN, LEFT_WIDTH_MAX, DEFAULTS.left_width),
       right_width: clampNumber(Number(p.right_width), RIGHT_WIDTH_MIN, RIGHT_WIDTH_MAX, DEFAULTS.right_width),
       right_panel_open: p.right_panel_open === undefined ? true : Boolean(p.right_panel_open),
-      active_right_tab: p.active_right_tab === 'settings' ? 'settings' : 'passport',
+      active_right_tab: normalizeTab(p.active_right_tab, DEFAULTS.active_right_tab),
     };
   } catch { return DEFAULTS; }
 }
@@ -40,7 +40,8 @@ function readViewportWidth(el: HTMLElement | null): number {
 }
 
 function normalizeTab(tab: unknown, fallback: RightPanelTab): RightPanelTab {
-  return tab === 'settings' || tab === 'passport' ? tab : fallback;
+  if (tab === 'settings') return 'chat';
+  return tab === 'chat' || tab === 'passport' ? tab : fallback;
 }
 
 // A server result is only authoritative when its rev is not behind the local one
@@ -93,8 +94,8 @@ export function useWorkspaceLayout(containerRef: RefObject<HTMLElement | null>, 
       if (ev?.type !== 'ui.workspace.updated' || draggingRef.current || !ev.settings || typeof ev.settings !== 'object') return;
       if (typeof ev.rev === 'number' && ev.rev <= revRef.current) return;
       if (typeof ev.rev === 'number') revRef.current = ev.rev;
-      const incoming = ev.settings as Partial<WorkspaceSettings>;
-      setSettings((prev) => ({ ...prev, ...incoming, active_right_tab: incoming.active_right_tab === 'settings' ? 'settings' : (incoming.active_right_tab === 'passport' ? 'passport' : prev.active_right_tab) }));
+      const raw = ev.settings as Partial<WorkspaceSettings> & { active_right_tab?: string };
+      setSettings((prev) => ({ ...prev, ...raw, active_right_tab: normalizeTab(raw.active_right_tab, prev.active_right_tab) }));
     });
     const onStorage = (e: StorageEvent) => {
       if (degradedRef.current && e.key === STORAGE_KEY) setSettings(readLocalLayout());

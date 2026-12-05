@@ -6,6 +6,8 @@ import {
   readConfiguredAgentsFile,
   saveConfiguredAgentsFile,
   sendChatMessage,
+  sendChatMessageAsync,
+  getActiveChatTurn,
   updateAgentHomeSettings,
 } from './chat-service.js';
 import { clampInt, str } from './util.js';
@@ -50,29 +52,33 @@ function resolveScopeSession(db, params, body, query, now) {
 export function registerChatRoutes(deps) {
   const { db, now = Date.now, emit } = deps;
   const updateHome = ({ body }) => ok(updateAgentHomeSettings(db, body || {}, { now, emit }));
+  const send = async (body, query, opts) => {
+    const asyncTurn = query?.get('async') === '1' || body?.async === true;
+    return { status: asyncTurn ? 202 : 200, body: await (asyncTurn ? sendChatMessageAsync : sendChatMessage)(deps, opts) };
+  };
   return {
     getChatSessionByScope: ({ params, query }) => {
       const session = resolveScopeSession(db, params, null, query, now);
-      return ok({ session, ...listChatMessages(db, session.session_id, listOpts(query)) });
+      return ok({ session, ...listChatMessages(db, session.session_id, listOpts(query)), active_turn: getActiveChatTurn(session.session_id) });
     },
     getChatMessagesById: ({ params, query }) => {
       const session = getChatSession(db, decodeSeg(params[0]));
-      return ok({ session, ...listChatMessages(db, session.session_id, listOpts(query)) });
+      return ok({ session, ...listChatMessages(db, session.session_id, listOpts(query)), active_turn: getActiveChatTurn(session.session_id) });
     },
-    postChatMessageByScope: async ({ params, body }) => ok(await sendChatMessage(deps, {
+    postChatMessageByScope: async ({ params, body, query }) => send(body, query, {
       scopeKind: decodeSeg(params[0]),
       scopeId: decodeSeg(params[1]),
       channelId: str(body?.channel_id),
       text: body?.text ?? body?.content ?? body?.message,
       clientMessageId: str(body?.client_message_id),
       expectedGeneration: body?.expected_generation,
-    })),
-    postChatMessageById: async ({ params, body }) => ok(await sendChatMessage(deps, {
+    }),
+    postChatMessageById: async ({ params, body, query }) => send(body, query, {
       sessionId: decodeSeg(params[0]),
       text: body?.text ?? body?.content ?? body?.message,
       clientMessageId: str(body?.client_message_id),
       expectedGeneration: body?.expected_generation,
-    })),
+    }),
     clearChatByScope: ({ params, body }) => {
       const session = resolveScopeSession(db, params, body, null, now);
       const cleared = clearChatSession(db, session.session_id, { now: now() });

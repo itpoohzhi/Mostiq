@@ -1,3 +1,3 @@
-export const DISPLAY_BRAND_NAME = 'MostIQ';
-export const DISPLAY_BRAND_SUB = 'Мостик';
-export const DISPLAY_WINDOW_TITLE = 'MostIQ — Мостик';
+export const DISPLAY_BRAND_NAME = 'GIGA MostIQ';
+export const DISPLAY_BRAND_SUB = 'МостИк';
+export const DISPLAY_WINDOW_TITLE = 'GIGA MostIQ — МостИк';

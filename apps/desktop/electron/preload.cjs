@@ -16,6 +16,9 @@ const CH = Object.freeze({
   mmConfirmSend: 'mm:confirm-send',
   mmReaction: 'mm:reaction',
   setMyStatus: 'mostiq:set-status',
+  setCustomStatus: 'mostiq:set-custom-status',
+  toggleFavorite: 'mostiq:toggle-favorite',
+  moveChannelCategory: 'mostiq:move-channel-category',
 });
 
 function normalizeInit(init) {
@@ -70,6 +73,24 @@ function safeToast(payload) {
   };
 }
 
+function customStatusPayload(p) {
+  const s = p && typeof p === 'object' ? p : {};
+  return {
+    text: String(s.text ?? '').slice(0, 100), emoji: String(s.emoji ?? '').slice(0, 64),
+    ...(s.duration ? { duration: String(s.duration).slice(0, 32) } : {}),
+    ...(s.expires_at ? { expires_at: s.expires_at } : {}), clear: Boolean(s.clear),
+  };
+}
+function sidebarPayload(p) {
+  const s = p && typeof p === 'object' ? p : {};
+  return {
+    channelId: String(s.channelId ?? s.channel_id ?? '').slice(0, 64), teamId: String(s.teamId ?? s.team_id ?? '').slice(0, 64),
+    ...(s.favorite !== undefined ? { favorite: Boolean(s.favorite) } : {}),
+    ...(s.categoryId !== undefined || s.category_id !== undefined ? { categoryId: String(s.categoryId ?? s.category_id ?? '').slice(0, 64) } : {}),
+    ...(s.displayName !== undefined || s.display_name !== undefined ? { displayName: String(s.displayName ?? s.display_name ?? '').slice(0, 64) } : {}),
+  };
+}
+
 // Новый API: window.mostiq.
 contextBridge.exposeInMainWorld('mostiq', {
   getCoreConfig() {
@@ -97,9 +118,13 @@ contextBridge.exposeInMainWorld('mostiq', {
   mmReaction(payload) {
     return ipcRenderer.invoke(CH.mmReaction, reactionPayload(payload));
   },
-  setMyStatus(status) {
-    return ipcRenderer.invoke(CH.setMyStatus, { status });
+  setMyStatus(status, options) {
+    const dndEnd = options && typeof options === 'object' ? Number(options.dnd_end_time) : 0;
+    return ipcRenderer.invoke(CH.setMyStatus, { status, ...(Number.isFinite(dndEnd) && dndEnd > 0 ? { dnd_end_time: Math.trunc(dndEnd) } : {}) });
   },
+  setCustomStatus(payload) { return ipcRenderer.invoke(CH.setCustomStatus, customStatusPayload(payload)); },
+  toggleFavorite(payload) { return ipcRenderer.invoke(CH.toggleFavorite, sidebarPayload({ ...payload, favorite: Boolean(payload?.favorite) })); },
+  moveChannelCategory(payload) { return ipcRenderer.invoke(CH.moveChannelCategory, sidebarPayload(payload)); },
   onCoreEvent: subscribe,
 });
 

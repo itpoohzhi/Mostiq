@@ -8,7 +8,7 @@ import { num, preview, str } from './util.js';
 
 export const DM_TITLE_PREFIX = 'Личная переписка';
 // Заглушки, которые никогда не показываются как ФИО собеседника.
-const PLACEHOLDERS = new Set(['Участник', 'Личные сообщения', 'Заметки (вы)', 'me']);
+const PLACEHOLDERS = new Set(['Участник', 'Личная переписка', 'Личные сообщения', 'Заметки (вы)', 'me']);
 
 // Пустая строка, если метка — сырой ID, ЛС-заглушка или «Участник».
 export function usableLabel(value) {

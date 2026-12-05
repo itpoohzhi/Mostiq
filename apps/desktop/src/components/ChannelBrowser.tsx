@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { api, type ChannelCategory, type ChannelSummary, type ThreadSummary } from '../api';
+import { markChannelViewed, api, type ChannelCategory, type ChannelSummary, type ThreadSummary } from '../api';
 import { useDraftIndex } from '../hooks/useDraftIndex';
 import { useRailFilter } from '../hooks/useRailFilter';
 import { getActiveTeamIdSnapshot, subscribeActiveTeam } from '../lib/activeTeam';
@@ -116,8 +116,8 @@ export default function ChannelBrowser({ selectedThreadId, onSelectThread, onSel
   }, [collapsedMap, filteredTree.derivedExpandedIds]);
   const filteredTopics = useMemo(() => filterThreadsList(topics, filter.query), [topics, filter.query]);
 
-  const selectChannel = (ch: ChannelSummary) => { filter.clear(); setActiveChannel(ch); onSelectChannel?.(ch); };
-  const goBack = () => { filter.clear(); setActiveChannel(null); };
+  const selectChannel = (ch: ChannelSummary) => { filter.clear(); setActiveChannel(ch); onSelectChannel?.(ch); void markChannelViewed(ch.id).then(handleRowReload).catch(() => undefined); };
+  const goBack = () => { if (activeChannel) void markChannelViewed(activeChannel.id).then(handleRowReload).catch(() => undefined); filter.clear(); setActiveChannel(null); };
   const selectTopic = (id: string) => { clearTopicUnread(id); onSelectThread(id); };
 
   return (

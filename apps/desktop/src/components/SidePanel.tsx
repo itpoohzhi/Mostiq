@@ -3,10 +3,10 @@ import { useLlmAvailability } from '../hooks/useLlmAvailability';
 import type { UseUiSettingsResult } from '../hooks/useUiSettings';
 import type { UiTheme, UiThemeInput } from '../theme';
 import PassportPanel from './PassportPanel';
-import SettingsPanel, { type ChannelSettings } from './SettingsPanel';
+import { type ChannelSettings } from './SettingsPanel';
 import ThreadChatPanel from './ThreadChatPanel';
 
-export type SidePanelTab = 'passport' | 'settings';
+export type SidePanelTab = 'passport' | 'chat';
 
 export interface SidePanelProps {
   activeTab: SidePanelTab;
@@ -32,7 +32,7 @@ export interface SidePanelProps {
 
 const SIDE_TABS: { key: SidePanelTab; label: string }[] = [
   { key: 'passport', label: 'Паспорт' },
-  { key: 'settings', label: 'Настройки' },
+  { key: 'chat', label: 'Чат с моделью' },
 ];
 
 export default function SidePanel(props: SidePanelProps) {
@@ -77,7 +77,10 @@ export default function SidePanel(props: SidePanelProps) {
               onNotice={props.onNotice}
               onTagClick={props.onTagClick}
             />
-            <ThreadChatPanel
+          </>
+        )}
+        {activeTab === 'chat' && (
+            <ThreadChatPanel defaultOpen
               scopeKind={scopeKind}
               scopeId={scopeId}
               channelId={passport?.channel_id ?? null}
@@ -86,19 +89,6 @@ export default function SidePanel(props: SidePanelProps) {
               onSelectThread={props.onOpenThread}
               onNotice={props.onNotice}
             />
-          </>
-        )}
-        {activeTab === 'settings' && (
-          <SettingsPanel
-            threadId={threadId}
-            channelId={passport?.channel_id ?? null}
-            channelName={passport?.channel_name ?? ''}
-            onChannelUpdated={props.onChannelUpdated}
-            theme={props.theme}
-            themeStatusText={props.themeStatusText}
-            onThemeChange={props.onThemeChange}
-            uiSettings={props.uiSettings}
-          />
         )}
       </div>
     </aside>

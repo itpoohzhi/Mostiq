@@ -51,6 +51,7 @@ afterEach(() => { cleanup(); delete window.mmApi; delete window.mostiq; vi.unstu
 
 describe('REQ-01..REQ-02: TopBar без ThemeQuickToggle и TopicRow', () => {
   it('TopBar без theme-quick-toggle; TopicRow с превью, иконками и 0 вложенных button', () => {
+    installCoreBridge(true);
     const bar = render(<TopBar status={null} meName="aazhiryakov" sidePanelOpen onConnectMm={vi.fn()} onToggleSidePanel={vi.fn()} />);
     expect(bar.container.querySelector('[data-testid="theme-quick-toggle"]')).toBeNull();
     expect(bar.container.querySelectorAll('button button')).toHaveLength(0);
@@ -61,7 +62,7 @@ describe('REQ-01..REQ-02: TopBar без ThemeQuickToggle и TopicRow', () => {
     expect(row.getByLabelText(/Звук отключён/)).toBeTruthy();
     expect((row.container.querySelector('[data-row-key="topic-th-1"]') as HTMLElement).style.height).toMatch(/^\d+px$/);
     expect(row.container.querySelectorAll('button button')).toHaveLength(0);
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(fetchSpy.mock.calls.every(([url, init]) => String(url).startsWith('/api/users/') && init?.method === 'GET')).toBe(true);
   });
 });
 
@@ -71,8 +72,8 @@ describe('REQ-03..REQ-04, REQ-07: аккордеоны, sticky вкладки и
     expect(readFileSync(resolve(SRC_DIR, 'side-panel.css'), 'utf8')).toMatch(/\.side-panel-tabs[\s\S]*position:\s*sticky;[\s\S]*top:\s*0;/);
     const onTab = vi.fn();
     render(<SidePanel activeTab="passport" onTabChange={onTab} passport={BASE_PASSPORT} enriching={false} onSavePassport={vi.fn()} onEnrichPassport={vi.fn()} threadId="th-1" theme="mattermost-denim" onThemeChange={vi.fn()} llmAvailable />);
-    fireEvent.click(screen.getByTestId('side-tab-settings'));
-    expect(onTab).toHaveBeenCalledWith('settings');
+    fireEvent.click(screen.getByTestId('side-tab-chat'));
+    expect(onTab).toHaveBeenCalledWith('chat');
     const settings = render(<SettingsPanel threadId="th-1" channelId="ch-1" channelName="sdk-dev" />);
     for (const id of ['appearance', 'mm-connection', 'channel', 'policy', 'anti-noise', 'llm']) {
       expect(settings.getByTestId(`${id}-accordion-toggle`).getAttribute('aria-expanded')).toBe('false');
@@ -114,7 +115,7 @@ describe('REQ-05: MmSendControls IPC-only (AD-001) и блокировка brows
     expect(screen.getByTestId('mm-send-ipc-hint').textContent).toContain(MM_SEND_IPC_REQUIRED);
     await expect(sendMmMessage({ thread_id: 'th-1', text: 'Привет' })).rejects.toMatchObject({ name: 'MmSendError', code: MM_SEND_IPC_REQUIRED });
     await expect(sendMmMessage({ thread_id: 'th-1', text: 'Привет' })).rejects.toBeInstanceOf(MmSendError);
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(fetchSpy.mock.calls.every(([url, init]) => String(url).startsWith('/api/users/') && init?.method === 'GET')).toBe(true);
   });
 });
 

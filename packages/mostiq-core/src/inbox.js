@@ -23,8 +23,9 @@ import { str, num, parseJson, preview, clampInt, fail } from './util.js';
 import { markVisited, listVisited, clearVisited } from './visited.js';
 import { RAW_DM_RE, RAW_MM_ID_RE, authorFields } from './author-label.js';
 import { threadsFilterSql } from './threads-filter.js';
-import { dmLastPost, isDmChannel, threadIdentityFields, withDmChannelUnread } from './thread-identity.js';
+import { dmLastPost, isDmChannel, threadIdentityFields, usableLabel, withDmChannelUnread } from './thread-identity.js';
 const cleanLabel = (v) => { const s = str(v).trim(); return s && !RAW_DM_RE.test(s) && !RAW_MM_ID_RE.test(s) ? s : ''; };
+const displayChannel = (ch) => isDmChannel(ch) ? { ...ch, display_name: usableLabel(ch?.display_name), resolved_display_name: usableLabel(ch?.resolved_display_name) } : ch;
 export const listSearchVisited = (db, { limit = 100 } = {}) => listVisited(db, { limit });
 export function markSearchVisited(db, body = {}, { now = Date.now() } = {}) {
   const threadId = str(body.thread_id ?? body.threadId ?? body.post_id ?? body.postId ?? body.id);
@@ -119,7 +120,7 @@ function inboxItem(db, t, decision, triage, { meId = '', includeBursts = false, 
   // ЛС: preview и needs_reply считаются по последнему сообщению всего диалога, а не одного треда.
   const lastRow = (isDm && dmLastPost(db, t.channel_id)) || last;
   const lastUid = lastRow ? str(lastRow.user_id) : '';
-  const channelLabel = cleanLabel(resolveChannelDisplay(db, channel, meId, cleanLabel(authorLabel))) || (isDm ? 'Личные сообщения' : 'Канал');
+  const channelLabel = usableLabel(resolveChannelDisplay(db, displayChannel(channel), meId, t.author_id !== 'me' && t.author_id !== meId ? usableLabel(authorLabel) : '')) || (isDm ? 'Личные сообщения' : 'Канал');
   const replyEval = evaluateNeedsReply(db, t, channel, { meId, meUsername, triage, passport, lastUid, now });
   const focusPostId = resolveInboxFocusPostId(db, t, { mode, meId, meUsername });
   const lastIsMe = Boolean(lastUid && (lastUid === 'me' || (meId && lastUid === meId)));
@@ -237,7 +238,7 @@ export function listChannelThreads(db, channelId, { now = Date.now(), limit = 20
   const meInfo = getMeInfo(db); const meId = str(meInfo.me_id); const meUsername = str(meInfo.user?.username);
   const rows = queryRepliedThreadRows(db, { channelId: id, limit: max });
   const items = dedupeInboxRows(rows.map((t) => inboxItem(db, t, decideRow(rules, t, now), getTriage(db, t.id), { meId, meUsername, now, notifySettings })), { meId });
-  return { channel: { id: ch.id, name: str(ch.name), display_name: resolveChannelDisplay(db, ch, meId) || str(ch.name) }, items, total: items.length };
+  return { channel: { id: ch.id, name: str(ch.name), display_name: resolveChannelDisplay(db, displayChannel(ch), meId) || str(ch.name) }, items, total: items.length };
 }
 
 export function threadView(db, threadId, { now = Date.now(), expandBursts = false, limit = 200, beforeSeq = null, afterSeq = null, aroundSeq = null, focusPostId = '' } = {}) {
@@ -252,7 +253,8 @@ export function threadView(db, threadId, { now = Date.now(), expandBursts = fals
   const decision = decide(db, { threadId: t.id, channelId: t.channel_id, userId: t.author_id }, { now }), existingPassport = getPassport(db, t.id), triage = getTriage(db, t.id);
   const lastUid = win.tailPost ? str(win.tailPost.user_id) : '', lastIsMe = Boolean(lastUid && (lastUid === 'me' || (meId && lastUid === meId)));
   const needsReply = evaluateNeedsReply(db, t, channel, { meId, meUsername, triage, passport: existingPassport, lastUid, now });
-  const cleanChannel = cleanLabel(resolveChannelDisplay(db, channel, meId, cleanLabel(str(posts[0]?.author_name)))) || (str(channel?.type) === 'D' ? 'Личные сообщения' : 'Канал');
+  const fallbackPeer = posts.find((p) => p.user_id !== 'me' && p.user_id !== meId && usableLabel(p.author_name));
+  const cleanChannel = usableLabel(resolveChannelDisplay(db, displayChannel(channel), meId, usableLabel(fallbackPeer?.author_name))) || (str(channel?.type) === 'D' ? 'Личные сообщения' : 'Канал');
   const passport = buildAutoPassport(db, t, channel, posts, { meId, meLabel: userDisplayName(meInfo.user), replyEval: needsReply, triage, existing: existingPassport, channelDisplay: cleanChannel });
   return {
     thread: { ...mapThread(t), subject: passport.subject, locked: num(passport.title_locked, 0) },
