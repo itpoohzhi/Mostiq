@@ -1,4 +1,5 @@
 // Inbox / просмотр треда / explain / visited-история / профиль me.
+import { dropUnclosedMarkers } from './notification-dto.js';
 import { decide, listMuteRules, replay } from './anti-noise.js';
 import { burstSummaries } from './bursts.js';
 import { listChannelsWithTree, matchChannelTeam, teamThreadJoin } from './channel-tree.js';
@@ -10,7 +11,7 @@ import { mergeThreadEffectiveNotify } from './thread-notify-overrides.js';
 import { readMeUserId, resolveSelf } from './identity.js';
 import { getPassport } from './passport.js';
 import { buildAutoPassport, hasUsersTable, resolveChannelDisplay } from './passport-auto.js';
-import { enrichReplyMeta, extractWebhookMeta, resolvePostRootId } from './reply-meta.js';
+import { enrichReplyMeta, extractWebhookMeta, resolvePostActor, resolvePostRootId } from './reply-meta.js';
 import { groupConsecutiveBotPosts, collapseDuplicateBotThreads, dedupeInboxRows } from './inbox-grouping.js';
 import { evaluateNeedsReply } from './reply-policy.js';
 import { buildConsistentReplyDtoFields, queryMentionsKeyset, queryNeedsReplyRows, queryPinnedKeyset } from './inbox-query.js';
@@ -69,7 +70,7 @@ export function mapPost(p, meId = '', replyMetaByPostId = null, reactionsByPostI
   const hasWebhook = Boolean(webhook.from_webhook || webhook.is_bot || webhook.override_username || webhook.override_icon_url || webhook.attachments.length > 0);
   return {
     seq: num(p.seq), id: p.id, thread_id: p.thread_id, channel_id: p.channel_id, user_id: str(p.user_id),
-    root_id: resolvePostRootId(p), is_me: resolveSelf(p, meId), ...authorFields(p),
+    root_id: resolvePostRootId(p), is_me: resolveSelf(p, meId), ...authorFields(p), author: resolvePostActor(p, authorFields(p).author),
     create_at: num(p.create_at), update_at: num(p.update_at), message: str(p.message), type: str(p.type),
     props, file_ids: parseJson(p.file_ids_json, []), is_burst: num(p.is_burst), burst_id: p.burst_id || null,
     reactions: reactionsByPostId?.get(p.id) || [], ...(hasWebhook ? { webhook } : {}),
@@ -91,7 +92,7 @@ export function collapsePosts(posts, expandBursts = false, meId = '', replyMetaI
     if (p.burst_id) {
       items.push({
         type: 'burst', burst_id: p.burst_id, user_id: p.user_id, count: 1,
-        first_at: num(p.create_at), last_at: num(p.create_at), preview: preview(p.message, 120),
+        first_at: num(p.create_at), last_at: num(p.create_at), preview: dropUnclosedMarkers(preview(p.message, 120)),
         expandable: true, all_posts: [mapPost(p, meId, replyMetaIndex, reactionsByPostId)],
       });
     } else items.push({ type: 'post', post: mapPost(p, meId, replyMetaIndex, reactionsByPostId) });
@@ -115,7 +116,7 @@ function inboxItem(db, t, decision, triage, { meId = '', includeBursts = false, 
   const first = db.prepare('SELECT message, props_json, type FROM posts WHERE thread_id = ? ORDER BY create_at ASC, seq ASC LIMIT 1').get(t.id);
   const last = db.prepare('SELECT message, user_id FROM posts WHERE thread_id = ? ORDER BY create_at DESC, seq DESC LIMIT 1').get(t.id);
   const author = hasUsersTable(db) ? db.prepare('SELECT * FROM users WHERE id = ?').get(t.author_id) : null;
-  const authorLabel = userDisplayName(author);
+  const authorLabel = resolvePostActor(first, userDisplayName(author)), webhook = extractWebhookMeta(first);
   const isDm = isDmChannel(channel, t.channel_id);
   // ЛС: preview и needs_reply считаются по последнему сообщению всего диалога, а не одного треда.
   const lastRow = (isDm && dmLastPost(db, t.channel_id)) || last;
@@ -126,12 +127,13 @@ function inboxItem(db, t, decision, triage, { meId = '', includeBursts = false, 
   const lastIsMe = Boolean(lastUid && (lastUid === 'me' || (meId && lastUid === meId)));
   const replyDto = buildConsistentReplyDtoFields(replyEval, triage, passport, { lastIsMe });
   const ident = threadIdentityFields(db, { t, channel, meId, passport, first, last: lastRow, channelLabel });
-  const rawTitle = ident.title;
+  const rawTitle = passport?.title_locked ? ident.title : dropUnclosedMarkers(ident.title);
+  ident.title = passport?.title_locked ? ident.title : rawTitle; ident.preview = dropUnclosedMarkers(ident.preview); ident.first_preview = dropUnclosedMarkers(ident.first_preview);
   return {
     thread_id: t.id, channel_id: t.channel_id, channel_name: channelLabel,
     ...mergeThreadEffectiveNotify(db, t.id, effectiveNotify(channel, decision, notifySettings || getNotificationSettings(db))),
-    ...ident, resolved_display_name: channelLabel, author_id: str(t.author_id), author_name: ident.author_name || cleanLabel(authorLabel),
-    subject: formatThreadSubject(rawTitle, { maxLen: 96, fallback: isDm ? 'Личный диалог' : 'Тред без заголовка' }),
+    ...ident, resolved_display_name: channelLabel, author_id: str(t.author_id), author_name: resolvePostActor(first, ident.author_name || cleanLabel(authorLabel)), is_bot: webhook.is_bot || Boolean(author?.is_bot), override_icon_url: webhook.override_icon_url,
+    subject: dropUnclosedMarkers(formatThreadSubject(rawTitle, { maxLen: 96, fallback: isDm ? 'Личный диалог' : 'Тред без заголовка' })),
     title_source: passport ? passport.title_source : 'auto', title_locked: passport ? passport.title_locked : 0,
     ...replyDto, reply_revision: num(triage.reply_revision ?? t.revision, 0),
     snooze_until: triage.snooze_until, pinned: triage.pinned,
@@ -222,7 +224,6 @@ export function buildInbox(db, { now = Date.now(), includeHidden = false, includ
 }
 
 export const listChannels = (db, { limit = 500, teamId = '' } = {}) => listChannelsWithTree(db, { limit, teamId });
-
 export function setThreadFollowing(db, threadId, following) {
   const id = str(threadId), flag = following ? 1 : 0, now = Date.now();
   const result = db.prepare('UPDATE threads SET is_following = ?, explicit_follow = ?, explicit_unfollow = ?, updated_at = MAX(updated_at, ?) WHERE id = ?').run(flag, flag, 1 - flag, now, id);

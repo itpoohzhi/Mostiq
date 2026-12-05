@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const desktopDir = resolve(here, '../..');
@@ -70,12 +70,23 @@ async function run() {
   let app = null;
 
   try {
+    const { openDatabase } = await import(pathToFileURL(join(repoRoot, 'packages/mostiq-core/src/db.js')).href);
+    const { db } = openDatabase({ dataDir });
+    const now = Date.now();
+    db.prepare("INSERT INTO teams (id, name, display_name) VALUES ('t1', 'team', 'Team')").run();
+    db.prepare("INSERT INTO channels (id, team_id, type, name, display_name) VALUES ('c1', 't1', 'O', 'dev', 'dev')").run();
+    db.prepare("INSERT INTO users (id, username) VALUES ('u1', 'alice')").run();
+    db.prepare("INSERT INTO threads (id, channel_id, root_post_id, author_id, title, reply_count, first_post_at, last_post_at, unread_count, updated_at, is_following, explicit_follow) VALUES ('th1', 'c1', 'p1', 'u1', 'Smoke Thread', 1, ?, ?, 1, ?, 1, 1)").run(now, now, now);
+    db.prepare("INSERT INTO posts (id, thread_id, channel_id, user_id, create_at, update_at, message, message_lower) VALUES ('p1', 'th1', 'c1', 'u1', ?, ?, 'Hello smoke', 'hello smoke')").run(now, now);
+    db.close();
+
     app = await _electron.launch({
       executablePath,
       cwd: desktopDir,
       args: ['.', `--user-data-dir=${userDataDir}`],
       env: {
         ...process.env,
+        MOSTIQ_HEADLESS_SMOKE: '1',
         MM_CLIENT_DATA_DIR: dataDir,
         MM_CORE_PORT: String(port),
         VITE_DEV_SERVER_URL: '',
@@ -91,19 +102,61 @@ async function run() {
     const topbarButtons = await page.evaluate(() => document.querySelectorAll('header.topbar button').length);
     assert.equal(topbarButtons, 0, `Ожидалось 0 <button> в header.topbar, получено: ${topbarButtons}`);
 
-    const brandText = await page.locator('header.topbar .brand').innerText();
-    assert.ok(brandText.includes('GIGA MostIQ'), `Бренд должен содержать GIGA MostIQ, получено: ${brandText}`);
-    assert.ok(brandText.includes('МостИк'), `Бренд должен содержать МостИк, получено: ${brandText}`);
+    const brandInfo = await page.evaluate(() => ({
+      hasEmblem: Boolean(document.querySelector('header.topbar .brand svg.brand-emblem')),
+      top: document.querySelector('header.topbar .brand .brand-corners .brand-corner-top')?.textContent?.trim() ?? '',
+      bottom: document.querySelector('header.topbar .brand .brand-corners .brand-corner-bottom')?.textContent?.trim() ?? '',
+      full: document.querySelector('header.topbar .brand')?.textContent ?? '',
+    }));
+    assert.ok(brandInfo.hasEmblem, 'В шапке отсутствует SVG-эмблема .brand-emblem');
+    assert.equal(brandInfo.top, 'Giga', `Верхний угол бренда должен быть Giga, получено: ${brandInfo.top}`);
+    assert.equal(brandInfo.bottom, 'MostIQ', `Нижний угол бренда должен быть MostIQ, получено: ${brandInfo.bottom}`);
+    assert.ok(!/ultra/i.test(brandInfo.full), `Бренд не должен содержать Ultra, получено: ${brandInfo.full}`);
 
     await page.locator('[data-testid="topbar-settings-gear"]').click();
     await page.waitForSelector('[data-testid="settings-modal"]', { state: 'visible', timeout: 5_000 });
     await page.keyboard.press('Escape');
     await page.waitForSelector('[data-testid="settings-modal"]', { state: 'detached', timeout: 5_000 });
 
+    const threadsTab = page.locator('[role="tab"]', { hasText: 'Треды' }).first();
+    if (await threadsTab.isVisible().catch(() => false)) {
+      await threadsTab.click();
+    } else {
+      const moreBtn = page.locator('[data-testid="nav-tabs-more"]');
+      if (await moreBtn.isVisible().catch(() => false)) {
+        await moreBtn.click();
+        await page.locator('[data-testid="nav-tabs-overflow-menu"] [role="menuitem"]', { hasText: 'Треды' }).first().click();
+      }
+    }
+    const allFilter = page.locator('[data-testid="thread-filter-tabs"] [data-filter="all"]').first();
+    if (await allFilter.isVisible().catch(() => false)) await allFilter.click();
+    await page.locator('[data-row-key="th1"] .rail-row__open, .thread-item .rail-row__open').first().click({ timeout: 15_000 });
+
     const sideTabs = await page.locator('[data-testid="side-panel"] [role="tab"]').allInnerTexts();
     assert.ok(sideTabs.some((t) => t.includes('Паспорт')), `Отсутствует вкладка Паспорт: ${JSON.stringify(sideTabs)}`);
     assert.ok(sideTabs.some((t) => t.includes('Чат с моделью')), `Отсутствует вкладка Чат с моделью: ${JSON.stringify(sideTabs)}`);
     assert.ok(!sideTabs.some((t) => t.includes('Настройки')), `В SidePanel не должно быть вкладки Настройки: ${JSON.stringify(sideTabs)}`);
+
+    // Вкладка «Чат с моделью»: композер прижат к низу панели, быстрые подсказки видны.
+    await page.locator('[data-testid="side-panel"] [role="tab"]', { hasText: 'Чат с моделью' }).first().click();
+    await page.waitForSelector('.ice-composer', { state: 'visible', timeout: 10_000 });
+    await page.waitForSelector('[data-testid="chat-input"]', { state: 'visible', timeout: 5_000 });
+    const geometry = await page.evaluate(() => {
+      const rect = (sel) => { const el = document.querySelector(sel); if (!el) return null; const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; };
+      return {
+        panel: rect('[data-testid="side-panel"]') ?? rect('.side-panel'),
+        messages: rect('[data-testid="chat-messages"]'),
+        composer: rect('.ice-composer'),
+        quick: document.querySelectorAll('.ice-quick-prompts .ice-prompt-chip').length,
+        quickVisible: Array.from(document.querySelectorAll('.ice-quick-prompts .ice-prompt-chip')).some((el) => el.getBoundingClientRect().height > 0),
+        topbarButtons: document.querySelectorAll('header.topbar button').length,
+      };
+    });
+    assert.ok(geometry.panel && geometry.composer, `Нет геометрии панели/композера: ${JSON.stringify(geometry)}`);
+    assert.ok(geometry.composer.bottom >= geometry.panel.bottom - 36, `Композер не прижат к низу панели: ${JSON.stringify(geometry)}`);
+    if (geometry.messages) assert.ok(geometry.composer.top >= geometry.messages.top, `Композер выше области сообщений: ${JSON.stringify(geometry)}`);
+    assert.ok(geometry.quick > 0 && geometry.quickVisible, `Быстрые подсказки (.ice-quick-prompts / .ice-chip) не видны: ${JSON.stringify(geometry)}`);
+    assert.equal(geometry.topbarButtons, 0, `После переключения вкладки в header.topbar появились <button>: ${geometry.topbarButtons}`);
 
     assert.deepEqual(pageErrors, [], `Обнаружены неперехваченные pageerror: ${pageErrors.join('; ')}`);
     console.log(`ui-smoke: PASS (port=${port}, topbarButtons=${topbarButtons}, sideTabs=${JSON.stringify(sideTabs)})`);

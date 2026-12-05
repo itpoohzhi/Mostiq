@@ -50,7 +50,8 @@ function useDialogFocusEscape(open: boolean, targetRef: RefObject<HTMLElement | 
 }
 
 export interface TopBarProfileMenuProps {
-  status: PresenceStatus;
+  /** null — статус ещё загружается (до ответа /presence/me). */
+  status: PresenceStatus | null;
   customStatus?: CustomStatusDto | null;
   userId?: string;
   meName: string;
@@ -186,8 +187,8 @@ export function TopBarProfileMenu({
         ref={detailsRef} className="topbar-profile-details" data-testid="status-menu" aria-disabled={disabled || undefined}
         onClickCapture={(e) => { if (disabled) { e.preventDefault(); e.stopPropagation(); } }}
       >
-        <summary ref={summaryRef} className="topbar-profile-summary" data-testid="status-menu-summary" aria-haspopup="menu" title={`${meLabel} · ${presenceStatusLabel(status)}`}>
-          <Avatar userId={userId || cleanMe || 'me'} name={cleanMe || 'Профиль'} size={24} status={status} />
+        <summary ref={summaryRef} className="topbar-profile-summary" data-testid="status-menu-summary" aria-haspopup="menu" title={`${meLabel} · ${status ? presenceStatusLabel(status) : 'Статус загружается…'}`}>
+          <Avatar userId={userId || cleanMe || 'me'} name={cleanMe || 'Профиль'} size={24} status={status ?? undefined} />
           <span className="topbar-me" data-testid="me-indicator">{meLabel}</span>
           {customLabel ? <span className="topbar-custom-status" data-testid="topbar-custom-status">{customLabel}</span> : null}
           <ChevronIcon size={12} aria-hidden />

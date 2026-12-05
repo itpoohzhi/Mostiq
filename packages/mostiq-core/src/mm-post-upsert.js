@@ -1,6 +1,7 @@
 // Чистый идемпотентный upsert/delete постов Mattermost в SQLite (posts, threads, posts_fts).
 import { syncPostReactionsSnapshot } from './reactions-store.js';
 import { str, num, lower, jsonText, preview } from './util.js';
+import { dropUnclosedMarkers } from './notification-dto.js';
 import { computeActivityAt } from './crt-eligibility.js';
 
 function parseRawPost(rawPost) {
@@ -25,6 +26,7 @@ function sanitizePostProps(raw, rootId) {
     ...(rootId ? { root_id: rootId } : {}),
     ...(Array.isArray(src.attachments) ? { attachments: src.attachments } : {}),
     ...(fromWebhook ? { from_webhook: true } : {}),
+    ...((src.from_bot === true || src.from_bot === 'true') ? { from_bot: true } : {}),
     ...(isBot ? { is_bot: true } : {}),
     ...(typeof src.override_username === 'string' && src.override_username.trim() ? { override_username: src.override_username.trim() } : {}),
     ...(typeof src.override_icon_url === 'string' && src.override_icon_url.trim() ? { override_icon_url: src.override_icon_url.trim() } : {}),
@@ -81,7 +83,7 @@ function syncPostFts(db, postId, threadId, messageLower) {
 }
 
 function upsertThreadOnNewPost(db, post, { unreadDelta, now, meId }) {
-  const title = preview(post.message, 120) || post.thread_id;
+  const title = dropUnclosedMarkers(preview(post.message, 120)) || post.thread_id;
   const ts = post.create_at || now;
   const replyTs = post.thread_id && post.id !== post.thread_id ? ts : 0;
   db.prepare(`

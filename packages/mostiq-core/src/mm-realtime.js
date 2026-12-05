@@ -4,6 +4,7 @@ import { readSecretFile } from './secret-store.js';
 import { assertSafeMmUrl, getMmSession, syncMmReadOnly } from './mm-session.js';
 import { upsertMmPost, deleteMmPost, markChannelViewed, normalizeMmPost } from './mm-post-upsert.js';
 import { handleRealtimeReactionEvent } from './mm-realtime-reactions.js';
+import { extractWebhookMeta, resolvePostActor } from './reply-meta.js';
 import { userDisplayName } from './normalize.js';
 import { emitNotification, isTruthyFlag } from './notifications.js';
 import { str, parseJson, clampInt } from './util.js';
@@ -239,11 +240,11 @@ export class MmRealtimeClient {
       threadId: res.thread_id, channelId: res.channel_id, postId: res.post_id, userId: norm.user_id,
       teamId: str(ch?.team_id || data.team_id), channelType: str(ch?.type || data.channel_type),
       channelName: str(ch?.resolved_display_name || ch?.display_name || ch?.name) || str(data.channel_display_name || data.channel_name).trim(),
-      threadTitle: str(tp?.title || th?.title),
-      authorName: userDisplayName(usr) || str(data.sender_name).replace(/^@/, '').trim(),
+      threadTitle: str(tp?.title || th?.title), root_id: norm.root_id,
+      authorName: resolvePostActor(norm, userDisplayName(usr) || str(data.sender_name).replace(/^@/, '').trim()),
       message: norm.message, attachments: Array.isArray(props.attachments) ? props.attachments : [],
       fileIds: parseJson(norm.file_ids_json, []), meId: this.#meId(),
-      isBot: isTruthyFlag(usr?.is_bot) || isTruthyFlag(props.is_bot) || isTruthyFlag(props.from_webhook), overrideIconUrl: str(props.override_icon_url),
+      isBot: isTruthyFlag(usr?.is_bot) || extractWebhookMeta(norm).is_bot, overrideIconUrl: str(props.override_icon_url),
       payload: { message: norm.message.slice(0, 400), create_at: norm.create_at },
     };
   }

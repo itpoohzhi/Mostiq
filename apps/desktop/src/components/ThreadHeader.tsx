@@ -25,6 +25,8 @@ export interface ThreadHeaderProps {
   pinned?: boolean; channelNotifyEnabled?: boolean; quoteAuthor?: string; quoteText?: string;
   onReload?: () => void; onNotice?: (message: string) => void; onUndoNotice?: UndoNoticeFn;
   scrolled?: boolean;
+  /** Имя собеседника для заголовка личной переписки. */
+  peerName?: string | null;
   customStatus?: CustomStatusDto | null;
 }
 
@@ -42,7 +44,8 @@ export default function ThreadHeader(props: ThreadHeaderProps) {
   }
 
   const locked = Boolean(passport.title_locked);
-  const title = displayThreadTitle({ passport_title: passport.title, is_dm: passport.is_dm });
+  const peerName = props.peerName ?? (passport as ExtendedPassport & { peer_name?: string | null }).peer_name ?? null;
+  const title = displayThreadTitle({ passport_title: passport.title, is_dm: passport.is_dm, peer_name: peerName });
   const fullTitle = normalizeThreadSubject(passport.title, { maxLen: 64, fallback: title }).full || title;
   const place = formatPlaceBadge(passport);
   const statusMeta = formatThreadStatusLabel(passport.status);

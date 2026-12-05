@@ -15,7 +15,7 @@ export function dropUnclosedMarkers(value) {
   if (link) text = text.slice(0, link.index);
   // Токенизация от длинного маркера к короткому сохраняет закрытые пары.
   const pending = new Map();
-  for (const match of maskCode(text).matchAll(/\*\*\*|\*\*|__|~~|`/g)) {
+  for (const match of maskCode(text).matchAll(/\*\*\*|\*\*|__|~~|`|\*|(?<!\w)_|_(?!\w)/g)) {
     const marker = match[0];
     if (pending.has(marker)) pending.delete(marker);
     else pending.set(marker, match.index);
@@ -46,7 +46,8 @@ function normalizeAttachments(rawAttachments) {
   const out = [];
   for (const item of rawAttachments) {
     const name = str(typeof item === 'string' ? item : item?.name ?? item?.filename).trim();
-    if (name) out.push({ name: sliceCodePoints(name, 160) });
+    const fields = Object.fromEntries(['pretext', 'title', 'text', 'fallback'].map((key) => [key, dropUnclosedMarkers(sliceCodePoints(item?.[key], MAX_BODY_CODE_POINTS))]).filter(([, value]) => value));
+    if (name || Object.keys(fields).length) out.push({ ...(name ? { name: sliceCodePoints(name, 160) } : {}), ...fields });
   }
   return out;
 }
@@ -56,11 +57,11 @@ function resolveReason(raw) {
   if (raw.is_mentioned === true || raw.isMentioned === true || src === 'mention' || src === 'mention_override') {
     return 'mention';
   }
-  if (src === 'alert' || src === 'alert_channel') return 'alert';
-  if (src === 'direct' || src === 'dm' || str(raw.channel_type ?? raw.channelType).toUpperCase() === 'D') {
+  if ([raw.kind, raw.reason, raw.decision_reason].some((v) => v === 'alert' || v === 'alert_channel')) return 'alert';
+  if (src === 'direct' || src === 'dm' || raw.is_dm === true || str(raw.channel_type ?? raw.channelType).toUpperCase() === 'D') {
     return 'direct';
   }
-  return 'thread';
+  return num(raw.reply_count ?? raw.replyCount, 0) >= 1 || raw.root_id ? 'thread' : 'message';
 }
 
 function resolveTitle(authorName, channelName) {
@@ -74,12 +75,13 @@ function resolveBody(raw, attachments, attachmentCount) {
   const msg = hasMsg
     ? str(raw.message).trim()
     : str(raw.text !== undefined ? raw.text : raw.body).trim();
-  if (msg) {
+  const slack = attachmentText(attachments);
+  if (msg || slack) {
     const suffix = attachmentCount > 0 ? ` · Вложения: ${attachmentCount}` : '';
-    return sliceCodePoints(`${msg}${suffix}`, MAX_BODY_CODE_POINTS);
+    return sliceCodePoints(`${[msg, slack].filter(Boolean).join('\n')}${suffix}`, MAX_BODY_CODE_POINTS);
   }
   if (attachments.length > 0) {
-    return sliceCodePoints(attachments.map((a) => a.name).join(', '), MAX_BODY_CODE_POINTS);
+    return sliceCodePoints(attachments.map((a) => a.name).filter(Boolean).join(', '), MAX_BODY_CODE_POINTS);
   }
   if (attachmentCount > 0) {
     return sliceCodePoints(`Вложения: ${attachmentCount}`, MAX_BODY_CODE_POINTS);
@@ -89,7 +91,7 @@ function resolveBody(raw, attachments, attachmentCount) {
 
 function resolveChannelName(raw, isDm, authorName) {
   const rawName = str(raw.channel_name ?? raw.channelName).trim();
-  return sliceCodePoints(isDm && authorName ? 'ЛС' : (rawName || (isDm ? 'ЛС' : '')), 120);
+  return sliceCodePoints(isDm ? (str(raw.peer_name ?? raw.peerName).trim() || rawName || authorName) : rawName, 120);
 }
 
 function resolveAttachmentCount(raw, attachments, fileIds) {
@@ -134,7 +136,7 @@ export function buildNotificationDto(raw = {}) {
   const postId = safeId(raw.post_id ?? raw.postId);
   const safeUserId = safeId(raw.user_id ?? raw.userId);
   const authorName = dropUnclosedMarkers(sliceCodePoints(str(raw.author_name ?? raw.authorName).trim(), 120));
-  const isDm = str(raw.channel_type ?? raw.channelType).toUpperCase() === 'D';
+  const isDm = raw.is_dm === true || ['direct', 'dm'].includes(raw.reason ?? raw.kind) || str(raw.channel_type ?? raw.channelType).toUpperCase() === 'D';
   const channelName = resolveChannelName(raw, isDm, authorName);
   const threadTitle = dropUnclosedMarkers(sliceCodePoints(str(raw.thread_title ?? raw.threadTitle).trim(), 200));
   const attachments = normalizeAttachments(raw.attachments);
@@ -148,10 +150,10 @@ export function buildNotificationDto(raw = {}) {
     thread_id: threadId || str(raw.thread_id ?? raw.threadId),
     channel_id: channelId || str(raw.channel_id ?? raw.channelId),
     post_id: postId,
-    user_id: safeUserId, avatar_url: safeUserId ? `/api/v1/users/${safeUserId}/avatar` : '',
+    user_id: safeUserId, avatar_url: (raw.is_bot ?? raw.isBot) ? safeIconUrl(raw.override_icon_url ?? raw.overrideIconUrl) : (safeUserId ? `/api/v1/users/${safeUserId}/avatar` : ''),
     is_bot: Boolean(raw.is_bot ?? raw.isBot), override_icon_url: safeIconUrl(raw.override_icon_url ?? raw.overrideIconUrl),
     click_channel: channelId ? { kind: 'channel', channel_id: channelId } : null,
-    is_dm: isDm,
+    is_dm: isDm, peer_name: isDm ? channelName : '', root_id: safeId(raw.root_id),
     channel_name: channelName,
     thread_title: threadTitle,
     author_name: authorName,
@@ -166,4 +168,9 @@ export function buildNotificationDto(raw = {}) {
     click: { kind: 'thread', team_id: teamId, channel_id: channelId, thread_id: threadId, post_id: postId },
   };
   return enforceByteBudget(dto);
+}
+
+// Slack fallback используется только при отсутствии содержательных полей.
+export function attachmentText(attachments) {
+  return attachments.map((a) => [a.pretext, a.title, a.text].filter(Boolean).join('\n') || a.fallback || '').filter(Boolean).join('\n');
 }

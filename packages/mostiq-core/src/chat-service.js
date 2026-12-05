@@ -183,9 +183,12 @@ export async function executeTurnLoop(deps, cfg, initialMessages, { mmUrl, turnD
         return { content: stepRes.content, steps: step, toolCalls: recordedCalls, toolResults: recordedResults, tokensIn, tokensOut };
       }
       loopMessages.push({ role: 'assistant', content: stepRes.content || '', tool_calls: stepRes.toolCalls.map((t) => ({ id: t.id, type: 'function', function: { name: t.name, arguments: jsonText(t.args, '{}') } })) });
-      for (const call of stepRes.toolCalls) onStep({ type: 'tool_call', step, ...call });
+      for (const call of stepRes.toolCalls) onStep({ type: 'tool_call', step, ...call, tool: call.name });
       const batch = runToolBatch(deps.db, stepRes.toolCalls, { mmUrl, toolCount, maxTools, recordedCalls, recordedResults });
-      for (const result of batch.toolMessages) onStep({ type: 'tool_result', step, ...result });
+      for (const result of batch.toolMessages) {
+        const name = stepRes.toolCalls.find((c) => c.id === result.tool_call_id)?.name;
+        onStep({ type: 'tool_result', step, ...result, name, tool: name, result: result.content });
+      }
       toolCount = batch.used;
       loopMessages.push(...batch.toolMessages);
     }

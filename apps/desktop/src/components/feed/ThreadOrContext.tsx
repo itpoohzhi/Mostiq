@@ -7,6 +7,7 @@ import DraftComposer from '../DraftComposer';
 import MessageFeed from '../MessageFeed';
 import ThreadHeader from '../ThreadHeader';
 import type { UndoNoticeFn } from '../menu/menuActions';
+import { resolveBotIdentity } from '../../lib/botIdentity';
 import { resolveCenterViewMode } from './centerMode';
 
 export interface ThreadOrContextProps {
@@ -105,7 +106,7 @@ export default function ThreadOrContext(props: ThreadOrContextProps) {
           aroundPostId={focusPostId} focusPostId={focusPostId} scrollNonce={props.scrollNonce}
           initialReplyTarget={props.pendingReplyTarget} onConsumeInitialReplyTarget={props.onConsumePendingReplyTarget}
           onSelectThread={props.onSelectThread} onOpenThread={props.onSelectThread}
-          onNotice={props.onNotice} onSent={props.onSent}
+          onNotice={props.onNotice} onSent={props.onSent} peerName={selectedThread?.peer_name}
         />
       </>
     );
@@ -118,7 +119,7 @@ export default function ThreadOrContext(props: ThreadOrContextProps) {
       <ThreadHeader
         passport={passport} isAlert={props.isAlert} isMuted={props.isMuted} enriching={props.enriching}
         rightPanelOpen={props.rightPanelOpen} postsCount={detail?.total_posts} lastIsMe={props.lastIsMe}
-        scrolled={feedScrolled} lastPostAt={lastMsg?.ts ?? selectedThread?.last_post_at}
+        scrolled={feedScrolled} peerName={selectedThread?.peer_name} lastPostAt={lastMsg?.ts ?? selectedThread?.last_post_at}
         needsReplyReason={detail?.needs_reply_reason ?? selectedThread?.needs_reply_reason} onTriage={props.onTriage}
         onSummarize={props.onSummarize} onOpenPassport={props.onOpenPassport}
         onSavePassport={props.onSavePassport} onExplain={props.onExplain} onOpenChannel={props.onOpenChannel} mmUrl={props.mmUrl}
@@ -139,7 +140,7 @@ export default function ThreadOrContext(props: ThreadOrContextProps) {
         onMarkNoReply={() => props.onTriage('no_reply_needed')} onLoadMore={props.onLoadMore}
         onReplyToPost={(post) => {
           if (!selectedId) return;
-          setReplyTarget({ postId: post.id, threadId: selectedId, author: post.author, excerpt: post.text.slice(0, 80) });
+          setReplyTarget({ postId: post.id, threadId: selectedId, author: resolveBotIdentity(post).isBot ? resolveBotIdentity(post).name : post.author, excerpt: post.text.slice(0, 80) });
           focusComposerInput();
         }}
         mentionContext={props.mentionContext} onNotice={props.onNotice} onScrolledChange={setFeedScrolled}

@@ -1,6 +1,8 @@
 // Уведомления: строгий приоритет @me -> 4-уровневый mute -> notify_enabled -> alert -> silent toast.
 import { decide } from './anti-noise.js';
 import { getMeta, setMeta } from './db.js';
+import { extractWebhookMeta, resolvePostActor } from './reply-meta.js';
+import { peerUserIdOf, peerNameOf } from './thread-identity.js';
 import { userDisplayName } from './normalize.js';
 import { buildNotificationDto, safeId } from './notification-dto.js';
 import { setTriage } from './triage.js';
@@ -79,7 +81,7 @@ export function mapEvent(row) {
     sound: num(row.sound), suppressed: num(row.suppressed), decision: parseJson(row.decision_json, null),
     debounce_key: str(row.debounce_key), created_at: num(row.created_at), acted_at: num(row.acted_at), action: str(row.action),
     schema_version: dto.schema_version, title: dto.title, body: dto.body,
-    channel_name: dto.channel_name, thread_title: dto.thread_title, author_name: dto.author_name,
+    peer_name: dto.peer_name, is_dm: dto.is_dm, reply_count: dto.reply_count, root_id: dto.root_id, channel_name: dto.channel_name, thread_title: dto.thread_title, author_name: dto.author_name,
     attachments: dto.attachments, attachment_count: dto.attachment_count,
     reason: dto.reason, priority: dto.priority, play_sound: Boolean(dto.play_sound),
     default_silent: Boolean(dto.default_silent),
@@ -94,24 +96,25 @@ export function mapEvent(row) {
 }
 
 function buildEnrichedPayload(db, input, { id, ctx, postId, decision, playSound, now }) {
-  const ch = ctx.channelId ? db.prepare('SELECT id, team_id, type, name, display_name, resolved_display_name FROM channels WHERE id = ?').get(ctx.channelId) : null;
+  const ch = ctx.channelId ? db.prepare('SELECT * FROM channels WHERE id = ?').get(ctx.channelId) : null;
   const th = ctx.threadId ? db.prepare('SELECT id, title, reply_count FROM threads WHERE id = ?').get(ctx.threadId) : null;
   const tp = ctx.threadId ? db.prepare('SELECT title FROM thread_passports WHERE thread_id = ?').get(ctx.threadId) : null;
   const usr = ctx.userId ? db.prepare('SELECT id, username, first_name, last_name, nickname, display_name, is_bot FROM users WHERE id = ?').get(ctx.userId) : null;
-  const post = postId ? db.prepare('SELECT message, file_ids_json, props_json FROM posts WHERE id = ?').get(postId) : null;
+  const post = postId ? db.prepare('SELECT message, type, file_ids_json, props_json FROM posts WHERE id = ?').get(postId) : null;
   const postProps = parseJson(post?.props_json, {});
   const extra = input.payload && typeof input.payload === 'object' ? input.payload : {};
   const dto = buildNotificationDto({
     id, thread_id: ctx.threadId, channel_id: ctx.channelId, post_id: postId,
     user_id: ctx.userId, is_bot: input.isBot !== undefined || input.is_bot !== undefined
       ? isTruthyFlag(input.isBot !== undefined ? input.isBot : input.is_bot)
-      : isTruthyFlag(usr?.is_bot) || isTruthyFlag(postProps?.is_bot) || isTruthyFlag(postProps?.from_webhook),
+      : isTruthyFlag(usr?.is_bot) || extractWebhookMeta(post).is_bot,
     override_icon_url: str(input.overrideIconUrl ?? input.override_icon_url ?? postProps?.override_icon_url).trim(),
     team_id: str(input.teamId ?? input.team_id ?? ch?.team_id),
     channel_type: str(input.channelType ?? input.channel_type ?? ch?.type),
     channel_name: str(input.channelName ?? input.channel_name).trim() || str(ch?.resolved_display_name || ch?.display_name || ch?.name),
     thread_title: str(input.threadTitle ?? input.thread_title).trim() || str(tp?.title || th?.title),
-    author_name: str(input.authorName ?? input.author_name).trim() || userDisplayName(usr),
+    author_name: resolvePostActor(post, str(input.authorName ?? input.author_name).trim() || userDisplayName(usr)),
+    peer_name: input.peer_name ?? peerNameOf(db, ch, peerUserIdOf(ch, str(input.meId || getMeta(db, 'me_user_id')))), root_id: input.root_id ?? postProps.root_id,
     message: input.message !== undefined ? input.message : (extra.message !== undefined ? extra.message : (post?.message ?? '')),
     attachments: input.attachments ?? extra.attachments ?? postProps?.attachments ?? [],
     file_ids: input.fileIds ?? input.file_ids ?? extra.file_ids ?? parseJson(post?.file_ids_json, []),

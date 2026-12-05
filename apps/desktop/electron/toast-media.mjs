@@ -32,6 +32,7 @@ export function resolveToastAvatarPath(event) {
     data.override_icon_url ?? data.overrideIconUrl ?? base.override_icon_url ?? base.overrideIconUrl,
   );
   if (overrideHref) return `/media/proxy-icon?url=${encodeURIComponent(overrideHref)}`;
+  if (data.is_bot === true || data.isBot === true || base.is_bot === true || base.isBot === true) return '';
   const rawUserId = data.user_id ?? data.userId ?? base.user_id ?? base.userId;
   const userId = typeof rawUserId === 'string' ? rawUserId.trim() : '';
   if (userId && SAFE_USER_ID_RE.test(userId)) {
@@ -69,4 +70,10 @@ export async function fetchToastAvatarDataUrl(client, event, { timeoutMs = 1200 
   } finally {
     if (timer) clearTimeout(timer);
   }
+}
+
+// Содержимое Slack-вложений проходит тот же безопасный Markdown-рендер, что и message.
+export function toastAttachmentText(data) {
+  const attachments = data.attachments ?? data.props?.attachments;
+  return (Array.isArray(attachments) ? attachments : []).map((a) => [a?.pretext, a?.title, a?.text].filter((v) => typeof v === 'string' && v.trim()).join('\n') || a?.fallback || '').filter(Boolean).join('\n');
 }

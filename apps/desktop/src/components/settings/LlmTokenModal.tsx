@@ -9,10 +9,14 @@ export const LLM_PRESETS = [
   { label: 'Local 1234', url: 'http://127.0.0.1:1234/v1', model: '', provider: 'openai' },
 ];
 export const LlmTokenContext = createContext<() => void>(() => {});
-export function LlmTokenButton({ available, reason }: { available: boolean; reason?: string | null }) {
+export function LlmTokenButton({ available, reason, inTopBar = false }: { available: boolean; reason?: string | null; inTopBar?: boolean }) {
   const open = useContext(LlmTokenContext);
-  return !available && (reason === 'LLM_TOKEN_MISSING' || reason === 'LLM_AUTH_ERROR')
-    ? <button type="button" onClick={open}>Задать токен LLM</button> : null;
+  if (available || (reason !== 'LLM_TOKEN_MISSING' && reason !== 'LLM_AUTH_ERROR')) return null;
+  // В верхней панели нет <button> (инвариант header.topbar button === 0) — ролевой span
+  return inTopBar
+    ? <span role="button" tabIndex={0} className="topbar-llm-token-btn" onClick={open}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } }}>Задать токен LLM</span>
+    : <button type="button" onClick={open}>Задать токен LLM</button>;
 }
 interface Props {
   onClose: () => void; onSaved: (settings: LlmSettings) => void | Promise<void>;
