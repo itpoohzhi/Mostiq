@@ -1,6 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readGenericPassword } from '../src/keychain-darwin.js';
+import { readGenericPassword, writeGenericPassword } from '../src/keychain-darwin.js';
+
+test('writeGenericPassword: ошибка execFile не утекает секрет через message/cmd/JSON', async () => {
+  const leaky = Object.assign(
+    new Error('Command failed: security add-generic-password -U -s https://gw -a mostiq -w SENTINEL_TOKEN\nerr'),
+    { code: 1, cmd: 'security add-generic-password -U -s https://gw -a mostiq -w SENTINEL_TOKEN' },
+  );
+  await assert.rejects(
+    () => writeGenericPassword(
+      { service: 'https://gw', account: 'mostiq', secret: 'SENTINEL_TOKEN' },
+      { platform: 'darwin', execFile: (_b, _a, _o, cb) => cb(leaky) },
+    ),
+    (err) => {
+      assert.equal(err.message, 'Failed to write generic password to macOS Keychain');
+      assert.equal(err.cmd, undefined);
+      assert.ok(!JSON.stringify(err).includes('SENTINEL_TOKEN'));
+      assert.ok(!String(err.message).includes('SENTINEL_TOKEN'));
+      return true;
+    },
+  );
+});
 
 test('на не-darwin платформе сразу возвращает null без вызова execFile', async () => {
   let called = false;

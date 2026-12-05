@@ -61,13 +61,26 @@ function accountArgs(account) {
   return account === null || account === undefined ? [] : ['-a', assertSafeArg(account, 'account')];
 }
 
+// Санитизация ошибки execFile: в err.message/cmd/stderr может быть полный argv (включая `-w <secret>`).
+// Сохраняем только безопасные скалярные поля, нужные для ветвления (exit 44 и т.п.).
+function sanitizeExecError(err) {
+  const safe = new Error('security command failed');
+  if (err && typeof err === 'object') {
+    if (typeof err.code === 'number' || typeof err.code === 'string') safe.code = err.code;
+    if (typeof err.status === 'number') safe.status = err.status;
+    if (typeof err.killed === 'boolean') safe.killed = err.killed;
+    if (typeof err.signal === 'string') safe.signal = err.signal;
+  }
+  return safe;
+}
+
 function runExecFile(execFileFn, file, args, options) {
   return new Promise((resolve, reject) => {
     let settled = false;
     const done = (err, stdout) => {
       if (settled) return;
       settled = true;
-      if (err) reject(err);
+      if (err) reject(sanitizeExecError(err));
       else resolve({ stdout: typeof stdout === 'string' ? stdout : String(stdout ?? '') });
     };
     try {
@@ -137,12 +150,17 @@ export async function writeGenericPassword(
   if (typeof execFile !== 'function') {
     throw new TypeError('execFile must be a function');
   }
-  await runExecFile(
-    execFile,
-    'security',
-    ['add-generic-password', '-U', '-s', safeService, '-a', safeAccount, '-w', secret],
-    { shell: false, timeout: SECURITY_TIMEOUT_MS },
-  );
+  try {
+    await runExecFile(
+      execFile,
+      'security',
+      ['add-generic-password', '-U', '-s', safeService, '-a', safeAccount, '-w', secret],
+      { shell: false, timeout: SECURITY_TIMEOUT_MS },
+    );
+  } catch {
+    // Исходная ошибка не пробрасывается: в ней может быть argv с секретом.
+    throw new Error('Failed to write generic password to macOS Keychain');
+  }
   return true;
 }
 
