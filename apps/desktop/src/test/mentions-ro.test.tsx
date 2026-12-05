@@ -29,6 +29,7 @@ function setupFetch(): void {
     if (url.startsWith('/api/v1/channels/dm-2/threads')) return json({ threads: [inboxThread] });
     if (url === '/api/v1/channels') return json({ channels: [{ id: 'dm-2', display_name: 'Андрей Пронин', type: 'D' }], categories: [] });
     if (url.startsWith('/api/v1/inbox')) return json({ threads: [inboxThread], total: 1, has_more: false });
+    if (url.startsWith('/api/users/')) return ({ ok: false, status: 404, text: async () => '' }) as Response;
     throw new Error(`unexpected fetch: ${url}`);
   });
   vi.stubGlobal('fetch', fetchSpy);
@@ -36,7 +37,7 @@ function setupFetch(): void {
 
 function expectNoMmNetwork(): void {
   for (const call of fetchSpy.mock.calls) {
-    expect(String(call[0])).toMatch(/^\/api\/v1\//);
+    expect(String(call[0])).toMatch(/^\/api\/(?:v1\/|users\/)/);
     expect(String(call[0])).not.toContain('/api/v4/');
     const init = call[1] as { method?: string } | undefined;
     expect(init?.method ?? 'GET').toBe('GET');

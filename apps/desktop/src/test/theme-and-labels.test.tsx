@@ -133,7 +133,7 @@ describe('themes, sidebar modes, message alignment, XSS safety & read-only menus
     expect([postItems.length > 0, threadItems.length > 0]).toEqual([true, true]);
     expect(postItems.some((e) => e.id === 'post-react-menu')).toBe(true);
     for (const e of [...postItems, ...threadItems]) expect(`${e.id} ${e.label}`).not.toMatch(forbiddenRe);
-    expect([displayChannelLabel({ channel_name: 'u_alpha123__u_beta456', is_dm: true }), displayAuthorLabel('xyz9876543210xyz9876543210'), displayThreadTitle({ title: 'u_alpha123__u_beta456', is_dm: true })]).toEqual(['Личные сообщения', 'Участник', 'Личный диалог']);
+    expect([displayChannelLabel({ channel_name: 'u_alpha123__u_beta456', is_dm: true }), displayAuthorLabel('xyz9876543210xyz9876543210'), displayThreadTitle({ title: 'u_alpha123__u_beta456', is_dm: true })]).toEqual(['Личные сообщения', '', 'Личная переписка']);
     expect([formatThreadStatusLabel('needs_reply'), formatCoreStatusLabel('ready')]).toEqual([{ label: 'Требует ответа', tone: 'wait' }, { label: 'Ядро: работает', tone: 'success' }]);
     const writeText = vi.fn().mockResolvedValue(undefined); const openExternalSafe = vi.fn().mockResolvedValue({ ok: true });
     Object.assign(navigator, { clipboard: { writeText } }); (window as unknown as { mostiq?: unknown }).mostiq = { openExternalSafe };
@@ -145,5 +145,14 @@ describe('themes, sidebar modes, message alignment, XSS safety & read-only menus
     await waitFor(() => expect(screen.getByTestId('mm-send-status').textContent).toContain('Черновик скопирован'));
     expect(writeText).toHaveBeenCalledWith('Ответил по сборке');
     expect(openExternalSafe).toHaveBeenCalledWith('https://mm.example.test/_redirect/pl/t-42');
+  });
+
+  it('переключает раскладку сообщений (compact_slack / card_top) и схлопывание ботов (bot_collapse)', async () => {
+    installMockBridge();
+    render(<SettingsHarness coreReady={false} />);
+    fireEvent.click(screen.getByTestId('knob-message-layout-card_top'));
+    expect(document.documentElement.dataset.messageLayout).toBe('card_top');
+    fireEvent.click(screen.getByTestId('knob-bot-collapse'));
+    expect(document.documentElement.dataset.botCollapse).toBe('false');
   });
 });

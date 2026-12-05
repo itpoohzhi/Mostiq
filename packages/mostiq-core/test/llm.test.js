@@ -5,6 +5,8 @@ import { setManualTitle, getPassport } from '../src/passport.js';
 import { seededDb, llmReply, T0 } from './helpers.js';
 
 const NOW = T0 + 1_000_000;
+// Герметичность: без реального DNS (дефолт — Cloud.ru) и без обращения к macOS Keychain (platform: linux).
+const HERMETIC = { lookupImpl: async () => [{ address: '1.1.1.1', family: 4 }], tokenDeps: { platform: 'linux' } };
 
 test('egress policy: loopback и https разрешены, небезопасные схемы и приватный http запрещены', () => {
   assert.equal(assertLoopback('http://127.0.0.1:1234/v1').hostname, '127.0.0.1');
@@ -36,7 +38,7 @@ test('клиент бьёт только в /v1/chat/completions на loopback',
 test('enrich применяет заголовок, если он не заблокирован', async (t) => {
   const ctx = seededDb();
   t.after(ctx.close);
-  const client = createLlmClient({ fetchImpl: llmReply({ title: 'Сборка падает на линковке', gist: 'CI не собирается', pain_points: ['нет логов'], status: 'triaged', next_steps: ['почистить кэш'] }) });
+  const client = createLlmClient({ ...HERMETIC, fetchImpl: llmReply({ title: 'Сборка падает на линковке', gist: 'CI не собирается', pain_points: ['нет логов'], status: 'triaged', next_steps: ['почистить кэш'] }) });
   const result = await enrichThread(ctx.db, 'p1', { client, now: NOW });
   assert.equal(result.title_applied, true);
   assert.equal(result.title_protected, false);
@@ -52,7 +54,7 @@ test('ручной заголовок защищён: возвращается s
   const ctx = seededDb();
   t.after(ctx.close);
   setManualTitle(ctx.db, 'p1', 'Мой ручной заголовок', { now: NOW });
-  const client = createLlmClient({ fetchImpl: llmReply({ title: 'LLM заголовок', gist: 'суть', pain_points: ['боль'] }) });
+  const client = createLlmClient({ ...HERMETIC, fetchImpl: llmReply({ title: 'LLM заголовок', gist: 'суть', pain_points: ['боль'] }) });
   const result = await enrichThread(ctx.db, 'p1', { client, now: NOW + 1 });
   assert.equal(result.title_applied, false);
   assert.equal(result.title_protected, true);

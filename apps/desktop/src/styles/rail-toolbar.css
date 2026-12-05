@@ -1,0 +1,91 @@
+/* REQ-07 (ux-contracts §8): одна строка CRT + Все/Непрочитанные/Избранные без переноса.
+   Только токены; специфичность подобрана так, чтобы перекрыть states.css/ux-v8.css. */
+
+/* §8.1 Тулбар */
+[data-testid="crt-toolbar"] {
+  display: flex; flex-direction: row; flex-wrap: nowrap; align-items: center; gap: var(--space-1);
+  height: var(--thread-head-h); box-sizing: border-box; padding: 0 var(--space-2); min-width: 0;
+  background: var(--crt-toolbar-bg); border-bottom: 1px solid var(--rail-border);
+  container-type: inline-size; container-name: crt;
+}
+
+/* CRT-тоггл */
+[data-testid="crt-toolbar"] [data-testid="threads-mode-toggle"] {
+  height: 24px; min-height: 24px; width: auto; padding: 0 6px; display: inline-flex; align-items: center; gap: 4px;
+  border-radius: var(--radius-control); flex-shrink: 0; font-size: 11px; font-weight: 600; letter-spacing: .02em;
+  background: transparent; color: var(--rail-text-muted); border: 1px solid var(--crt-toolbar-border); cursor: pointer;
+}
+[data-testid="crt-toolbar"] [data-testid="threads-mode-toggle"]:hover {
+  background: var(--rail-hover); color: var(--rail-text);
+}
+[data-testid="crt-toolbar"] [data-testid="threads-mode-toggle"][aria-pressed="true"] {
+  background: var(--rail-segment-active-bg); color: var(--accent-text); border-color: var(--rail-border);
+  box-shadow: var(--rail-segment-shadow);
+}
+
+/* Сегмент-контрол */
+[data-testid="crt-toolbar"] [data-testid="thread-filter-tabs"], .thread-seg {
+  display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 2px; height: 26px; padding: 2px;
+  box-sizing: border-box; border-radius: 6px; background: var(--rail-segment-bg);
+  border: 0; flex: 0 1 auto; min-width: 0;
+}
+
+/* Вкладка */
+[data-testid="crt-toolbar"] .thread-seg__btn[role="tab"],
+[data-testid="crt-toolbar"] [data-testid="thread-filter-tabs"] > button[role="tab"] {
+  display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 6px; border: 0; border-radius: 4px;
+  font-size: 11px; line-height: 22px; white-space: nowrap; flex-shrink: 0; cursor: pointer;
+  background: transparent; color: var(--rail-text-secondary); font-weight: 500; box-shadow: none;
+}
+[data-testid="crt-toolbar"] .thread-seg__btn[role="tab"]:hover,
+[data-testid="crt-toolbar"] [data-testid="thread-filter-tabs"] > button[role="tab"]:hover:not(:disabled) {
+  background: var(--rail-hover); color: var(--rail-text); box-shadow: none;
+}
+[data-testid="crt-toolbar"] .thread-seg__btn[role="tab"][aria-selected="true"],
+[data-testid="crt-toolbar"] [data-testid="thread-filter-tabs"] > button[role="tab"][aria-selected="true"] {
+  background: var(--rail-segment-active-bg); color: var(--rail-text); font-weight: 600;
+  box-shadow: var(--rail-segment-shadow);
+}
+.thread-seg__icon { width: 14px; height: 14px; flex-shrink: 0; display: none; }
+
+/* Меню */
+[data-testid="crt-toolbar"] [data-testid="threads-menu"] {
+  margin-left: auto; flex-shrink: 0; width: 24px; height: 24px; color: var(--rail-text-muted);
+}
+[data-testid="crt-toolbar"] [data-testid="threads-menu"]:hover,
+[data-testid="crt-toolbar"] [data-testid="threads-menu"][aria-expanded="true"] {
+  background: var(--rail-hover); color: var(--rail-text);
+}
+
+/* Бейдж непрочитанных (переопределяет .badge{align-self:flex-start}) */
+[data-testid="crt-toolbar"] [data-testid="thread-filter-unread-count"], .thread-seg__badge {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px;
+  box-sizing: border-box; border-radius: 8px; font-size: 10px; font-weight: 700; line-height: 16px;
+  font-variant-numeric: tabular-nums; white-space: nowrap; flex-shrink: 0; align-self: center;
+  background: var(--rail-badge-bg); color: var(--rail-badge-fg);
+}
+
+/* Focus-visible: единое кольцо */
+[data-testid="crt-toolbar"] [data-testid="threads-mode-toggle"]:focus-visible,
+[data-testid="crt-toolbar"] .thread-seg__btn[role="tab"]:focus-visible,
+[data-testid="crt-toolbar"] [data-testid="thread-filter-tabs"] > button[role="tab"]:focus-visible,
+[data-testid="crt-toolbar"] [data-testid="threads-menu"]:focus-visible {
+  outline: 2px solid var(--rail-focus-ring); outline-offset: 1px;
+}
+
+/* §8.3 Адаптив без переноса: сначала «Избранные» → иконка, затем CRT → иконка */
+@container crt (max-width: 309px) {
+  .thread-seg__btn[data-filter="favorites"] .thread-seg__icon { display: inline-block; }
+  .thread-seg__btn[data-filter="favorites"] .thread-seg__label {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+}
+@container crt (max-width: 269px) {
+  [data-testid="threads-mode-toggle"] .crt-toggle__label {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-testid="crt-toolbar"] * { transition: none; animation: none; }
+}

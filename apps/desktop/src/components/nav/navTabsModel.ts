@@ -22,6 +22,7 @@ export interface BuildNavItemsArgs {
   onChange: (tab: TabKey) => void;
   onToggleChannels?: () => void;
   onOpenSearch?: () => void;
+  onOpenFeed?: () => void;
 }
 
 /** Порядок: Каналы (№0) -> TABS (первый с разделителем) -> Поиск (с разделителем). */
@@ -29,6 +30,7 @@ export function buildNavItems(args: BuildNavItemsArgs): NavItem[] {
   const { value, navMode, onChange, onToggleChannels, onOpenSearch } = args;
   const hasChannels = Boolean(onToggleChannels);
   const items: NavItem[] = [];
+  if (args.onOpenFeed) items.push({ key: 'feed', label: 'Лента', isDividerBefore: false, isChannels: false, active: navMode === 'feed', testId: 'nav-tab-feed', onSelect: args.onOpenFeed });
   if (onToggleChannels) {
     items.push({
       key: 'channels',

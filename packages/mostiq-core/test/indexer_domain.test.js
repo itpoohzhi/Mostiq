@@ -37,7 +37,7 @@ function mmFixture(posts, calls) {
 
 async function workerPage(commitIndexer, options = {}) {
   return runWorkerChannelStep({
-    runId: 'run-test', mmUrl: MM_URL, token: 'test', cursor: { channel_id: CHANNEL, phase: 'idle' },
+    cutoffAt: 0, runId: 'run-test', mmUrl: MM_URL, token: 'test', cursor: { channel_id: CHANNEL, phase: 'idle' },
     budgets: { maxPagesPerCycle: 8, perPage: 60, softCapMs: 45_000, pacingMs: 120, overlapMs: 21_600_000 },
     pacing: false, ...options,
     commitPage: async (msg) => {

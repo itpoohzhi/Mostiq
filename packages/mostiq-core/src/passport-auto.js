@@ -1,11 +1,8 @@
 // Авто-построение базового паспорта треда и человекочитаемого имени DM-канала без ожидания ручного ввода.
+import { RAW_DM_RE, isRawId, safeAuthorLabel } from './author-label.js';
 import { userDisplayName } from './normalize.js';
 import { formatThreadSubject } from './thread-subject.js';
 import { num, preview, str } from './util.js';
-
-const RAW_DM_RE = /^\S+__\S+$/;
-const RAW_MM_ID_RE = /^[a-z0-9]{26}$/;
-const isRawId = (v) => !v || RAW_DM_RE.test(v) || RAW_MM_ID_RE.test(v);
 
 export function hasUsersTable(db) {
   if (!db) return false;
@@ -40,8 +37,8 @@ function collectParticipants(posts, threadAuthorLabel = '') {
   const seen = new Set();
   const list = [];
   for (const p of posts) {
-    const name = str(p.author_name || p.author || p.user_id);
-    if (isRawId(name) || seen.has(name)) continue;
+    const name = safeAuthorLabel(p.author_name || p.author);
+    if (!name || seen.has(name)) continue;
     seen.add(name);
     list.push(name);
   }
@@ -56,7 +53,7 @@ function collectAutoPoints(posts) {
     const txt = preview(p?.message, 120);
     if (!txt || seen.has(txt)) return;
     seen.add(txt);
-    const author = str(p?.author_name || p?.author || '');
+    const author = safeAuthorLabel(p?.author_name || p?.author);
     out.push(author ? `${author}: ${txt}` : txt);
   };
   if (posts.length) add(posts[0]);
@@ -94,8 +91,8 @@ export function buildAutoPassport(db, thread, channel, posts, {
   const lastPost = posts[posts.length - 1] || null;
   const lastUid = lastPost ? str(lastPost.user_id) : '';
   const lastIsMe = Boolean(lastUid && (lastUid === 'me' || (meId && lastUid === meId)));
-  const lastAuthor = str(lastPost?.author_name || threadAuthorLabel);
-  const firstAuthor = str(firstPost?.author_name || threadAuthorLabel);
+  const lastAuthor = safeAuthorLabel(lastPost?.author_name || threadAuthorLabel);
+  const firstAuthor = safeAuthorLabel(firstPost?.author_name || threadAuthorLabel);
   const participants = collectParticipants(posts, threadAuthorLabel);
 
   const autoGist = !firstPost

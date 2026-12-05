@@ -11,7 +11,7 @@ test('CRT исключает reply_count = 0, включает reply_count = 1; 
 
   // p6 в seededDb — корневой пост в c_dm без ответов (reply_count = 0).
   const threadsInbox = buildInbox(ctx.db, { tab: 'threads', now: T0 + 1_000_000 });
-  assert.ok(threadsInbox.items.some((item) => item.thread_id === 'p6'));
+  assert.equal(threadsInbox.items.some((item) => item.thread_id === 'p6'), false);
 
   const allThreadsInbox = buildInbox(ctx.db, { tab: 'all_threads', now: T0 + 1_000_000 });
   assert.ok(allThreadsInbox.items.some((item) => item.thread_id === 'p6'));

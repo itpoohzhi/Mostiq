@@ -289,7 +289,7 @@ test('W06: ingest materializes thread_reply_state with source=import and tab=thr
   const trs1 = db.prepare('SELECT needs_reply, source FROM thread_reply_state WHERE thread_id = ?').get('p1');
   assert.deepEqual([trs1.needs_reply, trs1.source], [1, 'import']);
   const fb = buildInbox(db, { tab: 'threads', now: 500 });
-  assert.deepEqual([fb.crt_fallback_local, fb.crt_source, fb.items.map((i) => i.thread_id)], [true, 'local_fallback', ['p2', 'p1']]);
+  assert.deepEqual([fb.crt_fallback_local, fb.crt_source, fb.items.map((i) => i.thread_id)], [true, 'local_fallback', ['p2']]);
   db.prepare('INSERT INTO mm_crt_threads(thread_id,channel_id,root_post_id,reply_count,is_following,last_reply_at,last_post_at,activity_at) VALUES(?,?,?,?,?,?,?,?)').run('p2', 'c1', 'p2', 1, 1, 300, 300, 300);
   const crt = buildInbox(db, { tab: 'threads', now: 500 });
   assert.deepEqual([crt.crt_fallback_local, crt.crt_source, crt.items.map((i) => i.thread_id)], [false, 'mm_crt_threads', ['p2']]);

@@ -76,6 +76,9 @@
 .passport-link-blocked { color: var(--text-muted); text-decoration: line-through; }
 .tag-list { display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .tag { padding: 2px var(--space-2); border-radius: var(--radius-pill); background: var(--badge-neutral-bg); color: var(--badge-neutral-fg); font-size: 12px; }
+button.tag.tag--clickable { min-height: 0; border: 1px solid transparent; font-family: inherit; line-height: inherit; cursor: pointer; }
+button.tag.tag--clickable:hover:not(:disabled) { background: var(--surface-active); color: var(--text-link); border-color: var(--border-default); }
+button.tag.tag--clickable:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
 
 .channel-tree { display: flex; flex-direction: column; gap: 2px; }
 /* AD-001: скоуп (0,2,0) перебивает базовый button (0,0,1); hover (0,3,0) >= button:hover:not(:disabled) (0,2,1). */
@@ -97,6 +100,7 @@
 /* AD-001: (0,4,0) перебивает .thread-list .thread-title (0,2,0) из states.css; rail-токены вместо тёмных text-токенов. */
 .thread-list .channel-tree-row.is-unread .channel-item__name { font-weight: 700; color: var(--rail-active-fg, var(--rail-text)); }
 .channel-unread-pill { background: var(--accent-primary); color: var(--text-inverse); border-radius: var(--radius-pill); padding: 0 6px; font-size: 11px; font-weight: 700; margin-left: auto; }
+.channel-unread-pill--mention { background: var(--mention-bg, var(--accent-primary)); color: var(--mention-fg, var(--text-inverse)); }
 .channel-draft-icon { display: inline-flex; color: var(--status-warning); margin-left: var(--space-1); }
 
 .settings-panel { display: flex; flex-direction: column; gap: var(--space-3); }

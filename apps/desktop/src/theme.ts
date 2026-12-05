@@ -1,7 +1,12 @@
 import uiPresets from '../../../packages/mostiq-core/src/ui-presets.json';
+import { isRailOverrideAllowed } from './lib/railOverrideGuard';
 
 export type UiTheme = 'mattermost-denim' | 'mattermost-quartz' | 'mattermost-onyx' | 'sber-corporate' | 'telegram-classic';
 export type UiThemeInput = UiTheme | 'mattermost' | 'sber';
+export type MessageLayout = 'compact_slack' | 'card_top';
+/** Режим обоев ленты: серый пастельный спектр, пастель темы или без рисунка. */
+export type WallpaperMode = 'gray' | 'theme' | 'sage' | 'sand' | 'lavender' | 'sky' | 'off';
+const WALLPAPER_MODES: readonly WallpaperMode[] = uiPresets.wallpaperModes as readonly WallpaperMode[];
 export const DEFAULT_UI_THEME = uiPresets.defaultPresetId as UiTheme;
 export const THEME_STORAGE_KEY = 'mostiq_theme';
 export const APPEARANCE_STORAGE_KEY = 'mostiq_appearance';
@@ -13,6 +18,9 @@ export interface AppearanceInput {
   bubble_radius?: unknown;
   bubble_tails?: unknown;
   contrast?: unknown;
+  message_layout?: unknown;
+  bot_collapse?: unknown;
+  wallpaper_mode?: unknown;
   overrides?: unknown;
 }
 type OverrideKeysRef = { current: Set<string> | null } | Set<string>;
@@ -39,7 +47,7 @@ function validatedOverrides(value: unknown): Record<string, string> {
   for (const [key, raw] of Object.entries(value)) {
     if (!overrideKeys.includes(key) || typeof raw !== 'string') continue;
     const normalized = raw.trim();
-    if (!normalized || normalized.length > 64 || !/^[\x20-\x7e]+$/.test(normalized) || invalidOverrideValue.test(normalized)) continue;
+    if (!normalized || normalized.length > 64 || !/^[\x20-\x7e]+$/.test(normalized) || invalidOverrideValue.test(normalized) || !isRailOverrideAllowed(key, normalized)) continue;
     const range = lengthRanges[key];
     if (!range) {
       result[key] = normalized.toLowerCase();
@@ -70,6 +78,8 @@ export function applyAppearance(theme: UiThemeInput, appearance?: AppearanceInpu
   dataset.bubbleRadius = pick(source.bubble_radius, uiPresets.bubbleRadii, bundle.bubble_radius);
   dataset.bubbleTail = String(typeof source.bubble_tails === 'boolean' ? source.bubble_tails : bundle.bubble_tails);
   dataset.contrast = pick(source.contrast, uiPresets.contrasts, bundle.contrast);
+  dataset.messageLayout = pick(source.message_layout, uiPresets.messageLayouts, bundle.message_layout);
+  dataset.wallpaper = pick(source.wallpaper_mode, WALLPAPER_MODES, 'gray');
   const previous = prevOverrideKeysRef instanceof Set ? prevOverrideKeysRef : prevOverrideKeysRef?.current;
   for (const key of new Set([...overrideKeys, ...(previous ?? [])])) style.removeProperty(key);
   previous?.clear();

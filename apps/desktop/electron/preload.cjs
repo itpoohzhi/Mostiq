@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 const CH = Object.freeze({
   request: 'mm:request',
+  requestBinary: 'mm:request-binary',
   status: 'mm:status',
   toast: 'mm:toast',
   event: 'mm:event',
@@ -33,20 +34,23 @@ function subscribe(callback) {
   return () => ipcRenderer.removeListener(CH.event, listener);
 }
 
-// AD-001: в Main уходит ТОЛЬКО { thread_id, text }; доверенные метки канала/получателя
+// AD-001: в Main уходят только идентификаторы цели и текст; доверенные метки канала/получателя
 // вычисляет ядро по SQLite (POST /mm/send/prepare), секреты рендереру недоступны.
 function sendPayload(payload) {
   const source = payload && typeof payload === 'object' ? payload : {};
   const threadId = String(source.thread_id || '').slice(0, 128);
+  const replyToPostId = String(source.reply_to_post_id || '').slice(0, 128);
+  const text = String(source.text || '').slice(0, 16000);
   if (threadId) {
-    return { thread_id: threadId, text: String(source.text || '').slice(0, 16000) };
+    return { thread_id: threadId, ...(replyToPostId ? { reply_to_post_id: replyToPostId } : {}), text };
   }
   const channelId = String(source.channel_id || '').slice(0, 128);
   const rootId = String(source.root_id || '').slice(0, 128);
   return {
     ...(channelId ? { channel_id: channelId } : {}),
     ...(rootId ? { root_id: rootId } : {}),
-    text: String(source.text || '').slice(0, 16000),
+    ...(replyToPostId ? { reply_to_post_id: replyToPostId } : {}),
+    text,
   };
 }
 
@@ -110,6 +114,9 @@ contextBridge.exposeInMainWorld('desktopApi', {
 contextBridge.exposeInMainWorld('mmApi', {
   request(path, init) {
     return ipcRenderer.invoke(CH.request, { path: String(path || ''), ...normalizeInit(init) });
+  },
+  requestBinary(path) {
+    return ipcRenderer.invoke(CH.requestBinary, { path: String(path || '') });
   },
   status() {
     return ipcRenderer.invoke(CH.status);

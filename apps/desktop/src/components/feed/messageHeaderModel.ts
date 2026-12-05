@@ -1,10 +1,11 @@
-import { displayAuthorLabel } from '../../lib/displayLabel';
+import { resolveAuthorDisplay, type AuthorState } from '../../lib/displayLabel';
 import type { ThreadMessage } from '../../api/types';
 import { buildGroupedFeed, DEFAULT_GROUP_WINDOW_MS, type FeedGroupPosition } from '../../lib/feedGrouping';
 import type { SelfState } from '../../lib/isSelf';
 
 export interface MessageIdentView {
   label: string;
+  state: AuthorState;
   isContinuation: boolean;
   showSelfPill: boolean;
   showAuthor: boolean;
@@ -33,15 +34,18 @@ export function isMessageContinuation(
 
 /** Флаги угловых слотов; время и действия сохраняются у продолжений. */
 export function resolveMessageIdent(
-  author: string,
+  message: Pick<ThreadMessage, 'author' | 'author_username' | 'hydrate_state' | 'user_id'>,
   self: SelfState,
   groupPosition: FeedGroupPosition,
   continuation = groupPosition === 'middle' || groupPosition === 'last',
 ): MessageIdentView {
   const isContinuation = continuation;
-  const cleanAuthor = displayAuthorLabel(author);
+  const { label, state } = resolveAuthorDisplay({
+    author: message.author, username: message.author_username, user_id: message.user_id, hydrate_state: message.hydrate_state,
+  });
   return {
-    label: cleanAuthor || 'Участник',
+    label,
+    state,
     isContinuation,
     showSelfPill: self === true && !isContinuation,
     showAuthor: !isContinuation,
@@ -63,7 +67,7 @@ export function resolveMessageHeader(
   const continuation = previous === undefined
     ? !isSystemPost(message) && (groupPosition === 'middle' || groupPosition === 'last')
     : isMessageContinuation(message, previous, windowMs, channelFeed);
-  return resolveMessageIdent(message.author, self, groupPosition, continuation);
+  return resolveMessageIdent(message, self, groupPosition, continuation);
 }
 
 export function formatTime(ts: number): string {

@@ -11,7 +11,7 @@ export { CheckField, TextField } from './settings/SettingsFields';
 export { MmConnectionSection, type MmSessionState } from './settings/MmConnectionSection';
 
 export interface ChannelSettings { channel_id: string; channel_name: string; notify_enabled: boolean; sound_enabled: boolean; is_alert: boolean; }
-export interface PolicySettings { silent_toasts: boolean; mention_override: boolean; mention_sound: boolean; alert_auto_detect: boolean; }
+export interface PolicySettings { silent_toasts: boolean; mention_override: boolean; mention_sound: boolean; alert_auto_detect: boolean; toast_font_size: number; }
 
 type ApiFn = (...args: unknown[]) => Promise<unknown>;
 type NoiseScope = 'thread' | 'user_in_channel' | 'user_global' | 'channel';
@@ -24,7 +24,7 @@ const CHANNEL_FIELDS: [keyof Pick<ChannelSettings, 'notify_enabled' | 'sound_ena
   ['sound_enabled', 'Звук канала', 'Звук канала (sound_enabled)'],
   ['is_alert', 'Alert-канал', 'Alert-канал (is_alert)'],
 ];
-const POLICY_FIELDS: [keyof PolicySettings, string, string][] = [
+const POLICY_FIELDS: [keyof Omit<PolicySettings, 'toast_font_size'>, string, string][] = [
   ['silent_toasts', 'Тихие тосты по умолчанию', 'Тихие тосты по умолчанию'],
   ['mention_override', '@me пробивает mute', '@me упоминания пробивают mute'],
   ['mention_sound', 'Звук при @me', 'Звук при @me упоминании'],
@@ -57,10 +57,24 @@ export function ChannelSection({ channel, onToggle, onDetectAlerts }: { channel:
 }
 
 export function PolicySection({ policy, onChange }: { policy: PolicySettings; onChange: (p: Partial<PolicySettings>) => void }) {
+  const fontSize = policy.toast_font_size ?? 15;
   return (
     <section className="settings-section" data-testid="policy-settings" aria-labelledby="policy-settings-heading">
       <h3 id="policy-settings-heading" className="caption">Глобальная политика уведомлений</h3>
       {POLICY_FIELDS.map(([key, aria, text]) => <CheckField key={key} label={text} ariaLabel={aria} checked={policy[key]} onChange={(v) => onChange({ [key]: v })} />)}
+      <label className="spacing-knob-row">
+        <span>Размер шрифта уведомлений ({fontSize} px)</span>
+        <input
+          type="range"
+          min={12}
+          max={22}
+          step={1}
+          value={fontSize}
+          data-testid="toast-font-size-slider"
+          aria-label="Размер шрифта уведомлений"
+          onChange={(e) => onChange({ toast_font_size: Number(e.target.value) })}
+        />
+      </label>
     </section>
   );
 }

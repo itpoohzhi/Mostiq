@@ -6,7 +6,12 @@ import { seededDb, api, llmReply, openSse, T0 } from './helpers.js';
 
 async function boot(t, { llm } = {}) {
   const ctx = seededDb();
-  const llmClient = createLlmClient({ fetchImpl: llm || llmReply({ title: 'LLM тема', gist: 'суть' }) });
+  // Герметично: без реального DNS (дефолт — Cloud.ru) и без обращения к macOS Keychain.
+  const llmClient = createLlmClient({
+    fetchImpl: llm || llmReply({ title: 'LLM тема', gist: 'суть' }),
+    lookupImpl: async () => [{ address: '1.1.1.1', family: 4 }],
+    tokenDeps: { platform: 'linux' },
+  });
   const srv = await startServer({ db: ctx.db, dataDir: ctx.dir, port: 0, env: {}, llmClient });
   t.after(async () => { await srv.close(); ctx.close(); });
   return { ctx, srv };

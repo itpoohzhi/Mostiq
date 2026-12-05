@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { applyAppearance, applyTheme } from '../theme';
 import { compositeOver, contrastRatio, parseCssColor, relativeLuminance } from '../../../../packages/mostiq-core/src/contrast.js';
 
 const SRC_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -40,6 +41,23 @@ function lumOf(vars: Map<string, string>, name: string, baseVar = '--bg-page'): 
   const lum = color.a < 1 && base ? compositeOver(color, lumOf(vars, baseVar, baseVar)) : relativeLuminance(color);
   if (lum === null) throw new Error(`Invalid luminance for ${name}`);
   return lum;
+}
+
+// Не бросает: отсутствующий токен даёт '' / 0, чтобы red-тест падал по существу, а не по исключению.
+function safeResolve(vars: Map<string, string>, name: string): string {
+  try { return resolveVar(vars, name); } catch { return ''; }
+}
+
+function safeRatio(vars: Map<string, string>, fg: string, bg: string, base: string): number {
+  try { return contrastRatio(lumOf(vars, fg, base), lumOf(vars, bg, base)) ?? 0; } catch { return 0; }
+}
+
+function hslSaturation({ r, g, b }: { r: number; g: number; b: number }): number {
+  const [R, G, B] = [r, g, b].map((c) => c / 255);
+  const max = Math.max(R, G, B);
+  const min = Math.min(R, G, B);
+  const l = (max + min) / 2;
+  return max === min ? 0 : (max - min) / (1 - Math.abs(2 * l - 1));
 }
 
 function parseRules(css: string): CssRule[] {
@@ -167,5 +185,47 @@ describe('theme tokens and WCAG contrast invariants', () => {
     // ':not(' внутри compound не должен ломать распознавание выбранного :hover.
     expect(coversSelected('.opt.is-selected', '.opt.is-selected:hover:not(:disabled)')).toBe(true);
     expect(coversSelected('.opt.is-selected', '.other:hover:not(:disabled)')).toBe(false);
+  });
+
+  it('REQ-02 (T-GUI-02.2): --rail-bg is neutral (HSL S <= 0.12), light >= 0.85 / onyx <= 0.05 luminance in all 5 themes', () => {
+    for (const file of THEMES) {
+      const vars = parseVars(readFileSync(resolve(SRC_DIR, 'styles/themes', file), 'utf8'));
+      const color = parseCssColor(safeResolve(vars, '--rail-bg'));
+      expect(color, `${file}: --rail-bg не задан или не цвет`).not.toBeNull();
+      if (!color) continue;
+      expect(hslSaturation(color), `${file}: HSL S(--rail-bg)`).toBeLessThanOrEqual(0.12);
+      const lum = relativeLuminance(color) ?? -1;
+      if (file === 'onyx.css') expect(lum, `${file}: luminance`).toBeLessThanOrEqual(0.05);
+      else expect(lum, `${file}: luminance`).toBeGreaterThanOrEqual(0.85);
+    }
+  });
+
+  it('REQ-02 (T-GUI-02.3): all rail/wallpaper/bot-badge pairs keep >= 4.5:1 in all 5 themes', () => {
+    const pairs: [string, string][] = [
+      ['--rail-text', '--rail-bg'], ['--rail-text-muted', '--rail-bg'], ['--rail-text-muted', '--rail-hover'],
+      ['--rail-text', '--rail-active'], ['--rail-text-muted', '--rail-active'],
+      ['--rail-status-wait', '--rail-bg'], ['--rail-status-done', '--rail-bg'], ['--rail-status-danger', '--rail-bg'],
+      ['--rail-status-wait', '--rail-active'], ['--rail-status-done', '--rail-active'], ['--rail-status-danger', '--rail-active'],
+      ['--rail-badge-fg', '--rail-badge-bg'], ['--rail-search-placeholder', '--rail-search-bg'],
+      ['--rail-text-secondary', '--rail-segment-bg'], ['--rail-text', '--rail-segment-active-bg'],
+      ['--text-secondary', '--feed-wallpaper-bg'], ['--badge-bot-fg', '--badge-bot-bg'],
+    ];
+    for (const file of THEMES) {
+      const vars = parseVars(readFileSync(resolve(SRC_DIR, 'styles/themes', file), 'utf8'));
+      for (const [fg, bg] of pairs) {
+        const base = bg === '--badge-bot-bg' ? '--surface-primary' : '--rail-bg';
+        const ratio = safeRatio(vars, fg, bg, base);
+        expect(ratio, `${file}: ${fg}/${bg}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it('applyAppearance sets dataset.messageLayout with compact_slack default and supports card_top', () => {
+    applyTheme('mattermost-denim');
+    expect(document.documentElement.dataset.messageLayout).toBe('compact_slack');
+    applyAppearance('mattermost-denim', { message_layout: 'card_top' });
+    expect(document.documentElement.dataset.messageLayout).toBe('card_top');
+    applyAppearance('mattermost-denim', { message_layout: 'invalid' });
+    expect(document.documentElement.dataset.messageLayout).toBe('compact_slack');
   });
 });

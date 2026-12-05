@@ -13,6 +13,7 @@ export const CustomStatusEmoji = memo(function CustomStatusEmoji({ customStatus,
   if (!customStatus || !emoji) return null;
 
   const resolved = resolveEmoji(emoji);
+  if (!resolved) return null;
   const text = customStatus.text?.trim() || resolved.label;
   const cls = resolved.kind === 'glyph'
     ? 'emoji-glyph custom-status-emoji'

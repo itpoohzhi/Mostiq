@@ -117,3 +117,42 @@ test('F-012 e2e: preload -> registerIpc (mm:confirm-send) -> prepareMmSend со�
     ctx.close();
   }
 });
+
+test('UX-v13 REQ-02: preload -> registerIpc -> ipc-send пробрасывает reply_to_post_id и режет поддельные поля', async () => {
+  const { createRequire } = await import('node:module');
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { registerIpc } = await import('../ipc.mjs');
+  const calls = [], handlers = new Map();
+  const client = {
+    async request(pathname, init = {}) {
+      calls.push({ pathname, body: init.body });
+      if (pathname === '/mm/send/prepare') return { confirm_token: 'tok-1', channel_id: 'c_dev', root_id: init.body.root_id || 'p1', reply_to_post_id: init.body.reply_to_post_id || '', channel_name: 'Разработка', recipient_label: '#dev', text_preview: init.body.text, text_sha256: 'abc123def456' };
+      return { post_id: 'p_sent' };
+    },
+  };
+  registerIpc({
+    ipcMain: { handle: (ch, fn) => handlers.set(ch, fn) }, shell: { openExternal: async () => {} },
+    client, port: 8787, track: 'mostiq', dataDir: '/tmp/m', getStatus: () => ({}), getAppInfo: () => ({}),
+    showNotificationToast: () => {}, isTrustedSender: (ev) => Boolean(ev?.trusted), openMmAuth: () => {}, clearMmAuth: () => {},
+    confirmSendDialog: async () => ({ response: 1 }), sendIpcSecret: 'test-secret', env: {},
+  });
+  const exposed = new Map();
+  const code = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../preload.cjs'), 'utf8');
+  const localRequire = createRequire(import.meta.url);
+  new Function('require', 'module', 'exports', code)((id) => (id === 'electron' ? {
+    contextBridge: { exposeInMainWorld: (n, api) => exposed.set(n, api) },
+    ipcRenderer: { invoke: (ch, payload) => handlers.get(ch)({ trusted: true }, payload), on: () => {}, removeListener: () => {} },
+  } : localRequire(id)), { exports: {} }, {});
+
+  const api = exposed.get('mostiq');
+  assert.equal((await api.mmConfirmSend({ thread_id: 'th-1', reply_to_post_id: 'p-42', text: 'ответ', channel_id: 'evil', root_id: 'evil', channel_name: 'Подмена', recipient_label: '@evil' })).ok, true);
+  assert.deepEqual(calls[0], { pathname: '/mm/send/prepare', body: { thread_id: 'th-1', reply_to_post_id: 'p-42', text: 'ответ' } });
+  assert.equal(calls[1].pathname, '/threads/th-1/send');
+  assert.equal(calls[1].body.reply_to_post_id, 'p-42');
+  assert.equal((await api.mmConfirmSend({ channel_id: 'c_dev', root_id: 'p1', reply_to_post_id: 'p2', text: 'в канал', channel_name: 'Подмена' })).ok, true);
+  assert.deepEqual(calls[2], { pathname: '/mm/send/prepare', body: { channel_id: 'c_dev', root_id: 'p1', reply_to_post_id: 'p2', text: 'в канал' } });
+  assert.equal(calls[3].pathname, '/channels/c_dev/send');
+  assert.equal(calls[3].body.reply_to_post_id, 'p2');
+});

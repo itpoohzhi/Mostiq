@@ -3,7 +3,10 @@ import { str, num, clampInt, fail } from './util.js';
 
 const POST_SELECT = `p.seq, p.id, p.thread_id, p.channel_id, p.user_id, p.create_at, p.update_at, p.message, p.type,
   p.props_json, p.file_ids_json, p.is_burst, p.burst_id,
-  COALESCE(NULLIF(TRIM(u.first_name || ' ' || u.last_name), ''), NULLIF(TRIM(u.display_name), ''), NULLIF(TRIM(u.nickname), ''), u.username, p.user_id) AS author_name`;
+  COALESCE(u.is_bot, 0) AS is_bot,
+  COALESCE(NULLIF(TRIM(u.first_name || ' ' || u.last_name), ''), NULLIF(TRIM(u.display_name), ''), NULLIF(TRIM(u.nickname), ''), u.username) AS author_name,
+  u.username AS author_username,
+  (u.id IS NOT NULL) AS author_known`;
 
 function resolveAnchor(db, threadId, { focusPostId = '', aroundSeq = null } = {}) {
   const fpid = str(focusPostId).trim();

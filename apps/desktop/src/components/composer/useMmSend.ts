@@ -5,6 +5,7 @@ export interface UseMmSendOptions {
   threadId?: string | null;
   channelId?: string | null;
   rootId?: string | null;
+  replyToPostId?: string | null;
   text: string;
   disabled?: boolean;
   sendDisabled?: boolean;
@@ -18,6 +19,7 @@ export function useMmSend({
   threadId,
   channelId,
   rootId,
+  replyToPostId,
   text,
   disabled = false,
   sendDisabled = false,
@@ -57,9 +59,13 @@ export function useMmSend({
     setSendError(null);
     setSendNotice(null);
     try {
-      const payload = threadId
-        ? { thread_id: threadId, text: body }
-        : { channel_id: channelId ?? undefined, ...(rootId ? { root_id: rootId } : {}), text: body };
+      const payload = {
+        ...(threadId ? { thread_id: threadId } : {}),
+        ...(channelId ? { channel_id: channelId } : {}),
+        ...(rootId ? { root_id: rootId } : {}),
+        ...(replyToPostId ? { reply_to_post_id: replyToPostId } : {}),
+        text: body,
+      };
       const res = await confirmFn(payload);
       if (!mountedRef.current) return res;
       if (res?.cancelled) {
@@ -80,7 +86,7 @@ export function useMmSend({
       inFlightRef.current = false;
       if (mountedRef.current) setSending(false);
     }
-  }, [threadId, channelId, rootId, text, disabled, targetReady, onSent]);
+  }, [threadId, channelId, rootId, replyToPostId, text, disabled, sendDisabled, targetReady, onSent]);
 
   return { sending, canSend, sendError, sendNotice, sendNow, clearSendFeedback: () => { setSendError(null); setSendNotice(null); } };
 }

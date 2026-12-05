@@ -16,6 +16,7 @@ interface Props {
   onReset: (side: 'left' | 'right') => void;
   onCloseDrawers?: () => void;
   onToggleRightPanel?: () => void;
+  hideLeftRail?: boolean;
   leftRail: ReactNode;
   center: ReactNode;
   rightPane: ReactNode;
@@ -23,7 +24,7 @@ interface Props {
 
 export default function WorkspaceShell({
   containerRef, layout, leftWidth, rightWidth, rightPanelOpen, drawerLeftOpen = false,
-  draggingSide, onStartDrag, onStep, onReset, onCloseDrawers, onToggleRightPanel, leftRail, center, rightPane,
+  draggingSide, onStartDrag, onStep, onReset, onCloseDrawers, onToggleRightPanel, hideLeftRail = false, leftRail, center, rightPane,
 }: Props) {
   useEffect(() => {
     if (!layout.drawer) return;
@@ -43,6 +44,7 @@ export default function WorkspaceShell({
   return (
     <div
       ref={containerRef}
+      style={hideLeftRail ? { gridTemplateColumns: layout.drawer || !rightPanelOpen ? 'minmax(0, 1fr)' : 'minmax(0, 1fr) 1px var(--right-pane-w, 340px)' } : undefined}
       className={cls}
       data-testid="workspace-shell"
       data-layout={layout.drawer ? 'drawer' : 'desktop'}
@@ -51,9 +53,9 @@ export default function WorkspaceShell({
     >
       {layout.drawer ? (
         <>
-          <div className={drawerLeftOpen ? 'workspace-drawer workspace-drawer--left is-open' : 'workspace-drawer workspace-drawer--left'}>
+          {!hideLeftRail && <div className={drawerLeftOpen ? 'workspace-drawer workspace-drawer--left is-open' : 'workspace-drawer workspace-drawer--left'}>
             {leftRail}
-          </div>
+          </div>}
           {center}
           {rightPanelOpen && (
             <div className="workspace-drawer workspace-drawer--right is-open" role="dialog" aria-label="Паспорт и настройки">
@@ -63,7 +65,7 @@ export default function WorkspaceShell({
         </>
       ) : (
         <>
-          {leftRail}
+          {!hideLeftRail && <>{leftRail}
           <PaneSplitter
             side="left"
             label="Ширина левой панели"
@@ -74,7 +76,7 @@ export default function WorkspaceShell({
             onStartDrag={onStartDrag}
             onStep={onStep}
             onReset={onReset}
-          />
+          /></>}
           {center}
           {rightPanelOpen && (
             <>

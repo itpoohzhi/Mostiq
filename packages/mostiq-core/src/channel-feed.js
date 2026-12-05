@@ -1,14 +1,16 @@
 // Лента канала (хронологические сообщения create_at ASC) + выборка тредов с reply_count > 0 по last_reply_at DESC.
 import { getReactionsByPostIds } from './reactions-store.js';
+import { dedupeInboxRows } from './inbox-grouping.js';
+import { getPassport } from './passport.js';
+import { dmLastPost, threadIdentityFields } from './thread-identity.js';
 import { readMeUserId } from './identity.js';
 import { resolveChannelDisplay } from './passport-auto.js';
 import { userDisplayName } from './normalize.js';
-import { enrichReplyMeta, resolvePostRootId } from './reply-meta.js';
+import { enrichReplyMeta, extractWebhookMeta, resolvePostRootId } from './reply-meta.js';
+import { RAW_DM_RE, authorFields, safeAuthorLabel } from './author-label.js';
 import { clampInt, fail, num, parseJson, preview, str } from './util.js';
 
-const RAW_DM_RE = /^\S+__\S+$/;
-const RAW_MM_ID_RE = /^[a-z0-9]{26}$/;
-const cleanLabel = (v) => { const s = str(v).trim(); return s && !RAW_DM_RE.test(s) && !RAW_MM_ID_RE.test(s) ? s : ''; };
+const cleanLabel = safeAuthorLabel;
 
 function hasUsersTable(db) {
   return Boolean(db.prepare("SELECT 1 AS ok FROM sqlite_master WHERE type='table' AND name='users'").get());
@@ -29,13 +31,18 @@ export function queryRepliedThreadRows(db, { channelId = null, limit = 200 } = {
 export function listRepliedChannelThreads(db, channelId, { limit = 200 } = {}) {
   const chId = str(channelId).trim();
   const rows = queryRepliedThreadRows(db, { channelId: chId, limit });
-  const ch = db.prepare('SELECT id, name, display_name, resolved_display_name, type, notify_enabled, sound_enabled, is_alert FROM channels WHERE id = ?').get(chId);
-  const threads = rows.map((t) => ({
+  const ch = db.prepare('SELECT id, name, display_name, resolved_display_name, type, peer_user_id, notify_enabled, sound_enabled, is_alert FROM channels WHERE id = ?').get(chId);
+  const meId = str(readMeUserId(db));
+  const firstStmt = db.prepare('SELECT message, props_json, type, user_id FROM posts WHERE thread_id = ? ORDER BY create_at ASC, seq ASC LIMIT 1');
+  const lastStmt = db.prepare('SELECT message, user_id FROM posts WHERE thread_id = ? ORDER BY create_at DESC, seq DESC LIMIT 1');
+  const dmLast = str(ch?.type) === 'D' ? dmLastPost(db, chId) : null;
+  const mapped = rows.map((t) => ({
+    // REQ-01 UX-v11: единые поля ЛС/автора/заголовка (заголовок канального треда — из первого сообщения).
+    ...threadIdentityFields(db, { t, channel: ch, meId, passport: getPassport(db, str(t.id)), first: firstStmt.get(t.id), last: dmLast || lastStmt.get(t.id) }),
     id: str(t.id),
+    thread_id: str(t.id),
     channel_id: str(t.channel_id),
     channel_name: ch ? str(ch.resolved_display_name || ch.display_name || ch.name) : str(t.channel_id),
-    is_dm: str(ch?.type) === 'D',
-    title: str(t.title),
     reply_count: num(t.reply_count, 0),
     unread_count: num(t.unread_count, 0),
     first_post_at: num(t.first_post_at, 0),
@@ -47,6 +54,7 @@ export function listRepliedChannelThreads(db, channelId, { limit = 200 } = {}) {
     pinned: Boolean(t.pinned),
     triage_status: str(t.triage_status, 'needs_reply'),
   }));
+  const threads = dedupeInboxRows(mapped, { meId });
   return { channel_id: chId, threads, total: threads.length };
 }
 
@@ -107,10 +115,16 @@ function replyUsersMap(rows, usersById) {
   return map;
 }
 
-function mapChannelPost(p, { usersById, replyMeta, reactionsMap, meId }) {
+function mapChannelPost(p, { usersById, replyMeta, reactionsMap, meId, participants }) {
   const uid = str(p.user_id);
-  const author = cleanLabel(userDisplayName(usersById.get(uid))) || uid || 'Участник';
+  const userRow = usersById.get(uid);
+  // REQ-03: сырой uid и заглушка не подставляются; нет данных → hydrate_state='pending' (гидрация в api-channel-feed).
+  const { author, author_username, hydrate_state } = authorFields({
+    author_name: userDisplayName(userRow), author_username: userRow?.username, author_known: Boolean(userRow),
+  });
   const meta = replyMeta.get(str(p.id)) || {};
+  const webhook = extractWebhookMeta({ ...p, is_bot: userRow?.is_bot });
+  const hasWebhook = Boolean(webhook.from_webhook || webhook.is_bot || webhook.override_username || webhook.override_icon_url || webhook.attachments.length > 0);
   return {
     id: str(p.id),
     seq: num(p.seq),
@@ -119,6 +133,8 @@ function mapChannelPost(p, { usersById, replyMeta, reactionsMap, meId }) {
     channel_id: str(p.channel_id),
     user_id: uid,
     author,
+    author_username,
+    hydrate_state,
     is_me: !meId ? null : (uid === meId || uid === 'me'),
     ts: num(p.create_at),
     create_at: num(p.create_at),
@@ -126,6 +142,9 @@ function mapChannelPost(p, { usersById, replyMeta, reactionsMap, meId }) {
     message: str(p.message),
     preview: preview(p.message, 160),
     props: parseJson(p.props_json, {}),
+    file_ids: parseJson(p.file_ids_json, []),
+    ...(participants.has(str(p.thread_id)) && (str(p.id) === resolvePostRootId(p) || str(p.id) === str(p.thread_id)) ? { thread_participants: participants.get(str(p.thread_id)) } : {}),
+    ...(hasWebhook ? { webhook } : {}),
     reply_count: num(p.thread_reply_count),
     reactions: reactionsMap.get(str(p.id)) || [],
     reply_to_post_id: str(meta.reply_to_post_id),
@@ -147,12 +166,21 @@ export function listChannelPosts(db, channelId, { limit = 50, before = 0, after 
   const aroundId = str(aroundPostId).trim();
   const around = aroundId ? fetchAroundChannelRows(db, id, aroundId) : null;
   const { rows, hasMoreBefore, hasMoreAfter } = around || fetchChannelRows(db, id, { max, before, after });
+  const threadIds = [...new Set(rows.filter((p) => num(p.thread_reply_count) > 0 && (str(p.id) === resolvePostRootId(p) || str(p.id) === str(p.thread_id))).map((p) => str(p.thread_id)))];
+  const participants = new Map(threadIds.map((tid) => [tid, []]));
+  if (threadIds.length) {
+    const members = db.prepare(`SELECT thread_id, user_id FROM posts WHERE thread_id IN (${threadIds.map(() => '?').join(',')}) AND user_id <> '' ORDER BY create_at DESC, seq DESC`).all(...threadIds);
+    for (const p of members) {
+      const list = participants.get(str(p.thread_id)), uid = str(p.user_id), u = usersById.get(uid);
+      if (list.length < 5 && !list.some((item) => item.id === uid)) list.push({ id: uid, name: userDisplayName(u), username: str(u?.username) });
+    }
+  }
   // REQ-02: корень треда как fallback-цель (без самоцитаты) + добор родителей вне окна из локальной posts.
   const replyMeta = enrichReplyMeta(db, rows, { usersById: replyUsersMap(rows, usersById), includeRootFallback: true });
   const reactionsMap = getReactionsByPostIds(db, rows.map((r) => r.id), meId);
   const isDm = str(ch.type) === 'D' || RAW_DM_RE.test(str(ch.name));
   const channelTitle = cleanLabel(resolveChannelDisplay(db, ch, meId)) || (isDm ? 'Личные сообщения' : str(ch.name) || id);
-  const posts = rows.map((p) => mapChannelPost(p, { usersById, replyMeta, reactionsMap, meId }));
+  const posts = rows.map((p) => mapChannelPost(p, { usersById, replyMeta, reactionsMap, meId, participants }));
   return {
     channel: { id: str(ch.id), name: str(ch.name), display_name: channelTitle, type: str(ch.type) },
     channel_id: str(ch.id),

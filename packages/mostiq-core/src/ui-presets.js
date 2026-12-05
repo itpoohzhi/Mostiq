@@ -24,6 +24,8 @@ export const FEED_STYLES = deepFreeze([...raw.feedStyles]);
 export const DENSITIES = deepFreeze([...raw.densities]);
 export const BUBBLE_RADII = deepFreeze([...raw.bubbleRadii]);
 export const CONTRASTS = deepFreeze([...raw.contrasts]);
+export const MESSAGE_LAYOUTS = deepFreeze([...(raw.messageLayouts || ['compact_slack', 'card_top'])]);
+export const WALLPAPER_MODES = deepFreeze([...(raw.wallpaperModes || ['gray', 'theme', 'off'])]);
 
 const PRESET_BY_ID = new Map(PRESETS.map((preset) => [preset.id, preset]));
 

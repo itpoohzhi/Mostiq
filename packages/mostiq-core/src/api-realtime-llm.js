@@ -29,6 +29,7 @@ function sendPayloadOf(params, body = {}) {
     confirm_token: str(body.confirm_token).trim(),
     confirmed: body.confirmed === true,
     root_id: str(body.root_id),
+    ...(body?.reply_to_post_id ? { reply_to_post_id: str(body.reply_to_post_id).trim() } : {}),
   };
 }
 

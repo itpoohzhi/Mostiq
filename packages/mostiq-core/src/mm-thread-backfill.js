@@ -14,10 +14,16 @@ function readEpoch(db) {
 function cleanPostProps(p) {
   const rawProps = p.props && typeof p.props === 'object' && !Array.isArray(p.props) ? p.props : {};
   const rootId = str(p.root_id);
+  const fromWebhook = rawProps.from_webhook === true || rawProps.from_webhook === 'true';
+  const isBot = rawProps.is_bot === true || rawProps.is_bot === 'true';
   return {
     ...(typeof rawProps.reply_to_post_id === 'string' && rawProps.reply_to_post_id ? { reply_to_post_id: rawProps.reply_to_post_id } : {}),
     ...(rootId ? { root_id: rootId } : {}),
     ...(Array.isArray(rawProps.attachments) ? { attachments: rawProps.attachments } : {}),
+    ...(fromWebhook ? { from_webhook: true } : {}),
+    ...(isBot ? { is_bot: true } : {}),
+    ...(typeof rawProps.override_username === 'string' && rawProps.override_username.trim() ? { override_username: rawProps.override_username.trim() } : {}),
+    ...(typeof rawProps.override_icon_url === 'string' && rawProps.override_icon_url.trim() ? { override_icon_url: rawProps.override_icon_url.trim() } : {}),
   };
 }
 

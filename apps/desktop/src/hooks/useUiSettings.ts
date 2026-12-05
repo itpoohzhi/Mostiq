@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import uiPresets from '../../../../packages/mostiq-core/src/ui-presets.json';
 import { subscribeEvents } from '../api/client';
 import { fetchUiSettingsV2, updateUiSettingsV2, type UiSettingsV2Patch } from '../api/settings';
-import type { BubbleRadius, ContrastMode, CoreEvent, FeedStyle, SidebarMode, UiAppearance, UiDensity } from '../api/types';
+import type { BubbleRadius, ContrastMode, CoreEvent, FeedStyle, MessageLayout, SidebarMode, UiAppearance, UiDensity } from '../api/types';
 import { cacheTheme, normalizeTheme, readCachedTheme, type UiThemeInput } from '../theme';
 
 const APPEARANCE_KEY = 'mostiq_appearance';
@@ -44,6 +44,8 @@ function normalizeAppearance(raw: unknown, presetId: string): UiAppearance {
     bubble_radius: pick<BubbleRadius>(src.bubble_radius, uiPresets.bubbleRadii, base.bubble_radius as BubbleRadius),
     bubble_tails: typeof src.bubble_tails === 'boolean' ? src.bubble_tails : base.bubble_tails,
     contrast: pick<ContrastMode>(src.contrast, uiPresets.contrasts, base.contrast as ContrastMode),
+    message_layout: pick<MessageLayout>(src.message_layout, uiPresets.messageLayouts, ((base as Record<string, unknown>).message_layout as string ?? 'compact_slack') as MessageLayout),
+    bot_collapse: typeof src.bot_collapse === 'boolean' ? src.bot_collapse : Boolean((base as Record<string, unknown>).bot_collapse ?? true),
     overrides,
   };
 }
@@ -73,6 +75,8 @@ function applyAppearanceToDom(snap: UiSnapshot, applied: Set<string>, legacyThem
   dataset.bubbleRadius = appearance.bubble_radius;
   dataset.contrast = appearance.contrast;
   dataset.bubbleTail = String(appearance.bubble_tails);
+  dataset.messageLayout = appearance.message_layout ?? 'compact_slack';
+  dataset.botCollapse = String(appearance.bot_collapse ?? true);
   for (const k of new Set([...applied, ...WHITELIST_KEYS])) if (!Object.hasOwn(appearance.overrides, k)) style.removeProperty(k);
   applied.clear();
   for (const [k, v] of Object.entries(appearance.overrides)) if (k.startsWith('--') && v) { style.setProperty(k, v); applied.add(k); }

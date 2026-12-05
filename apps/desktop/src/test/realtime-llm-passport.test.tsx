@@ -29,11 +29,11 @@ const BASE_PASSPORT: ExtendedPassport = {
 
 function installCoreBridge(llmAvailable: boolean, reason: string | null = null) {
   const listeners: ((ev: CoreEvent) => void)[] = [];
-  const models = [{ id: 'web-access/moonshotai/Kimi-K2.6' }, { id: 'qwen-32b' }];
+  const models = [{ id: 'GigaChat/GigaChat-4-708B-A41' }, { id: 'qwen-32b' }];
   const bridge: MmBridge = {
     async request<T>(path: string): Promise<T> {
       if (path.startsWith('/settings/llm/models')) return { ok: llmAvailable, models, default_model: models[0].id, llm_available: llmAvailable, llm_status_reason: reason } as T;
-      if (path.startsWith('/settings/llm') || path.startsWith('/llm/status')) return { settings: { base_url: 'https://gigagateway.eye.salute.ru/litellm/v1', model: 'legacy-404', passport_summary_posts: 35 }, has_token: true, llm_available: llmAvailable, llm_status_reason: reason, llm_checked_at: 1700000000000 } as T;
+      if (path.startsWith('/settings/llm') || path.startsWith('/llm/status')) return { settings: { base_url: 'https://foundation-models.api.cloud.ru/v1', model: 'legacy-404', passport_summary_posts: 35 }, has_token: true, llm_available: llmAvailable, llm_status_reason: reason, llm_checked_at: 1700000000000 } as T;
       if (path.startsWith('/settings/notifications')) return { silent_toasts: true, mention_override: true, mention_sound: true, alert_auto_detect: true } as T;
       if (path.startsWith('/mm/session')) return { mm_url: 'https://mm.sberdevices.ru', has_session: true, status: 'connected' } as T;
       return { channels: [] } as T;
@@ -84,10 +84,10 @@ describe('REQ-03..REQ-04, REQ-07: аккордеоны, sticky вкладки и
     fireEvent.click(llmToggle);
     expect(llmToggle.getAttribute('aria-expanded')).toBe('true');
     await waitFor(() => expect(settings.getByTestId('llm-availability-status').textContent).toContain('LLM доступен · моделей: 2'));
-    await waitFor(() => expect((settings.getByLabelText('LLM Модель') as HTMLInputElement).value).toBe('web-access/moonshotai/Kimi-K2.6'));
+    await waitFor(() => expect((settings.getByLabelText('LLM Модель') as HTMLInputElement).value).toBe('GigaChat/GigaChat-4-708B-A41'));
     expect(settings.getByTestId('llm-has-token').textContent).toContain('задан');
-    expect((settings.getByLabelText('LLM Base URL') as HTMLInputElement).value).toBe('https://gigagateway.eye.salute.ru/litellm/v1');
-    expect(Array.from(settings.container.querySelectorAll('#mostiq-llm-models option')).map((o) => o.getAttribute('value'))).toEqual(['web-access/moonshotai/Kimi-K2.6', 'qwen-32b']);
+    expect((settings.getByLabelText('LLM Base URL') as HTMLInputElement).value).toBe('https://foundation-models.api.cloud.ru/v1');
+    expect(Array.from(settings.container.querySelectorAll('#mostiq-llm-models option')).map((o) => o.getAttribute('value'))).toEqual(['GigaChat/GigaChat-4-708B-A41', 'qwen-32b']);
     expect(settings.container.querySelectorAll('button button')).toHaveLength(0);
   });
 });

@@ -1,7 +1,9 @@
 // Настройки уведомлений, канальные флаги (notify_enabled, sound_enabled, is_alert) и автодетект масок.
 import { str, num, lower, boolInt, jsonText, parseJson, clampInt, fail } from './util.js';
+export const TOAST_FONT_SIZE_DEFAULT = 15, TOAST_FONT_SIZE_MIN = 12, TOAST_FONT_SIZE_MAX = 22;
 
 export const DEFAULT_NOTIFICATION_SETTINGS = {
+  toast_font_size: TOAST_FONT_SIZE_DEFAULT,
   default_silent: true,
   alert_sound_default: true,
   mention_override: true,
@@ -61,6 +63,7 @@ function normalizeNotificationSettings(raw = {}) {
     ? raw.alert_masks.map((m) => str(m).trim()).filter(Boolean)
     : [...DEFAULT_NOTIFICATION_SETTINGS.alert_masks];
   return {
+    toast_font_size: clampInt(raw.toast_font_size ?? TOAST_FONT_SIZE_DEFAULT, TOAST_FONT_SIZE_MIN, TOAST_FONT_SIZE_MAX, TOAST_FONT_SIZE_DEFAULT),
     default_silent: raw.default_silent === undefined ? true : Boolean(raw.default_silent),
     alert_sound_default: raw.alert_sound_default === undefined ? true : Boolean(raw.alert_sound_default),
     mention_override: raw.mention_override === undefined ? true : Boolean(raw.mention_override),

@@ -101,6 +101,7 @@ test('GET /api/users/:id/avatar: проксирует байты, но не пр
   const env = await boot(t);
   const res = await rawGet(env.srv, '/api/users/u_anna/avatar');
   assert.equal(res.status, 200);
+  assert.equal(res.headers.get('cache-control'), 'private, max-age=300');
   assert.match(res.headers.get('content-type') || '', /^image\//);
   assert.deepEqual(Buffer.from(await res.arrayBuffer()), PNG);
   for (const header of ['set-cookie', 'authorization', 'x-mm-token', 'cookie']) assert.equal(res.headers.get(header), null, header);
@@ -205,4 +206,12 @@ test('PUT /api/presence/me: без MM_SEND_IPC_SECRET и без verifier — fai
   const res = await putMe(env, consent(env, 'away'));
   assert.equal(res.status, 403);
   assert.equal(env.statusPuts().length, 0);
+});
+
+test('C-16: GET /api/media/proxy-icon отклоняет http:, loopback/private IP и отсутствие Bearer', async (t) => {
+  const env = await boot(t);
+  assert.equal((await rawGet(env.srv, '/api/media/proxy-icon?url=https%3A%2F%2Fexample.com%2Fa.png', false)).status, 401);
+  assert.equal((await rawGet(env.srv, '/api/media/proxy-icon?url=http%3A%2F%2Fexample.com%2Fa.png')).status, 400);
+  assert.equal((await rawGet(env.srv, '/api/media/proxy-icon?url=https%3A%2F%2F127.0.0.1%2Fa.png')).status, 403);
+  assert.equal((await rawGet(env.srv, '/api/media/proxy-icon?url=https%3A%2F%2F10.0.0.1%2Fa.png')).status, 403);
 });

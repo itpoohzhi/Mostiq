@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { CompactMarkdown } from '../feed/CompactMarkdown';
 
 export const ROW_PREVIEW_STYLE: Record<1 | 2, CSSProperties> = {
@@ -8,6 +8,7 @@ export const ROW_PREVIEW_STYLE: Record<1 | 2, CSSProperties> = {
 
 export interface RowTitlePreviewProps {
   title: string;
+  avatar?: ReactNode;
   preview?: string;
   previewLines: 0 | 1 | 2;
   previewClassName?: string;
@@ -15,14 +16,15 @@ export interface RowTitlePreviewProps {
 
 /** Заголовок и превью строки навигации с безопасным Markdown/эмодзи без вложенных кнопок. */
 export function RowTitlePreview({
-  title,
+  title, avatar,
   preview,
   previewLines,
   previewClassName = 'thread-preview',
 }: RowTitlePreviewProps) {
   return (
     <>
-      <span className="thread-title">
+      <span className="thread-title" style={{ display: "flex", alignItems: "center", gap: "var(--space-2)" }}>
+        {avatar}
         <CompactMarkdown text={title} interactive={false} />
       </span>
       {previewLines > 0 && preview ? (

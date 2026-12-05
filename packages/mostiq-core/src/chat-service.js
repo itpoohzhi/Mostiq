@@ -93,7 +93,7 @@ function buildBoundedPrompt(db, session, userText, mmUrl) {
 }
 
 async function defaultLlmCall(deps, cfg, { messages, tools, signal, timeoutMs }) {
-  const token = await readLlmToken({ ...deps, baseUrl: cfg.base_url });
+  const token = await readLlmToken({ ...deps, baseUrl: cfg.base_url }, cfg.base_url);
   const headers = { 'content-type': 'application/json' };
   if (token) headers.authorization = `Bearer ${token}`;
   const url = `${cfg.base_url.replace(/\/+$/, '')}/chat/completions`;
@@ -102,7 +102,7 @@ async function defaultLlmCall(deps, cfg, { messages, tools, signal, timeoutMs })
   if (!res || res.ok === false) throw fail(502, 'LLM_HTTP_ERROR', `LLM HTTP ${res ? res.status : 'нет ответа'}`);
   const data = await res.json();
   const msg = data?.choices?.[0]?.message || {};
-  return { content: str(msg.content), tool_calls: Array.isArray(msg.tool_calls) ? msg.tool_calls : [], usage: data?.usage || {} };
+  return { content: str(msg?.content) || str(msg?.reasoning) || str(msg?.reasoning_content), tool_calls: Array.isArray(msg.tool_calls) ? msg.tool_calls : [], usage: data?.usage || {} };
 }
 
 function normalizeToolCalls(rawCalls = []) {
@@ -117,7 +117,7 @@ function normalizeToolCalls(rawCalls = []) {
 function normalizeLlmStepResult(raw) {
   const msg = raw?.choices?.[0]?.message || raw || {};
   return {
-    content: str(msg.content),
+    content: str(msg.content) || str(msg.reasoning) || str(msg.reasoning_content),
     toolCalls: normalizeToolCalls(Array.isArray(msg.tool_calls) ? msg.tool_calls : []),
     tokensIn: num(raw?.usage?.prompt_tokens ?? raw?.tokens_in, 0),
     tokensOut: num(raw?.usage?.completion_tokens ?? raw?.tokens_out, 0),

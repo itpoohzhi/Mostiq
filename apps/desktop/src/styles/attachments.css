@@ -1,0 +1,89 @@
+/* UX v10 §5.2: карточки вложений алертов, разделитель непрочитанного, «вниз», hover-actions, сворачивание бот-постов. */
+
+.msg-attachments {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.msg-attachment {
+  --att-color: var(--att-default);
+  border: 1px solid var(--att-border);
+  border-left: 4px solid var(--att-color);
+  border-radius: 4px;
+  background: var(--att-bg);
+  padding: 10px 12px;
+  margin-top: var(--space-1);
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+
+.msg-attachment__pretext { font-size: 14px; line-height: 1.45; color: var(--text-primary); margin: var(--space-1) 0; }
+.msg-attachment__author { font-size: 12px; font-weight: 600; color: var(--text-secondary); margin-bottom: 2px; }
+.msg-attachment__title { font-size: 14px; font-weight: 600; line-height: 1.4; color: var(--text-primary); margin-bottom: var(--space-1); }
+.msg-attachment__title a { color: var(--text-link); text-decoration: none; }
+.msg-attachment__title a:hover { text-decoration: underline; }
+.msg-attachment__text { font-size: var(--message-font-size); line-height: 1.45; color: var(--text-primary); }
+.msg-attachment__text p { margin: 0 0 var(--space-1); }
+.msg-attachment__text p:last-child { margin-bottom: 0; }
+.msg-attachment__text a { color: var(--text-link); text-decoration: none; word-break: break-word; overflow-wrap: anywhere; }
+.msg-attachment__text a:hover { text-decoration: underline; }
+
+.msg-attachment__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2) var(--space-3); margin-top: var(--space-2); }
+
+.msg-attachment__field--full { grid-column: 1 / -1; }
+.msg-attachment__field-title { font-size: 12px; font-weight: 600; color: var(--text-secondary); margin-bottom: 2px; }
+.msg-attachment__field-value { font-size: 13px; line-height: 1.4; color: var(--text-primary); }
+
+@container (max-width: 360px) {
+  .msg-attachment__fields { grid-template-columns: 1fr; }
+}
+
+.msg-attachment__footer { display: flex; align-items: center; gap: 6px; margin-top: var(--space-2); font-size: 12px; color: var(--text-muted); }
+
+.msg-attachment__footer-icon { width: 16px; height: 16px; border-radius: 2px; object-fit: contain; flex-shrink: 0; }
+
+/* §7.2: пустое вложение алерта — компактная приглушённая строка без карточки */
+.msg-attachment--placeholder { border: 0; background: none; padding: 0; font-size: 12px; color: var(--text-muted); }
+
+.feed-unread-divider { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-2) 0; color: var(--status-danger); font-size: 11px; font-weight: 600; }
+
+.feed-unread-divider__line { flex: 1; height: 1px; background: currentColor; opacity: 0.4; }
+
+.feed-jump-bottom { position: sticky; bottom: var(--space-3); align-self: center; margin: var(--space-2) auto 0; padding: 6px var(--space-3); border-radius: 999px; border: 1px solid var(--border-subtle); background: var(--surface-raised); color: var(--text-primary); font-size: 12px; font-weight: 600; box-shadow: var(--shadow-card); cursor: pointer; z-index: 6; }
+
+.msg-hover-actions {
+  position: absolute;
+  top: -14px;
+  right: var(--space-4);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px var(--space-1);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  box-shadow: var(--shadow-popover);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 5;
+}
+
+:is(.message, .message-card):hover .msg-hover-actions,
+:is(.message, .message-card):focus-within .msg-hover-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.bot-collapse-toggle { margin-top: 6px; padding: 3px var(--space-2); border-radius: 6px; border: 1px solid var(--border-subtle); background: none; color: var(--text-muted); font-size: 12px; cursor: pointer; }
+
+.bot-collapsed-list { margin-top: 6px; padding-left: 10px; border-left: 2px solid var(--border-subtle); display: flex; flex-direction: column; gap: 6px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .msg-hover-actions,
+  .feed-jump-bottom,
+  .bot-collapse-toggle { transition: none !important; }
+}

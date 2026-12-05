@@ -1,4 +1,5 @@
 // HTTP-роуты управления фоновым индексатором, настройками и idle-обслуживанием БД.
+import { buildIndexProgress, SIX_MONTHS_MS } from './indexer-progress.js';
 import { getMeta, setMeta } from './db.js';
 import { getAppSetting, setAppSetting } from './notification-settings.js';
 import { runIdleMaintenance } from './indexer-maintenance.js';
@@ -25,10 +26,12 @@ function readIndexerSettings(db) {
   };
 }
 
-function fallbackStatus(db) {
+function fallbackStatus(db, at) {
+  const cutoffAt = Math.max(0, num(at, Date.now()) - SIX_MONTHS_MS);
   return {
     enabled: getAppSetting(db, 'indexer_enabled', true) === true,
-    phase: 'idle',
+    phase: 'idle', cutoff_at: cutoffAt,
+    index_progress: buildIndexProgress(db, { phase: 'idle', current_channel: '' }, cutoffAt),
     worker_rss_bytes: 0,
     pages: 0,
     backlog_channels: 0,
@@ -43,11 +46,13 @@ export function registerIndexerRoutes({ db, indexer = null, maintenance = null, 
   const emitEvent = (type, payload) => {
     if (typeof emit === 'function') emit(type, payload);
   };
-  const currentStatus = () => (indexer?.getStatus ? indexer.getStatus() : fallbackStatus(db));
+  const currentStatus = () => (indexer?.getStatus ? indexer.getStatus() : fallbackStatus(db, now()));
   const emitStatus = (at) => {
     if (at - lastStatusEmitAt < STATUS_EMIT_INTERVAL_MS) return false;
     lastStatusEmitAt = at;
-    emitEvent('indexer.status', currentStatus());
+    const status = currentStatus();
+    emitEvent('indexer.status', status);
+    emitEvent('index.progress', status.index_progress || indexer?.getProgress?.() || buildIndexProgress(db, status, status.cutoff_at));
     return true;
   };
   const runMaintenance = typeof maintenance === 'function'

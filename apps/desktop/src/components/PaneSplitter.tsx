@@ -1,11 +1,24 @@
 import type { KeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 
+export const RAIL_MIN_WIDTH = 220;
+export const RAIL_MAX_WIDTH = 360;
+export const RAIL_WIDTH_STORAGE_KEY = 'mostiq.railWidth';
+
+export function clampPaneWidth(value: number, min = RAIL_MIN_WIDTH, max = RAIL_MAX_WIDTH): number {
+  if (!Number.isFinite(value)) return min;
+  return Math.min(max, Math.max(min, Math.round(value)));
+}
+
+export function computeDragDelta(side: 'left' | 'right', pointerDeltaX: number): number {
+  return side === 'left' ? pointerDeltaX : -pointerDeltaX;
+}
+
 interface Props {
-  side: 'left' | 'right';
+  side?: 'left' | 'right';
   label: string;
   value: number;
-  min: number;
-  max: number;
+  min?: number;
+  max?: number;
   dragging?: boolean;
   testId?: string;
   onStartDrag: (side: 'left' | 'right', event: ReactPointerEvent<HTMLDivElement>) => void;
@@ -13,7 +26,18 @@ interface Props {
   onReset: (side: 'left' | 'right') => void;
 }
 
-export default function PaneSplitter({ side, label, value, min, max, dragging = false, testId, onStartDrag, onStep, onReset }: Props) {
+export default function PaneSplitter({
+  side = 'right',
+  label,
+  value,
+  min = RAIL_MIN_WIDTH,
+  max = RAIL_MAX_WIDTH,
+  dragging = false,
+  testId,
+  onStartDrag,
+  onStep,
+  onReset,
+}: Props) {
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const step = event.shiftKey ? 48 : 16;
     if (event.key === 'ArrowLeft') {

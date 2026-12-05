@@ -47,6 +47,14 @@ export interface ThreadOrContextProps {
   mmConnected?: boolean;
   onSent?: (result: MmSendResult) => void;
   mentionContext?: MentionInteraction;
+  pendingReplyTarget?: ComposerReplyTarget | null;
+  onConsumePendingReplyTarget?: () => void;
+}
+
+function focusComposerInput(): void {
+  const run = () => document.querySelector<HTMLTextAreaElement>('[data-testid="draft-composer-input"]')?.focus();
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+  else run();
 }
 
 function syntheticChannel(props: ThreadOrContextProps): ChannelSummary {
@@ -66,15 +74,27 @@ function syntheticChannel(props: ThreadOrContextProps): ChannelSummary {
 export default function ThreadOrContext(props: ThreadOrContextProps) {
   const [replyTarget, setReplyTarget] = useState<ComposerReplyTarget | null>(null);
   const [feedScrolled, setFeedScrolled] = useState(false);
-  useEffect(() => { setReplyTarget(null); setFeedScrolled(false); }, [props.selectedId]);
   const { detail, passport, selectedId, selectedThread } = props;
+  const isChannelContext = resolveCenterViewMode(detail, selectedThread, props.channelKey) === 'channel-context';
+  useEffect(() => {
+    setFeedScrolled(false);
+    if (!props.pendingReplyTarget || props.pendingReplyTarget.threadId !== props.selectedId) {
+      setReplyTarget(null);
+    }
+  }, [props.selectedId]);
+  useEffect(() => {
+    if (isChannelContext || !props.pendingReplyTarget || props.pendingReplyTarget.threadId !== props.selectedId) return;
+    setReplyTarget(props.pendingReplyTarget);
+    focusComposerInput();
+    props.onConsumePendingReplyTarget?.();
+  }, [isChannelContext, props.pendingReplyTarget, props.selectedId, props.onConsumePendingReplyTarget]);
   const returnBar = props.cameFromSearch ? (
     <div className="search-return-bar" data-testid="search-return-bar">
       <button type="button" className="btn-secondary slim-btn" onClick={props.onReturnToSearch}>← К результатам поиска</button>
     </div>
   ) : null;
 
-  if (resolveCenterViewMode(detail, selectedThread, props.channelKey) === 'channel-context') {
+  if (isChannelContext) {
     const focusPostId = props.targetMessageId ?? detail?.focus_post_id ?? selectedId ?? undefined;
     return (
       <>
@@ -82,9 +102,10 @@ export default function ThreadOrContext(props: ThreadOrContextProps) {
         <ChannelFeedPanel
           channel={syntheticChannel(props)} meUserId={props.meUserId} mmUrl={props.mmUrl}
           mmConnected={props.mmConnected} mentionContext={props.mentionContext}
-          aroundPostId={focusPostId} focusPostId={focusPostId}
+          aroundPostId={focusPostId} focusPostId={focusPostId} scrollNonce={props.scrollNonce}
+          initialReplyTarget={props.pendingReplyTarget} onConsumeInitialReplyTarget={props.onConsumePendingReplyTarget}
           onSelectThread={props.onSelectThread} onOpenThread={props.onSelectThread}
-          onNotice={props.onNotice} onSent={props.onReload}
+          onNotice={props.onNotice} onSent={props.onSent}
         />
       </>
     );
@@ -119,7 +140,7 @@ export default function ThreadOrContext(props: ThreadOrContextProps) {
         onReplyToPost={(post) => {
           if (!selectedId) return;
           setReplyTarget({ postId: post.id, threadId: selectedId, author: post.author, excerpt: post.text.slice(0, 80) });
-          document.querySelector<HTMLTextAreaElement>('[data-testid="draft-composer-input"]')?.focus();
+          focusComposerInput();
         }}
         mentionContext={props.mentionContext} onNotice={props.onNotice} onScrolledChange={setFeedScrolled}
       />

@@ -1,13 +1,15 @@
 // LlmHealthMonitor: SSOT доступности LLM (AD-003), живой каталог /models и SSE-событие llm.status.
 import { safeLlmFetch } from './egress-policy.js';
 import { redactSecrets } from './llm-reasoning.js';
+import { canonicalizeLlmUrl } from './keychain-darwin.js';
 import { getAppSetting } from './notification-settings.js';
 import {
-  readLlmConfig,
-  readLlmToken,
-  GIGAGATEWAY_BASE_URL,
+  CLOUDRU_BASE_URL,
+  CLOUDRU_DEFAULT_MODEL,
   GIGAGATEWAY_DEFAULT_MODEL,
-} from './llm-settings.js';
+  isLoopbackLlmUrl,
+} from './llm-defaults.js';
+import { migrateLegacyLlmDefault, readLlmConfig, readLlmTokenWithSource } from './llm-settings.js';
 import { str, clampInt } from './util.js';
 
 export const LLM_PROBE_TIMEOUT_MS = 10000;
@@ -15,11 +17,14 @@ export const LLM_MODELS_LIMIT = 200;
 
 const toModelId = (item) => str(typeof item === 'string' ? item : item?.id).trim();
 
-// Выбор модели по умолчанию БЕЗ зашитого 404 ID: saved -> Kimi-K2.6 -> первый доступный ID из /models.
+const llmError = (code, message = code) => Object.assign(new Error(message), { code });
+
+// Выбор модели по умолчанию БЕЗ зашитого 404 ID: saved -> GigaChat (Cloud.ru) -> Kimi-K2.6 -> первый доступный ID из /models.
 export function pickDefaultModel(models, savedModel = '') {
   const list = Array.isArray(models) ? models.map(toModelId).filter(Boolean) : [];
   const saved = str(savedModel).trim();
   if (saved && list.includes(saved)) return saved;
+  if (list.includes(CLOUDRU_DEFAULT_MODEL)) return CLOUDRU_DEFAULT_MODEL;
   if (list.includes(GIGAGATEWAY_DEFAULT_MODEL)) return GIGAGATEWAY_DEFAULT_MODEL;
   return list[0] || '';
 }
@@ -56,8 +61,8 @@ export class LlmHealthMonitor {
     const base = deps.db
       ? readLlmConfig(deps.db, deps.env)
       : {
-        base_url: str(deps.baseUrl || deps.env?.MM_LLM_BASE_URL || GIGAGATEWAY_BASE_URL),
-        model: str(deps.model || deps.env?.MM_LLM_MODEL || GIGAGATEWAY_DEFAULT_MODEL),
+        base_url: str(deps.baseUrl || deps.env?.MM_LLM_BASE_URL || CLOUDRU_BASE_URL),
+        model: str(deps.model || deps.env?.MM_LLM_MODEL || CLOUDRU_DEFAULT_MODEL),
         timeout_ms: LLM_PROBE_TIMEOUT_MS,
       };
     return {
@@ -82,6 +87,7 @@ export class LlmHealthMonitor {
       checked_at: s.checked_at,
       llm_checked_at: s.llm_checked_at,
       latency_ms: s.latency_ms,
+      ...(s.code ? { code: s.code, timeoutMs: s.timeoutMs, elapsedMs: s.elapsedMs, endpointHost: s.endpointHost } : {}),
     };
   }
 
@@ -154,6 +160,7 @@ export class LlmHealthMonitor {
 
   async #runProbe(opts = {}) {
     const deps = this.#deps;
+    if (deps.db) await migrateLegacyLlmDefault(deps).catch(() => false);
     const cfg = this.#readConfig(opts);
     const now = typeof deps.now === 'function' ? deps.now : Date.now;
     const t0 = now();
@@ -186,6 +193,7 @@ export class LlmHealthMonitor {
         models: [], default_model: '',
         base_url: cfg.base_url, model: cfg.model,
         checked_at: at, llm_checked_at: at, latency_ms: Math.max(0, at - t0),
+        ...(err?.code ? { code: err.code, timeoutMs: err.timeoutMs, elapsedMs: err.elapsedMs, endpointHost: err.endpointHost } : {}),
       };
     }
     const snap = this.getSnapshot();
@@ -193,35 +201,61 @@ export class LlmHealthMonitor {
     return snap;
   }
 
+  // URL пробы отличается от сохранённого (или сохранённого нет) -> токен только из Keychain по этому URL.
+  #readToken(cfg) {
+    const deps = this.#deps;
+    const savedUrl = deps.db
+      ? str(getAppSetting(deps.db, 'llm_settings', null)?.base_url || readLlmConfig(deps.db, deps.env).base_url)
+      : str(deps.baseUrl || deps.env?.MM_LLM_BASE_URL);
+    const urlOnly = Boolean(cfg.base_url
+      && (!savedUrl || canonicalizeLlmUrl(cfg.base_url) !== canonicalizeLlmUrl(savedUrl)));
+    return readLlmTokenWithSource({ ...deps, baseUrl: cfg.base_url }, cfg.base_url, { urlOnly });
+  }
+
   async #fetchModels(cfg, opts = {}) {
     if (!cfg.base_url) throw new Error('LLM_BASE_URL_EMPTY');
     const stopEpoch = this.#stopEpoch;
     const ctrl = new AbortController();
     this.#abortCtrl = ctrl;
-    const token = opts.token !== undefined
-      ? str(opts.token).trim()
-      : await readLlmToken({ ...this.#deps, baseUrl: cfg.base_url });
+    const resolved = opts.token !== undefined
+      ? { token: str(opts.token).trim(), source: 'draft' }
+      : await this.#readToken(cfg);
+    const token = resolved.token;
     if (stopEpoch !== this.#stopEpoch || ctrl.signal.aborted) {
       if (this.#abortCtrl === ctrl) this.#abortCtrl = null;
       throw new Error('LLM_MONITOR_STOPPED');
+    }
+    // Нелокальный URL без токена: сразу LLM_TOKEN_MISSING, без ожидания таймаута пробы.
+    if (!token && resolved.source === 'none' && !isLoopbackLlmUrl(cfg.base_url)) {
+      if (this.#abortCtrl === ctrl) this.#abortCtrl = null;
+      throw llmError('LLM_TOKEN_MISSING');
     }
     const headers = token ? { authorization: `Bearer ${token}` } : {};
     const url = `${cfg.base_url.replace(/[/]+$/, '')}/models`;
     const timeoutMs = Math.min(clampInt(cfg.timeout_ms, 500, 60000, LLM_PROBE_TIMEOUT_MS), LLM_PROBE_TIMEOUT_MS);
     const fetchFn = opts.fetchImpl || this.#deps.llmModelsFetch || this.#deps.fetchImpl;
+    const t0 = Date.now();
     const timer = setTimeout(() => ctrl.abort(new Error('LLM_PROBE_TIMEOUT')), timeoutMs);
     if (typeof timer.unref === 'function') timer.unref();
     try {
       const res = fetchFn
         ? await fetchFn(url, { method: 'GET', headers, signal: ctrl.signal })
         : await safeLlmFetch(url, { method: 'GET', headers, signal: ctrl.signal }, { timeoutMs });
-      if (!res || res.ok === false) {
-        const suffix = res?.status === 401 ? ' — проверьте API-токен' : '';
-        throw new Error(`LLM /models: HTTP ${res ? res.status : 'нет ответа'}${suffix}`);
-      }
+      if (res && (res.status === 401 || res.status === 403)) throw llmError('LLM_AUTH_ERROR');
+      if (!res || res.ok === false) throw new Error(`LLM /models: HTTP ${res ? res.status : 'нет ответа'}`);
       const body = typeof res.json === 'function' ? await res.json() : null;
       const rawList = Array.isArray(body?.data) ? body.data : (Array.isArray(body?.models) ? body.models : []);
       return [...new Set(rawList.map(toModelId).filter(Boolean))].slice(0, LLM_MODELS_LIMIT);
+    } catch (err) {
+      if (ctrl.signal.aborted || err?.name === 'AbortError' || str(err?.message).includes('LLM_PROBE_TIMEOUT')) {
+        const timeoutErr = new Error('LLM_PROBE_TIMEOUT');
+        timeoutErr.code = 'LLM_PROBE_TIMEOUT';
+        timeoutErr.timeoutMs = timeoutMs;
+        timeoutErr.elapsedMs = Math.max(0, Date.now() - t0);
+        try { timeoutErr.endpointHost = new URL(cfg.base_url).host; } catch { timeoutErr.endpointHost = ''; }
+        throw timeoutErr;
+      }
+      throw err;
     } finally {
       clearTimeout(timer);
       if (this.#abortCtrl === ctrl) this.#abortCtrl = null;

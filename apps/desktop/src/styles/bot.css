@@ -1,0 +1,87 @@
+/* UX v10 §6.2, §7.3: шапка бота, бейдж BOT, тело алертов, тег-чип, сворачивание. */
+
+.bot-header { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+
+.bot-header__avatar {
+  width: 32px;
+  height: 32px;
+  margin-right: 2px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  object-fit: cover;
+}
+
+:root[data-message-layout='compact_slack'] .bot-header__avatar { width: 24px; height: 24px; }
+
+.bot-header__fallback-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin-right: 2px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--bot-avatar-bg);
+  color: var(--bot-avatar-fg);
+}
+
+:root[data-message-layout='compact_slack'] .bot-header__fallback-icon { width: 24px; height: 24px; }
+.bot-header__fallback-icon svg { width: 18px; height: 18px; }
+
+.bot-header__author {
+  min-width: 0;
+  font-size: var(--message-author-size);
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bot-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  flex-shrink: 0;
+  background: var(--badge-bot-bg);
+  color: var(--badge-bot-fg);
+}
+
+.message[data-bot='true'] .message-body-wrap { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+
+.msg-tag {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--badge-neutral-bg);
+  color: var(--badge-neutral-fg);
+  margin-right: var(--space-1);
+}
+
+.message-body--clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  line-clamp: 6;
+  overflow: hidden;
+}
+
+.message-expand-toggle {
+  margin-top: var(--space-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-link);
+  cursor: pointer;
+}

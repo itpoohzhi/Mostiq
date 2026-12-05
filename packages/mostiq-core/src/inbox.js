@@ -10,7 +10,8 @@ import { mergeThreadEffectiveNotify } from './thread-notify-overrides.js';
 import { readMeUserId, resolveSelf } from './identity.js';
 import { getPassport } from './passport.js';
 import { buildAutoPassport, hasUsersTable, resolveChannelDisplay } from './passport-auto.js';
-import { enrichReplyMeta, resolvePostRootId } from './reply-meta.js';
+import { enrichReplyMeta, extractWebhookMeta, resolvePostRootId } from './reply-meta.js';
+import { groupConsecutiveBotPosts, collapseDuplicateBotThreads, dedupeInboxRows } from './inbox-grouping.js';
 import { evaluateNeedsReply } from './reply-policy.js';
 import { buildConsistentReplyDtoFields, queryMentionsKeyset, queryNeedsReplyRows, queryPinnedKeyset } from './inbox-query.js';
 import { loadThreadWindow, resolveInboxFocusPostId } from './thread-window.js';
@@ -20,8 +21,9 @@ import { findAlertMask, getAppSetting, getNotificationSettings } from './notific
 import { userDisplayName } from './normalize.js';
 import { str, num, parseJson, preview, clampInt, fail } from './util.js';
 import { markVisited, listVisited, clearVisited } from './visited.js';
-const RAW_DM_RE = /^\S+__\S+$/;
-const RAW_MM_ID_RE = /^[a-z0-9]{26}$/;
+import { RAW_DM_RE, RAW_MM_ID_RE, authorFields } from './author-label.js';
+import { threadsFilterSql } from './threads-filter.js';
+import { dmLastPost, isDmChannel, threadIdentityFields, withDmChannelUnread } from './thread-identity.js';
 const cleanLabel = (v) => { const s = str(v).trim(); return s && !RAW_DM_RE.test(s) && !RAW_MM_ID_RE.test(s) ? s : ''; };
 export const listSearchVisited = (db, { limit = 100 } = {}) => listVisited(db, { limit });
 export function markSearchVisited(db, body = {}, { now = Date.now() } = {}) {
@@ -62,15 +64,15 @@ export const mapThread = (t) => ({
   unread_count: num(t.unread_count), mentions_count: num(t.mentions_count), is_following: num(t.is_following),
 });
 export function mapPost(p, meId = '', replyMetaByPostId = null, reactionsByPostId = null) {
-  const q = replyMetaByPostId?.get(p.id) || {};
+  const q = replyMetaByPostId?.get(p.id) || {}, props = parseJson(p.props_json, {}), webhook = extractWebhookMeta(p);
+  const hasWebhook = Boolean(webhook.from_webhook || webhook.is_bot || webhook.override_username || webhook.override_icon_url || webhook.attachments.length > 0);
   return {
     seq: num(p.seq), id: p.id, thread_id: p.thread_id, channel_id: p.channel_id, user_id: str(p.user_id),
-    root_id: resolvePostRootId(p), is_me: resolveSelf(p, meId),
-    author: cleanLabel(p.author_name) || 'Участник',
+    root_id: resolvePostRootId(p), is_me: resolveSelf(p, meId), ...authorFields(p),
     create_at: num(p.create_at), update_at: num(p.update_at), message: str(p.message), type: str(p.type),
-    props: parseJson(p.props_json, {}), file_ids: parseJson(p.file_ids_json, []),
-    is_burst: num(p.is_burst), burst_id: p.burst_id || null,
-    reactions: reactionsByPostId?.get(p.id) || [],
+    props, file_ids: parseJson(p.file_ids_json, []), is_burst: num(p.is_burst), burst_id: p.burst_id || null,
+    reactions: reactionsByPostId?.get(p.id) || [], ...(hasWebhook ? { webhook } : {}),
+    ...(num(p.collapsed_count) > 1 ? { collapsed_count: num(p.collapsed_count), collapsed_ids: p.collapsed_ids, collapsed_last_ts: num(p.collapsed_last_ts) } : {}),
     reply_to_post_id: str(q.reply_to_post_id), reply_to_author: str(q.reply_to_author),
     reply_to_excerpt: str(q.reply_to_excerpt), reply_to_missing: Boolean(q.reply_to_missing),
   };
@@ -109,24 +111,25 @@ function effectiveNotify(ch, decision, cfg) {
 function inboxItem(db, t, decision, triage, { meId = '', includeBursts = false, meUsername = '', now = Date.now(), mode = 'all', notifySettings = null } = {}) {
   const channel = db.prepare('SELECT * FROM channels WHERE id = ?').get(t.channel_id);
   const passport = getPassport(db, t.id);
-  const first = db.prepare('SELECT message FROM posts WHERE thread_id = ? ORDER BY create_at ASC, seq ASC LIMIT 1').get(t.id);
+  const first = db.prepare('SELECT message, props_json, type FROM posts WHERE thread_id = ? ORDER BY create_at ASC, seq ASC LIMIT 1').get(t.id);
   const last = db.prepare('SELECT message, user_id FROM posts WHERE thread_id = ? ORDER BY create_at DESC, seq DESC LIMIT 1').get(t.id);
   const author = hasUsersTable(db) ? db.prepare('SELECT * FROM users WHERE id = ?').get(t.author_id) : null;
   const authorLabel = userDisplayName(author);
-  const lastUid = last ? str(last.user_id) : '';
-  const isDm = str(channel?.type) === 'D' || RAW_DM_RE.test(str(channel?.name)) || RAW_DM_RE.test(str(t.channel_id));
+  const isDm = isDmChannel(channel, t.channel_id);
+  // ЛС: preview и needs_reply считаются по последнему сообщению всего диалога, а не одного треда.
+  const lastRow = (isDm && dmLastPost(db, t.channel_id)) || last;
+  const lastUid = lastRow ? str(lastRow.user_id) : '';
   const channelLabel = cleanLabel(resolveChannelDisplay(db, channel, meId, cleanLabel(authorLabel))) || (isDm ? 'Личные сообщения' : 'Канал');
   const replyEval = evaluateNeedsReply(db, t, channel, { meId, meUsername, triage, passport, lastUid, now });
   const focusPostId = resolveInboxFocusPostId(db, t, { mode, meId, meUsername });
   const lastIsMe = Boolean(lastUid && (lastUid === 'me' || (meId && lastUid === meId)));
   const replyDto = buildConsistentReplyDtoFields(replyEval, triage, passport, { lastIsMe });
-  const rawTitle = str(passport && passport.title) || cleanLabel(t.title) || preview(last && last.message, 80) || 'Тред без заголовка';
+  const ident = threadIdentityFields(db, { t, channel, meId, passport, first, last: lastRow, channelLabel });
+  const rawTitle = ident.title;
   return {
-    thread_id: t.id, channel_id: t.channel_id, channel_name: channelLabel, resolved_display_name: channelLabel,
-    channel_type: channel ? str(channel.type) : '',
+    thread_id: t.id, channel_id: t.channel_id, channel_name: channelLabel,
     ...mergeThreadEffectiveNotify(db, t.id, effectiveNotify(channel, decision, notifySettings || getNotificationSettings(db))),
-    author_id: str(t.author_id), author_name: authorLabel,
-    title: rawTitle,
+    ...ident, resolved_display_name: channelLabel, author_id: str(t.author_id), author_name: ident.author_name || cleanLabel(authorLabel),
     subject: formatThreadSubject(rawTitle, { maxLen: 96, fallback: isDm ? 'Личный диалог' : 'Тред без заголовка' }),
     title_source: passport ? passport.title_source : 'auto', title_locked: passport ? passport.title_locked : 0,
     ...replyDto, reply_revision: num(triage.reply_revision ?? t.revision, 0),
@@ -135,7 +138,6 @@ function inboxItem(db, t, decision, triage, { meId = '', includeBursts = false, 
     participants: [], first_post_at: num(t.first_post_at), last_post_at: num(t.last_post_at), last_reply_at: num(t.last_reply_at),
     last_user_id: lastUid, last_is_me: lastIsMe,
     focus_post_id: focusPostId, target_message_id: focusPostId,
-    first_preview: preview(first && first.message, 160), preview: preview(last && last.message, 160),
     bursts: includeBursts ? burstSummaries(db, t.id) : [],
     hidden: decision.hidden, decision,
   };
@@ -152,56 +154,52 @@ const threadVisible = (decision, triage, { includeHidden, includeDone, now }) =>
   && (includeDone || (!['done', 'archived'].includes(triage.status) && !(triage.status === 'snoozed' && triage.snooze_until > now)));
 // REQ-07: keyset-курсор (last_post_at, id) без потолка scanLimit=max*4; батчи до заполнения max+offset.
 function collectThreadsRows(db, rules, opts, need) {
-  const picked = [], tj = teamThreadJoin(db, opts.teamId, 't');
-  let cursor = null;
-  const tail = ' ORDER BY t.last_post_at DESC, t.id DESC LIMIT ?';
-  const head = db.prepare(`SELECT t.* FROM threads t${tj.joinSql} WHERE 1 = 1${tj.whereSql}${tail}`);
-  const keyset = db.prepare(`SELECT t.* FROM threads t${tj.joinSql} WHERE 1 = 1${tj.whereSql} AND (t.last_post_at < ? OR (t.last_post_at = ? AND t.id < ?))${tail}`);
+  const picked = [], tj = teamThreadJoin(db, opts.teamId, 't'), extra = threadsFilterSql(opts.tab, opts.crtTab), trJoin = opts.crtTab === 'favorites' ? ' LEFT JOIN triage_state tr ON tr.thread_id = t.id' : '';
+  let cursor = null; const tail = ' ORDER BY t.last_post_at DESC, t.id DESC LIMIT ?';
+  const head = db.prepare(`SELECT t.* FROM threads t${tj.joinSql}${trJoin} WHERE 1 = 1${tj.whereSql}${extra}${tail}`);
+  const keyset = db.prepare(`SELECT t.* FROM threads t${tj.joinSql}${trJoin} WHERE 1 = 1${tj.whereSql}${extra} AND (t.last_post_at < ? OR (t.last_post_at = ? AND t.id < ?))${tail}`);
   for (;;) {
     const batch = cursor ? keyset.all(...tj.args, cursor.ts, cursor.ts, cursor.id, 200) : head.all(...tj.args, 200);
     if (!batch.length) break;
     for (const t of batch) {
-      const decision = decideRow(rules, t, opts.now);
-      const triage = getTriage(db, t.id);
+      const decision = decideRow(rules, t, opts.now), triage = getTriage(db, t.id);
       if (threadVisible(decision, triage, opts)) picked.push({ t, decision, triage });
       if (picked.length >= need) return picked;
     }
-    const last = batch[batch.length - 1];
-    cursor = { ts: num(last.last_post_at), id: last.id };
+    const last = batch[batch.length - 1]; cursor = { ts: num(last.last_post_at), id: last.id };
     if (batch.length < 200) break;
   }
   return picked;
 }
 
-// REQ-11: CRT или локальный fallback/all_threads (включая сообщения без ответов, сортировка по последнему сообщению).
-function buildThreadsInbox(db, { tab = 'threads', crtTab = 'all', now, max, offset, includeHidden, includeDone, meId, meUsername, includeBursts, notifySettings, teamId = '' }) {
+// REQ-11: CRT (только треды с ответами) или all_threads (включая сообщения без ответов).
+function buildThreadsInbox(db, { tab = 'threads', crtTab = 'all', now, max, offset, includeHidden, includeDone, meId, meUsername, includeBursts, notifySettings, teamId = '', source = '' }) {
   const rules = listMuteRules(db), tj = teamThreadJoin(db, teamId, 't');
-  const hasCrt = tab === 'threads' && Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mm_crt_threads'").get()) && Boolean(db.prepare('SELECT 1 FROM mm_crt_threads LIMIT 1').get());
-  const filtered = !includeHidden || !includeDone;
-  let total, page, hasMore;
+  const hasCrt = tab === 'threads' && source !== 'local' && Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mm_crt_threads'").get()) && Boolean(db.prepare('SELECT 1 FROM mm_crt_threads LIMIT 1').get());
+  const filtered = !includeHidden || !includeDone; let total, page, hasMore;
   if (hasCrt) {
     const allCrt = queryCrtThreadRows(db, { tab: crtTab }).filter((t) => matchChannelTeam(db, t.channel_id, teamId)).map((t) => ({ ...t, unread_count: t.unread, mentions_count: t.unread_mentions }));
     total = allCrt.length;
     const mapped = allCrt.map((t) => ({ t, decision: decideRow(rules, t, now), triage: getTriage(db, t.id) })).filter((r) => !filtered || threadVisible(r.decision, r.triage, { includeHidden, includeDone, now }));
-    page = mapped.slice(offset, offset + max);
-    hasMore = offset + page.length < mapped.length;
+    page = mapped.slice(offset, offset + max); hasMore = offset + page.length < mapped.length;
   } else {
-    total = num(db.prepare(`SELECT COUNT(*) AS c FROM threads t${tj.joinSql} WHERE 1 = 1${tj.whereSql}`).get(...tj.args)?.c);
-    const picked = filtered ? collectThreadsRows(db, rules, { now, includeHidden, includeDone, teamId }, offset + max + 1) : db.prepare(`SELECT t.* FROM threads t${tj.joinSql} WHERE 1 = 1${tj.whereSql} ORDER BY t.last_post_at DESC, t.id DESC LIMIT ? OFFSET ?`).all(...tj.args, max, offset).map((t) => ({ t, decision: decideRow(rules, t, now), triage: getTriage(db, t.id) }));
+    const extra = threadsFilterSql(tab, crtTab), trJoin = crtTab === 'favorites' ? ' LEFT JOIN triage_state tr ON tr.thread_id = t.id' : '';
+    total = num(db.prepare(`SELECT COUNT(*) AS c FROM threads t${tj.joinSql}${trJoin} WHERE 1 = 1${tj.whereSql}${extra}`).get(...tj.args)?.c);
+    const picked = filtered ? collectThreadsRows(db, rules, { tab, crtTab, now, includeHidden, includeDone, teamId }, offset + max + 1) : db.prepare(`SELECT t.* FROM threads t${tj.joinSql}${trJoin} WHERE 1 = 1${tj.whereSql}${extra} ORDER BY t.last_post_at DESC, t.id DESC LIMIT ? OFFSET ?`).all(...tj.args, max, offset).map((t) => ({ t, decision: decideRow(rules, t, now), triage: getTriage(db, t.id) }));
     page = filtered ? picked.slice(offset, offset + max) : picked;
     hasMore = filtered ? picked.length > offset + page.length : offset + page.length < total;
   }
-  const items = page.map(({ t, decision, triage }) => inboxItem(db, t, decision, triage, { meId, includeBursts, meUsername, now, mode: tab, notifySettings }));
-  const crt_source = hasCrt ? 'mm_crt_threads' : (tab === 'all_threads' ? 'all_threads' : 'local_fallback');
-  return { items, total, has_more: hasMore, offset, counters: { hidden: 0, snoozed: 0, done: 0 }, include_hidden: !!includeHidden, me_user_id: meId, generated_at: now, crt_fallback_local: tab === 'threads' && !hasCrt, crt_source };
+  const rowsPage = hasCrt ? page : withDmChannelUnread(db, page);
+  const items = dedupeInboxRows(collapseDuplicateBotThreads(rowsPage.map(({ t, decision, triage }) => inboxItem(db, t, decision, triage, { meId, includeBursts, meUsername, now, mode: tab, notifySettings }))), { meId });
+  return { items, total, has_more: hasMore, offset, counters: { hidden: 0, snoozed: 0, done: 0 }, include_hidden: !!includeHidden, me_user_id: meId, generated_at: now, crt_fallback_local: tab === 'threads' && !hasCrt, crt_source: hasCrt ? 'mm_crt_threads' : (tab === 'all_threads' ? 'all_threads' : (source === 'local' ? 'local' : 'local_fallback')) };
 }
 
-export function buildInbox(db, { now = Date.now(), includeHidden = false, includeDone = false, tab = 'all', crtTab = 'all', limit = 50, offset = 0, teamId = '' } = {}) {
+export function buildInbox(db, { now = Date.now(), includeHidden = false, includeDone = false, tab = 'all', crtTab = 'all', limit = 50, offset = 0, teamId = '', source = '' } = {}) {
   ensureChannelNotifyColumns(db);
   const max = clampInt(limit, 1, 500, 50), notifySettings = getNotificationSettings(db), tf = str(teamId).trim();
   const meInfo = getMeInfo(db); const meId = str(meInfo.me_id); const meUsername = str(meInfo.user?.username);
   const includeBursts = num(db.prepare('SELECT COUNT(*) AS c FROM threads').get()?.c) <= 500;
-  if (tab === 'threads' || tab === 'all_threads') return buildThreadsInbox(db, { tab, crtTab, now, max, offset: clampInt(offset, 0, Number.MAX_SAFE_INTEGER, 0), meId, meUsername, includeHidden: includeHidden !== false, includeDone: includeDone !== false, includeBursts, notifySettings, teamId: tf });
+  if (tab === 'threads' || tab === 'all_threads') return buildThreadsInbox(db, { tab, crtTab, now, max, offset: clampInt(offset, 0, Number.MAX_SAFE_INTEGER, 0), meId, meUsername, includeHidden: includeHidden !== false, includeDone: includeDone !== false, includeBursts, notifySettings, teamId: tf, source: str(source) });
   const rows = queryTabCandidates(db, tab, meId, meUsername, tf ? max * 8 : max * 4), rules = listMuteRules(db);
   const items = [], counters = { hidden: 0, snoozed: 0, done: 0 };
   for (const t of rows) {
@@ -218,7 +216,8 @@ export function buildInbox(db, { now = Date.now(), includeHidden = false, includ
     items.push(item);
     if (items.length >= max) break;
   }
-  return { items, total: items.length, counters, include_hidden: !!includeHidden, me_user_id: meId, generated_at: now };
+  const collapsed = dedupeInboxRows(collapseDuplicateBotThreads(items), { meId });
+  return { items: collapsed, total: collapsed.length, counters, include_hidden: !!includeHidden, me_user_id: meId, generated_at: now };
 }
 
 export const listChannels = (db, { limit = 500, teamId = '' } = {}) => listChannelsWithTree(db, { limit, teamId });
@@ -237,7 +236,7 @@ export function listChannelThreads(db, channelId, { now = Date.now(), limit = 20
   const max = clampInt(limit, 1, 500, 200), rules = listMuteRules(db), notifySettings = getNotificationSettings(db);
   const meInfo = getMeInfo(db); const meId = str(meInfo.me_id); const meUsername = str(meInfo.user?.username);
   const rows = queryRepliedThreadRows(db, { channelId: id, limit: max });
-  const items = rows.map((t) => inboxItem(db, t, decideRow(rules, t, now), getTriage(db, t.id), { meId, meUsername, now, notifySettings }));
+  const items = dedupeInboxRows(rows.map((t) => inboxItem(db, t, decideRow(rules, t, now), getTriage(db, t.id), { meId, meUsername, now, notifySettings })), { meId });
   return { channel: { id: ch.id, name: str(ch.name), display_name: resolveChannelDisplay(db, ch, meId) || str(ch.name) }, items, total: items.length };
 }
 
@@ -247,12 +246,10 @@ export function threadView(db, threadId, { now = Date.now(), expandBursts = fals
   if (!t) return null;
   const meInfo = getMeInfo(db), meId = str(meInfo.me_id), meUsername = str(meInfo.user?.username);
   const channel = db.prepare('SELECT * FROM channels WHERE id = ?').get(t.channel_id);
-  const win = loadThreadWindow(db, t.id, { limit, beforeSeq, afterSeq, aroundSeq, focusPostId });
-  const posts = win.posts;
+  const win = loadThreadWindow(db, t.id, { limit, beforeSeq, afterSeq, aroundSeq, focusPostId }), posts = win.posts;
   const replyMetaIndex = enrichReplyMeta(db, posts, { usersById: new Map(posts.map((p) => [str(p.user_id), { display_name: str(p.author_name) }])), includeRootFallback: true });
   const reactionsByPostId = getReactionsByPostIds(db, posts.map((p) => p.id), meId);
-  const decision = decide(db, { threadId: t.id, channelId: t.channel_id, userId: t.author_id }, { now });
-  const existingPassport = getPassport(db, t.id), triage = getTriage(db, t.id);
+  const decision = decide(db, { threadId: t.id, channelId: t.channel_id, userId: t.author_id }, { now }), existingPassport = getPassport(db, t.id), triage = getTriage(db, t.id);
   const lastUid = win.tailPost ? str(win.tailPost.user_id) : '', lastIsMe = Boolean(lastUid && (lastUid === 'me' || (meId && lastUid === meId)));
   const needsReply = evaluateNeedsReply(db, t, channel, { meId, meUsername, triage, passport: existingPassport, lastUid, now });
   const cleanChannel = cleanLabel(resolveChannelDisplay(db, channel, meId, cleanLabel(str(posts[0]?.author_name)))) || (str(channel?.type) === 'D' ? 'Личные сообщения' : 'Канал');
@@ -261,7 +258,7 @@ export function threadView(db, threadId, { now = Date.now(), expandBursts = fals
     thread: { ...mapThread(t), subject: passport.subject, locked: num(passport.title_locked, 0) },
     channel: channel ? { id: channel.id, type: channel.type, name: str(channel.type) === 'D' ? cleanChannel : channel.name, resolved_display_name: cleanChannel, ...mergeThreadEffectiveNotify(db, t.id, { notify_enabled: num(channel.notify_enabled, 1), sound_enabled: num(channel.sound_enabled, 0), is_alert: num(channel.is_alert, 0) }) } : null,
     passport: { ...passport, locked: num(passport.title_locked, 0) }, triage, decision, needs_reply: needsReply, last_is_me: lastIsMe,
-    items: collapsePosts(posts, expandBursts, meId, replyMetaIndex, win.focusBurstId, reactionsByPostId),
+    items: collapsePosts(groupConsecutiveBotPosts(posts, { currentUser: meUsername, insideThread: true }), expandBursts, meId, replyMetaIndex, win.focusBurstId, reactionsByPostId),
     posts_count: win.totalPosts, window_count: posts.length, oldest_seq: win.oldestSeq, newest_seq: win.newestSeq,
     has_more_before: win.hasMoreBefore, has_more_after: win.hasMoreAfter, focus_post_id: win.focusPostId, focus_found: win.focusFound,
     partial_window: win.partialWindow, sync_incomplete: win.syncIncomplete, me_user_id: meId, bursts: win.totalPosts <= 400 ? burstSummaries(db, t.id) : [],
