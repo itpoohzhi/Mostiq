@@ -37,6 +37,10 @@ const RAIL_STACK_STYLE = { display: 'flex', flexDirection: 'column', minHeight: 
 
 export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsInitialSection, setSettingsInitialSection] = useState<'custom-menus' | null>(null);
+  useEffect(() => window.mostiqDesktop?.onOpenCustomMenus?.(() => {
+    setSettingsInitialSection('custom-menus'); setSettingsOpen(true);
+  }), []);
   const [llmModalOpen, setLlmModalOpen] = useState(false);
   const openLlmModal = useCallback(() => setLlmModalOpen(true), []);
   const closeLlmModal = useCallback(() => { setLlmModalOpen(false); sessionStorage.setItem('mostiq_llm_modal_dismissed', '1'); }, []);
@@ -57,6 +61,11 @@ export default function App() {
     onNavigateChannel: (channelId, postId) => toastChannelNavRef.current(channelId, postId),
     onExternalNavigateThread: clearChannelSelection,
   });
+  const [lastRailKind, setLastRailKind] = useState<'channels' | 'inbox'>('inbox');
+  useEffect(() => {
+    if (session.navMode === 'channels') setLastRailKind('channels');
+    else if (session.navMode === 'inbox') setLastRailKind('inbox');
+  }, [session.navMode]);
   const railFilter = useRailFilter();
   const coreReady = session.status?.state === 'ready';
   const llm = useLlmAvailability({ coreReady });
@@ -127,7 +136,10 @@ export default function App() {
     window.addEventListener('mostiq:open-target', open);
     return () => window.removeEventListener('mostiq:open-target', open);
   }, [handleSelectThread, crossNav.openChannel, crossNav.channels, session.tab, session.navMode, session.setNavMode]);
-  const handleSelectChannelManual = useCallback((ch: ChannelSummary | null) => { setChannelFocusPostId(undefined); setSelectedChannel(ch); }, []);
+  const handleSelectChannelManual = useCallback((ch: ChannelSummary | null) => {
+    setChannelFocusPostId(undefined); setSelectedChannel(ch);
+    if (ch && session.navMode !== 'channels') session.setNavMode('channels');
+  }, [session.navMode, session.setNavMode]);
   const handleOpenChannelManual = useCallback((idOrSlug: string) => { setChannelFocusPostId(undefined); crossNav.openChannel(idOrSlug); }, [crossNav.openChannel]);
   const handleTagClick = useCallback((rawTag: string) => {
     const cleanTag = rawTag.trim().replace(/^#+/, '');
@@ -156,8 +168,9 @@ export default function App() {
   }, [session.setNavMode]);
   const mentionContext = useMemo<MentionInteraction>(() => ({ users: directory.users, channels: crossNav.channels, resolveUsers: directory.resolve, onSearchMention: searchMention, onOpenDm: openDm, onOpenChannel: handleOpenChannelManual, onOpenPostLink: crossNav.openPostLink }), [directory.users, crossNav.channels, directory.resolve, searchMention, openDm, handleOpenChannelManual, crossNav.openPostLink]);
   const filteredThreads = useMemo(() => filterThreadsList(session.threads, railFilter.query), [session.threads, railFilter.query]);
-  const hideLeftRail = session.navMode === 'feed' || session.navMode === 'search';
-  const leftRail = hideLeftRail ? null : session.navMode === 'channels' ? (
+  const showChannelsRail = session.navMode === 'channels'
+    || ((session.navMode === 'feed' || session.navMode === 'search') && lastRailKind === 'channels');
+  const leftRail = showChannelsRail ? (
     <ChannelBrowser selectedThreadId={selectedId} onSelectThread={handleSelectThread} onSelectChannel={handleSelectChannelManual} mmUrl={session.mmUrl} onReload={session.reload} reloadKey={session.reloadKey} onNotice={handleNotice} onShowTechDetails={showChannelTech} openDmRequest={dmRequest}
       renderTopicMenu={(topic) => (
         <DotMenu items={buildThreadMenuItems({ threadId: topic.id, mmUrl: session.mmUrl, postId: topic.id, pinned: topic.pinned, status: topic.triage_status ?? topic.status, llmAvailable: llm.llmAvailable, llmStatusReason: llm.llmStatusReason, onReload: session.reload, onNotice: handleNotice, onUndoNotice: showUndoToast, onShowTechDetails: (id) => setTechDetails({ kind: 'thread', id, title: topic.title }) })} label="Действия с топиком" rowKey={`topic-${topic.id}`} testId={`topic-dot-menu-${topic.id}`} menuTestId={`topic-dot-menu-surface-${topic.id}`} />
@@ -198,11 +211,11 @@ export default function App() {
         <TopBar onOpenSettings={openSettings} llmAvailable={llm.llmAvailable} llmStatusReason={llm.llmStatusReason} status={session.status} meName={session.meName} sidePanelOpen={ws.rightPanelOpen} mmUrl={session.mmUrl} theme={activeTheme} themeStatusText={uiSettings.statusText} onThemeChange={(t) => void uiSettings.setPreset(t)} reloadKey={session.reloadKey} />
         <Tabs onOpenFeed={() => { session.setNavMode('feed'); clearChannelSelection(); }} value={session.tab} navMode={session.navMode} onChange={(nextTab) => { setSelectedChannel(null); setChannelFocusPostId(undefined); railFilter.clear(); session.setTab(nextTab); session.setNavMode('inbox'); if (ws.layout.drawer) setDrawerLeftOpen(true); }} onToggleChannels={() => { if (session.navMode !== 'channels') { setSelectedChannel(null); setChannelFocusPostId(undefined); } session.setNavMode('channels'); if (ws.layout.drawer) setDrawerLeftOpen(true); }} onOpenSearch={() => { clearChannelSelection(); session.openSearch(); }} />
         <NotificationStack notice={session.notice} error={session.error} notifications={session.notifications} onDismissNotice={() => session.setNotice(null)} onDismissError={() => session.setError(null)} onRetry={session.reload} onDismiss={session.dismissNotification} />
-        <WorkspaceShell containerRef={workspaceRef} layout={ws.layout} leftWidth={ws.leftWidth} rightWidth={ws.rightWidth} rightPanelOpen={ws.rightPanelOpen} drawerLeftOpen={drawerLeftOpen} draggingSide={ws.draggingSide} onStartDrag={ws.startDrag} onStep={ws.stepResize} onReset={ws.resetWidth} onCloseDrawers={() => setDrawerLeftOpen(false)} onToggleRightPanel={toggleRightPanel} hideLeftRail={hideLeftRail} leftRail={leftRail} center={centerPane} rightPane={rightPane} />
+        <WorkspaceShell containerRef={workspaceRef} layout={ws.layout} leftWidth={ws.leftWidth} rightWidth={ws.rightWidth} rightPanelOpen={ws.rightPanelOpen} drawerLeftOpen={drawerLeftOpen} draggingSide={ws.draggingSide} onStartDrag={ws.startDrag} onStep={ws.stepResize} onReset={ws.resetWidth} onCloseDrawers={() => setDrawerLeftOpen(false)} onToggleRightPanel={toggleRightPanel} hideLeftRail={false} leftRail={leftRail} center={centerPane} rightPane={rightPane} />
         <UpdateBanner />
         {undoToast && <UndoToast message={undoToast.message} onUndo={handleUndo} onDismiss={clearUndo} />}
         {llmModalOpen && <LlmTokenModal onClose={closeLlmModal} onSaved={() => llm.refresh(true)} />}
-        <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} threadId={selectedId} channelId={passport?.channel_id ?? null} channelName={passport?.channel_name ?? ''} theme={activeTheme} themeStatusText={uiSettings.statusText} onThemeChange={(t) => void uiSettings.setPreset(t)} uiSettings={uiSettings}
+        <SettingsModal open={settingsOpen} initialSection={settingsInitialSection} onClose={() => { setSettingsOpen(false); setSettingsInitialSection(null); }} threadId={selectedId} channelId={passport?.channel_id ?? null} channelName={passport?.channel_name ?? ''} theme={activeTheme} themeStatusText={uiSettings.statusText} onThemeChange={(t) => void uiSettings.setPreset(t)} uiSettings={uiSettings}
           onChannelUpdated={(cfg) => setChannelOverrides((p) => ({ ...p, ...(cfg.channel_id ? { [cfg.channel_id]: cfg } : {}), ...(cfg.channel_name ? { [cfg.channel_name]: cfg } : {}) }))} />
         <TechDetailsModal target={techDetails} onClose={closeTechDetails} onNotice={handleNotice} />
       </div>

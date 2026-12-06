@@ -15,9 +15,11 @@ import { registerCustomMenusIpc } from '../custom-menus-ipc.mjs';
 
 test('REQ-02A: меню приложения 100% на русском без англоязычных ролей и с пользовательскими меню', () => {
   let checks = 0;
+  let customMenuOpens = 0;
   const opened = [];
   const menu = buildAppMenu({
     onCheckUpdate: () => { checks += 1; },
+    onOpenCustomMenus: () => { customMenuOpens += 1; },
     onOpenExternal: (url) => opened.push(url),
     customMenus: [
       {
@@ -38,7 +40,7 @@ test('REQ-02A: меню приложения 100% на русском без а�
     assert.equal(serialized.includes(forbidden), false, `запрещён маркер ${forbidden}`);
   }
   assert.deepEqual(menu[0].submenu.map((i) => i.role || i.type || i.label), [
-    'about', 'Проверить обновления…', 'separator', 'hide', 'hideOthers', 'unhide', 'separator', 'quit',
+    'about', 'Проверить обновления…', 'Настроить меню ссылок…', 'separator', 'hide', 'hideOthers', 'unhide', 'separator', 'quit',
   ]);
   assert.deepEqual(menu[1].submenu.map((i) => i.role || i.type), [
     'undo', 'redo', 'separator', 'cut', 'copy', 'paste', 'pasteAndMatchStyle', 'selectAll',
@@ -48,6 +50,12 @@ test('REQ-02A: меню приложения 100% на русском без а�
   ]);
   menu[0].submenu.find((i) => i.label === 'Проверить обновления…').click();
   assert.equal(checks, 1);
+  menu[0].submenu.find((i) => i.label === 'Настроить меню ссылок…').click();
+  assert.equal(customMenuOpens, 1);
+  const legacy = buildAppMenu(() => { checks += 1; });
+  legacy[0].submenu[1].click();
+  assert.equal(checks, 2);
+  assert.doesNotThrow(() => legacy[0].submenu[2].click());
 
   menu[3].submenu[0].click();
   menu[3].submenu[1].click();

@@ -32,7 +32,7 @@ export function buildAppMenu(onCheckUpdateOrOptions) {
   const opts = typeof onCheckUpdateOrOptions === 'function'
     ? { onCheckUpdate: onCheckUpdateOrOptions }
     : (onCheckUpdateOrOptions && typeof onCheckUpdateOrOptions === 'object' ? onCheckUpdateOrOptions : {});
-  const { onCheckUpdate, customMenus = [], onOpenExternal } = opts;
+  const { onCheckUpdate, onOpenCustomMenus, customMenus = [], onOpenExternal } = opts;
 
   return [
     {
@@ -40,6 +40,7 @@ export function buildAppMenu(onCheckUpdateOrOptions) {
       submenu: [
         { label: 'О Giga MostIQ', role: 'about' },
         { label: 'Проверить обновления…', click: onCheckUpdate },
+        { label: 'Настроить меню ссылок…', click: () => onOpenCustomMenus?.() },
         { type: 'separator' },
         { label: 'Скрыть Giga MostIQ', role: 'hide', accelerator: 'Command+H' },
         { label: 'Скрыть остальные', role: 'hideOthers', accelerator: 'Option+Command+H' },

@@ -230,13 +230,15 @@ export class LlmHealthMonitor {
     const url = `${cfg.base_url.replace(/[/]+$/, '')}/models`;
     const timeoutMs = Math.min(clampInt(cfg.timeout_ms, 500, 60000, LLM_PROBE_TIMEOUT_MS), LLM_PROBE_TIMEOUT_MS);
     const fetchFn = opts.fetchImpl || this.#deps.llmModelsFetch || this.#deps.fetchImpl;
+    const customFetch = fetchFn && fetchFn !== globalThis.fetch ? fetchFn : null;
+    const safeFetch = this.#deps.safeLlmFetchImpl || safeLlmFetch;
     const t0 = Date.now();
     const timer = setTimeout(() => ctrl.abort(new Error('LLM_PROBE_TIMEOUT')), timeoutMs);
     if (typeof timer.unref === 'function') timer.unref();
     try {
-      const res = fetchFn
-        ? await fetchFn(url, { method: 'GET', headers, signal: ctrl.signal })
-        : await safeLlmFetch(url, { method: 'GET', headers, signal: ctrl.signal }, { timeoutMs });
+      const res = customFetch
+        ? await customFetch(url, { method: 'GET', headers, signal: ctrl.signal })
+        : await safeFetch(url, { method: 'GET', headers, signal: ctrl.signal }, { timeoutMs });
       if (res && (res.status === 401 || res.status === 403)) throw llmError('LLM_AUTH_ERROR');
       if (!res || res.ok === false) throw new Error(`LLM /models: HTTP ${res ? res.status : 'нет ответа'}`);
       const body = typeof res.json === 'function' ? await res.json() : null;

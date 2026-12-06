@@ -1,6 +1,11 @@
-.update-banner { flex: 0 0 auto; display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--border-subtle); background: var(--surface-secondary); color: var(--text-primary); font-size: 13px; }
-.update-banner-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); flex-wrap: wrap; }
-.update-banner button { color: var(--text-link); background: var(--surface-secondary); border: 0; cursor: pointer; }
-.update-banner input { color: var(--text-primary); background: var(--surface-input); border: 1px solid var(--border-default); min-width: 0; }
-.update-banner button:focus-visible, .update-banner input:focus-visible { outline: 2px solid var(--border-focus); }
-@media (max-width: 700px) { .update-banner { flex-wrap: wrap; } }
+.update-modal-backdrop { position: fixed; inset: 0; z-index: calc(var(--z-submenu) + 2); display: grid; place-items: center; padding: var(--space-4); background: var(--overlay-bg, var(--backdrop, color-mix(in srgb, var(--text-primary) 40%, transparent))); }
+.update-modal { width: min(100%, 560px); max-height: 90dvh; overflow: auto; padding: var(--space-6); color: var(--text-primary); background: var(--surface-raised); border: 1px solid var(--border-default); border-radius: var(--radius-modal); box-shadow: var(--shadow-modal); }
+.update-modal-header { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-3); }
+.update-modal-header h2 { margin: 0; }
+.update-modal-actions { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.update-modal button { color: var(--text-primary); background: var(--surface-secondary); border: 1px solid var(--border-default); border-radius: var(--radius-modal); padding: var(--space-2) var(--space-3); cursor: pointer; }
+.update-modal button.update-modal-primary { color: var(--text-inverse); background: var(--accent-primary); }
+.update-modal input { color: var(--text-primary); background: var(--surface-input); border: 1px solid var(--border-default); padding: var(--space-2); min-width: 0; max-width: 100%; }
+.update-modal progress { width: 100%; accent-color: var(--accent-primary); margin-bottom: var(--space-3); }
+.update-modal button:disabled { cursor: default; opacity: 0.5; }
+.update-modal button:focus-visible, .update-modal input:focus-visible { outline: 2px solid var(--border-focus); }

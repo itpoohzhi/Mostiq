@@ -205,6 +205,9 @@ async function bootstrap() {
     if (process.platform === 'darwin' && Menu?.buildFromTemplate) {
       Menu.setApplicationMenu(Menu.buildFromTemplate(buildAppMenu({
         onCheckUpdate: () => updater.check(true),
+        onOpenCustomMenus: () => {
+          if (mainWindow && !mainWindow.isDestroyed()) { revealMainWindow(mainWindow); mainWindow.webContents.send('customMenus:open'); }
+        },
         customMenus: menus,
         onOpenExternal: (safeUrl) => Promise.resolve(shell.openExternal(safeUrl)).catch(() => {}),
         app,

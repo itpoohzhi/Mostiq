@@ -183,6 +183,7 @@ contextBridge.exposeInMainWorld('mostiqDesktop', Object.freeze({
     return ipcRenderer.invoke('update:set-token', payload.fromGlab === true ? { fromGlab: true } : { token: payload.token });
   },
   getCustomMenus: () => ipcRenderer.invoke('customMenus:get'),
+  onOpenCustomMenus: (fn) => updateSubscription('customMenus:open', fn),
   saveCustomMenus: (config) => ipcRenderer.invoke('customMenus:save', config),
   onUpdateStatus: (listener) => updateSubscription('update:status', listener),
   onUpdateProgress: (listener) => updateSubscription('update:progress', listener),

@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 
 export interface SettingsAccordionProps {
   title: string;
@@ -10,6 +10,7 @@ export interface SettingsAccordionProps {
 /** Reusable collapsible settings section; collapsed by default (REQ-03). */
 export function SettingsAccordion({ title, defaultOpen = false, children, testId }: SettingsAccordionProps) {
   const [open, setOpen] = useState(defaultOpen);
+  useEffect(() => { if (defaultOpen) setOpen(true); }, [defaultOpen]);
   const bodyId = useId();
   return (
     <div className="settings-accordion" data-testid={testId ?? 'settings-accordion'}>

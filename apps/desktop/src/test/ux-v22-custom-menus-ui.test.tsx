@@ -18,6 +18,19 @@ afterEach(() => {
 });
 
 describe('UX-v22 REQ-02B: редактор пользовательских меню в настройках', () => {
+  it('раскрывает второй раздел «Меню ссылок» при открытии из системного меню', async () => {
+    const view = render(<SettingsPanel threadId={null} channelId={null} channelName="" initialSection="custom-menus" />);
+    await act(async () => {});
+    const toggle = screen.getByTestId('custom-menus-accordion-toggle');
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getAllByTestId(/-accordion-toggle$/)[1]).toBe(toggle);
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    view.rerender(<SettingsPanel threadId={null} channelId={null} channelName="" initialSection={null} />);
+    view.rerender(<SettingsPanel threadId={null} channelId={null} channelName="" initialSection="custom-menus" />);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  });
+
   it('монтируется в SettingsPanel, загружает и сохраняет пользовательские меню', async () => {
     const savedConfigs: unknown[] = [];
     window.mostiqDesktop = {
