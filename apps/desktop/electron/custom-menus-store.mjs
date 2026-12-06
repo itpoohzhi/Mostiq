@@ -183,9 +183,9 @@ export async function writeCustomMenus(dataDir, rawConfig, fsImpl = fs) {
     const postDir = inspectPath(dataDir, 'dir', fsImpl);
     if (!postDir.ok) return fail(postDir.errorCode, postDir.errorMessage);
 
-    const fileCheck = inspectPath(filePath, 'file', fsImpl);
-    if (!fileCheck.ok && fileCheck.errorCode === 'CUSTOM_MENUS_SYMLINK') {
-      return fail(fileCheck.errorCode, fileCheck.errorMessage);
+    const existing = await readCustomMenus(dataDir, fsImpl);
+    if (!existing.ok) {
+      return fail(existing.errorCode, existing.errorMessage);
     }
 
     const tmpPath = path.join(dataDir, `${CUSTOM_MENUS_FILENAME}.tmp.${process.pid}.${randomBytes(6).toString('hex')}`);

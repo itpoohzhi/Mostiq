@@ -169,3 +169,73 @@ test('REQ-02B: custom-menus-ipc проверяет mainFrame и перестра
   assert.equal(rebuilt.length, 1);
   assert.equal(rebuilt[0].menus[0].label, 'Ссылки');
 });
+
+for (const [label, original] of [
+  ['повреждённый JSON', '{ broken json !!!'],
+  ['неподдерживаемая версия', '{"version": 99, "menus": []}'],
+]) {
+  test(`F-001: writeCustomMenus сохраняет исходные байты: ${label}`, async (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mostiq-cmenus-corrupt-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const filePath = resolveCustomMenusPath(dir);
+    const bytes = Buffer.from(original);
+    fs.writeFileSync(filePath, bytes);
+
+    const result = await writeCustomMenus(dir, { version: 1, menus: [] });
+
+    assert.equal(result.ok, false);
+    assert.equal(result.errorCode, 'CUSTOM_MENUS_CORRUPT');
+    assert.deepEqual(fs.readFileSync(filePath), bytes);
+    assert.deepEqual(fs.readdirSync(dir), ['custom-menus.json']);
+  });
+
+  test(`F-001: customMenus:save не перезаписывает файл и не перестраивает меню: ${label}`, async (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mostiq-cmenus-ipc-corrupt-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const filePath = resolveCustomMenusPath(dir);
+    const bytes = Buffer.from(original);
+    fs.writeFileSync(filePath, bytes);
+    const handlers = new Map();
+    let rebuildCalls = 0;
+    registerCustomMenusIpc({
+      ipcMain: { handle: (name, fn) => handlers.set(name, fn) },
+      dataDir: dir,
+      isTrustedSender: () => true,
+      onMenusUpdated: () => { rebuildCalls += 1; },
+    });
+    const frame = {};
+    const event = { senderFrame: frame, sender: { mainFrame: frame } };
+
+    const result = await handlers.get('customMenus:save')(event, { version: 1, menus: [] });
+
+    assert.equal(result.ok, false);
+    assert.equal(result.errorCode, 'CUSTOM_MENUS_CORRUPT');
+    assert.deepEqual(fs.readFileSync(filePath), bytes);
+    assert.equal(rebuildCalls, 0);
+    assert.deepEqual(fs.readdirSync(dir), ['custom-menus.json']);
+  });
+}
+
+test('F-001: writeCustomMenus не игнорирует ошибку проверки существующего файла', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mostiq-cmenus-io-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const filePath = resolveCustomMenusPath(dir);
+  const bytes = Buffer.from('{"version": 1, "menus": []}');
+  fs.writeFileSync(filePath, bytes);
+  const fsImpl = {
+    ...fs,
+    lstatSync(target) {
+      if (target === filePath) throw Object.assign(new Error('Нет доступа'), { code: 'EACCES' });
+      return fs.lstatSync(target);
+    },
+    openSync() { assert.fail('Временный файл не должен создаваться'); },
+    renameSync() { assert.fail('Исходный файл не должен перезаписываться'); },
+  };
+  const existing = await readCustomMenus(dir, fsImpl);
+  const result = await writeCustomMenus(dir, { version: 1, menus: [] }, fsImpl);
+  assert.equal(result.ok, false);
+  assert.equal(result.errorCode, 'CUSTOM_MENUS_IO_ERROR');
+  assert.deepEqual(result, existing);
+  assert.deepEqual(fs.readFileSync(filePath), bytes);
+  assert.deepEqual(fs.readdirSync(dir), ['custom-menus.json']);
+});
