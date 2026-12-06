@@ -53,3 +53,5 @@
 .thread-item.rail-row-grid > .rail-row__actions > .row-notify-toggles {
   margin: 0 0 4px var(--sidebar-pad-x, 10px);
 }
+
+.row-pin-indicator { color: var(--text-muted); font-size: 12px; flex-shrink: 0; }

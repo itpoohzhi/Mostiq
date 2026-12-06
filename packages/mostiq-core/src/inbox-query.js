@@ -1,4 +1,5 @@
 // Keyset-запросы для вкладок inbox и консистентная сборка полей ответа (REQ-01, REQ-07).
+import { queryThreadPinPage } from './pins-store.js';
 import { clampInt, num, str } from './util.js';
 import { recomputeThreadReplyState } from './reply-state-projector.js';
 
@@ -47,10 +48,8 @@ function queryNeedsReplyFallback(db, { meId, meUsername, afterActivity, afterId,
   let cursor = (afterActivity !== null && afterActivity !== undefined)
     ? { ts: num(afterActivity, 0), id: str(afterId) }
     : null;
-  const head = db.prepare('SELECT * FROM threads ORDER BY last_post_at DESC, id DESC LIMIT 200');
-  const tail = db.prepare('SELECT * FROM threads WHERE (last_post_at < ? OR (last_post_at = ? AND id < ?)) ORDER BY last_post_at DESC, id DESC LIMIT 200');
   for (;;) {
-    const batch = cursor ? tail.all(cursor.ts, cursor.ts, cursor.id) : head.all();
+    const batch = queryThreadPinPage(db, { afterTs: cursor?.ts, afterId: cursor?.id, limit: 200 });
     if (!batch.length) break;
     for (const t of batch) {
       const res = recomputeThreadReplyState(db, t.id, { meId, meUsername, thread: t, persist: false });
@@ -76,17 +75,7 @@ export function queryNeedsReplyRows(db, { meId = '', meUsername = '', afterLastP
     return queryNeedsReplyFallback(db, { meId: uid, meUsername: uname, afterActivity: cursorActivity, afterId, max });
   }
   ensureReplyStateProjected(db, uid, uname);
-  const hasCursor = cursorActivity !== null && cursorActivity !== undefined;
-  const ts = hasCursor ? num(cursorActivity, 0) : 0;
-  const id = str(afterId);
-  const cursorSql = hasCursor ? 'AND (t.last_post_at < ? OR (t.last_post_at = ? AND t.id < ?))' : '';
-  const args = hasCursor ? [ts, ts, id, max] : [max];
-  return db.prepare(`SELECT t.*, trs.activity_at AS activity_at, trs.answered_at AS answered_at, trs.revision AS revision
-    FROM thread_reply_state trs
-    JOIN threads t ON t.id = trs.thread_id
-    WHERE trs.needs_reply = 1 ${cursorSql}
-    ORDER BY t.last_post_at DESC, t.id DESC
-    LIMIT ?`).all(...args);
+  return queryThreadPinPage(db, { joinSql: ' JOIN thread_reply_state trs ON trs.thread_id = t.id', whereSql: 'trs.needs_reply = 1', selectSql: ', trs.activity_at, trs.answered_at, trs.revision', afterTs: cursorActivity, afterId, limit: max });
 }
 
 export function buildConsistentReplyDtoFields(replyEval = {}, triage = {}, passport = null, opts = {}) {
@@ -143,17 +132,10 @@ export function queryMentionsKeyset(db, { meId = '', meUsername = '', afterLastP
     conds.push('t.id IN (SELECT DISTINCT thread_id FROM posts_fts WHERE posts_fts MATCH ?)');
     args.push(ftsMention);
   }
-  const ks = keysetClause('t', afterLastPostAt, afterId);
-  const ksSql = ks.sql ? ` AND ${ks.sql}` : '';
-  return db.prepare(`SELECT t.* FROM threads t
-    WHERE (${conds.join(' OR ')})${ksSql}
-    ORDER BY t.last_post_at DESC, t.id DESC
-    LIMIT ?`).all(...args, ...ks.args, max);
+  return queryThreadPinPage(db, { whereSql: `(${conds.join(' OR ')})`, args, afterTs: afterLastPostAt, afterId, limit: max });
 }
 
 export function queryAllKeyset(db, { afterLastPostAt = null, afterId = '', limit = 200 } = {}) {
   const max = clampInt(limit, 1, 500, 200);
-  const ks = keysetClause('', afterLastPostAt, afterId);
-  const where = ks.sql ? `WHERE ${ks.sql}` : '';
-  return db.prepare(`SELECT * FROM threads ${where} ORDER BY last_post_at DESC, id DESC LIMIT ?`).all(...ks.args, max);
+  return queryThreadPinPage(db, { afterTs: afterLastPostAt, afterId, limit: max });
 }

@@ -26,7 +26,7 @@ export const SSE_EVENT_TYPES = [
   'mute.created', 'mute.undone', 'settings.updated', 'ui.settings.updated', 'ui.workspace.updated',
   'notification.created', 'notification.action', 'posts.created', 'thread_updated', 'threads.updated', 'channels.updated',
   'reaction.updated', 'channel_viewed', 'mm.realtime.status', 'mm.session.updated', 'mm.synced', 'core.ready',
-  'crt.updated', 'crt.refreshed', 'llm.status', 'indexer.status', 'index.progress', 'chat.updated',
+  'pins.changed', 'crt.updated', 'crt.refreshed', 'llm.status', 'indexer.status', 'index.progress', 'chat.updated',
 ];
 
 export function isAuthorized(req, token) {

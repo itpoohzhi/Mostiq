@@ -1,4 +1,5 @@
 // Inbox / просмотр треда / explain / visited-история / профиль me.
+import { queryThreadPinPage } from './pins-store.js';
 import { dropUnclosedMarkers } from './notification-dto.js';
 import { decide, listMuteRules, replay } from './anti-noise.js';
 import { burstSummaries } from './bursts.js';
@@ -130,7 +131,7 @@ function inboxItem(db, t, decision, triage, { meId = '', includeBursts = false, 
   const rawTitle = passport?.title_locked ? ident.title : dropUnclosedMarkers(ident.title);
   ident.title = passport?.title_locked ? ident.title : rawTitle; ident.preview = dropUnclosedMarkers(ident.preview); ident.first_preview = dropUnclosedMarkers(ident.first_preview);
   return {
-    thread_id: t.id, channel_id: t.channel_id, channel_name: channelLabel,
+    thread_id: t.id, ui_pinned: Boolean(t.ui_pinned), ui_pinned_at: t.ui_pinned_at ?? null, channel_id: t.channel_id, channel_name: channelLabel,
     ...mergeThreadEffectiveNotify(db, t.id, effectiveNotify(channel, decision, notifySettings || getNotificationSettings(db))),
     ...ident, resolved_display_name: channelLabel,
     subject: dropUnclosedMarkers(formatThreadSubject(rawTitle, { maxLen: 96, fallback: isDm ? 'Личный диалог' : 'Тред без заголовка' })),
@@ -149,7 +150,7 @@ function queryTabCandidates(db, tab, meId, meUsername, scanLimit) {
   if (tab === 'pinned') return queryPinnedKeyset(db, { limit: scanLimit });
   if (tab === 'mentions') return queryMentionsKeyset(db, { meId, meUsername, limit: scanLimit });
   if (tab === 'needs_reply') return queryNeedsReplyRows(db, { meId, meUsername, limit: scanLimit });
-  return db.prepare('SELECT * FROM threads ORDER BY last_post_at DESC, id DESC LIMIT ?').all(scanLimit);
+  return queryThreadPinPage(db, { limit: scanLimit });
 }
 const NO_RULES = () => ({ hidden: false, reason: 'no_rules', candidates: [] });
 const decideRow = (rules, t, now) => (rules.length ? replay(rules, { threadId: t.id, channelId: t.channel_id, userId: t.author_id }, { now }) : NO_RULES());
@@ -158,11 +159,9 @@ const threadVisible = (decision, triage, { includeHidden, includeDone, now }) =>
 // REQ-07: keyset-курсор (last_post_at, id) без потолка scanLimit=max*4; батчи до заполнения max+offset.
 function collectThreadsRows(db, rules, opts, need) {
   const picked = [], tj = teamThreadJoin(db, opts.teamId, 't'), extra = threadsFilterSql(opts.tab, opts.crtTab), trJoin = opts.crtTab === 'favorites' ? ' LEFT JOIN triage_state tr ON tr.thread_id = t.id' : '';
-  let cursor = null; const tail = ' ORDER BY t.last_post_at DESC, t.id DESC LIMIT ?';
-  const head = db.prepare(`SELECT t.* FROM threads t${tj.joinSql}${trJoin} WHERE 1 = 1${tj.whereSql}${extra}${tail}`);
-  const keyset = db.prepare(`SELECT t.* FROM threads t${tj.joinSql}${trJoin} WHERE 1 = 1${tj.whereSql}${extra} AND (t.last_post_at < ? OR (t.last_post_at = ? AND t.id < ?))${tail}`);
+  let cursor = null;
   for (;;) {
-    const batch = cursor ? keyset.all(...tj.args, cursor.ts, cursor.ts, cursor.id, 200) : head.all(...tj.args, 200);
+    const batch = queryThreadPinPage(db, { joinSql: tj.joinSql + trJoin, whereSql: `1 = 1${tj.whereSql}${extra}`, args: tj.args, afterTs: cursor?.ts, afterId: cursor?.id, limit: 200 });
     if (!batch.length) break;
     for (const t of batch) {
       const decision = decideRow(rules, t, opts.now), triage = getTriage(db, t.id);
@@ -187,7 +186,7 @@ function buildThreadsInbox(db, { tab = 'threads', crtTab = 'all', now, max, offs
   } else {
     const extra = threadsFilterSql(tab, crtTab), trJoin = crtTab === 'favorites' ? ' LEFT JOIN triage_state tr ON tr.thread_id = t.id' : '';
     total = num(db.prepare(`SELECT COUNT(*) AS c FROM threads t${tj.joinSql}${trJoin} WHERE 1 = 1${tj.whereSql}${extra}`).get(...tj.args)?.c);
-    const picked = filtered ? collectThreadsRows(db, rules, { tab, crtTab, now, includeHidden, includeDone, teamId }, offset + max + 1) : db.prepare(`SELECT t.* FROM threads t${tj.joinSql}${trJoin} WHERE 1 = 1${tj.whereSql}${extra} ORDER BY t.last_post_at DESC, t.id DESC LIMIT ? OFFSET ?`).all(...tj.args, max, offset).map((t) => ({ t, decision: decideRow(rules, t, now), triage: getTriage(db, t.id) }));
+    const picked = filtered ? collectThreadsRows(db, rules, { tab, crtTab, now, includeHidden, includeDone, teamId }, offset + max + 1) : queryThreadPinPage(db, { joinSql: tj.joinSql + trJoin, whereSql: `1 = 1${tj.whereSql}${extra}`, args: tj.args, limit: max, offset }).map((t) => ({ t, decision: decideRow(rules, t, now), triage: getTriage(db, t.id) }));
     page = filtered ? picked.slice(offset, offset + max) : picked;
     hasMore = filtered ? picked.length > offset + page.length : offset + page.length < total;
   }

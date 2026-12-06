@@ -4,6 +4,7 @@ import { migrateV1ToV2 } from './migrations.js';
 import { applySchemaV3 } from './schema-v3.js';
 import { applySchemaV4 } from './schema-v4.js';
 import { applyLocalReadAt } from './schema-local-read-at.js';
+import { applyPinsSchema } from './schema-pins.js';
 import { applyTodoSchema } from './schema-todo.js';
 import { applySemanticSchema } from './schema-semantic.js';
 
@@ -191,6 +192,7 @@ export function migrate(db) {
   }
   applySchemaV4(db); // posts_fts 1:1 на триггерах (UX-v18 REQ-04)
   applyLocalReadAt(db); // local_read_at + разовый backfill (UX-v19 REQ-05)
+  applyPinsSchema(db);
   applyTodoSchema(db); // todo_items + миграция pinned (UX-v21 REQ-05)
   applySemanticSchema(db); // semantic_vectors + state + dirty (UX-v21 REQ-07)
   return SCHEMA_VERSION;

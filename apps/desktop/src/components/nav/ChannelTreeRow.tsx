@@ -1,7 +1,8 @@
 import { memo, useCallback, useMemo, useState, type ReactNode } from 'react';
+import { isUiPinned } from '../../api/pinTypes';
 import { apiFetch } from '../../api/client';
 import type { ChannelCategory, ChannelSummary } from '../../api';
-import { AlertTriangleIcon, GlobeIcon, LockIcon, MessageSquareIcon, PencilIcon } from '../icons';
+import { PinIcon, AlertTriangleIcon, GlobeIcon, LockIcon, MessageSquareIcon, PencilIcon } from '../icons';
 import { DotMenu } from '../menu/DotMenu';
 import { buildChannelMenuItems, buildSafeChannelUrl, formatChannelName, moveDmChannelCategory, NewCategoryDialog } from './ChannelRows';
 import { RowNotifyToggles } from './RowNotifyToggles';
@@ -59,6 +60,7 @@ export const ChannelTreeRow = memo(function ChannelTreeRow({
       <button type="button" data-testid={`channel-item-${channel.id}`} className="rail-row__open channel-item__open" title={ariaLabel} aria-label={ariaLabel} onClick={() => onSelect(channel)}>
         <span className="channel-item__icon" aria-hidden="true"><ChannelTypeGlyph type={channel.type} /></span>
         <span className="channel-item__name thread-title">{name}</span>
+        {isUiPinned(channel) && <span className="row-pin-indicator" data-testid="channel-pin-badge" title="Закреплено"><PinIcon size={12} aria-hidden /></span>}
         {hasDraft && <span className="channel-draft-icon" data-testid={`channel-draft-icon-${channel.id}`} title="Есть черновик" aria-hidden="true"><PencilIcon size={12} aria-hidden /></span>}
         {channel.is_alert ? <span className="alert-badge" title="Alert-канал" aria-hidden="true"><AlertTriangleIcon size={12} aria-hidden /></span> : null}
         {isUnread ? (
