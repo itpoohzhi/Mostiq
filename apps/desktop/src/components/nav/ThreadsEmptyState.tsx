@@ -1,5 +1,5 @@
-// REQ-08, ux-contracts §9.3: пустые состояния вкладки «Треды» (тихие, без рамки и фона).
-export type ThreadsEmptyReason = 'all' | 'unreads' | 'favorites' | 'query';
+// REQ-08, ux-contracts §9.3, UX-v22 REQ-04: пустые состояния списка тредов по вкладкам и фильтрам.
+export type ThreadsEmptyReason = 'all' | 'unreads' | 'favorites' | 'mentions' | 'active' | 'pinned' | 'todo' | 'query';
 
 export interface ThreadsEmptyStateProps {
   reason: ThreadsEmptyReason;
@@ -12,13 +12,17 @@ const TEXTS: Record<Exclude<ThreadsEmptyReason, 'query'>, { title: string; hint:
   all: { title: 'Пока нет тредов с ответами', hint: 'Здесь появятся обсуждения, в которых есть хотя бы один ответ.' },
   unreads: { title: 'Все треды прочитаны', hint: 'Новые ответы появятся здесь.' },
   favorites: { title: 'Нет избранных тредов', hint: 'Добавьте тред в избранное через меню ⋯.' },
+  mentions: { title: 'Упоминаний пока нет', hint: 'Здесь появятся сообщения, в которых вас упомянули.' },
+  active: { title: 'Активных тредов пока нет', hint: 'Здесь появятся обсуждения с недавней активностью.' },
+  pinned: { title: 'Нет закреплённых тредов', hint: 'Закрепите важный тред через меню ⋯.' },
+  todo: { title: 'Список ToDo пуст', hint: 'Добавьте сообщение или тред через меню ⋯.' },
 };
 
 export function ThreadsEmptyState({ reason, query = '', onShowAll, onClearQuery }: ThreadsEmptyStateProps) {
   const isQuery = reason === 'query';
   const title = isQuery ? `Ничего не найдено по «${query}»` : TEXTS[reason].title;
   const hint = isQuery ? 'Проверьте написание или сбросьте фильтр.' : TEXTS[reason].hint;
-  const action = isQuery ? onClearQuery : reason === 'all' ? undefined : onShowAll;
+  const action = isQuery ? onClearQuery : (reason === 'unreads' || reason === 'favorites') ? onShowAll : undefined;
   const actionLabel = isQuery ? 'Сбросить фильтр' : 'Показать все';
   return (
     <div className="threads-empty" data-testid="threads-empty" data-empty-reason={reason}>

@@ -2,6 +2,7 @@ import { useAutoLoadBottom } from '../../hooks/useAutoLoadBottom';
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { observeElementRect as defaultObserveElementRect, useVirtualizer } from '@tanstack/react-virtual';
 import { type ThreadSummary } from '../../api';
+import type { UndoNoticeFn } from '../menu/menuActions';
 import { remeasureVirtualContainer } from '../../lib/virtualRemeasure';
 import { ThreadRowItem } from './ThreadRow';
 import { ThreadsEmptyState, type ThreadsEmptyReason } from './ThreadsEmptyState';
@@ -12,6 +13,10 @@ export interface ThreadListProps {
   onSelect: (id: string) => void;
   threadMenu?: (thread: ThreadSummary) => ReactNode;
   onShowTechDetails?: (thread: ThreadSummary) => void;
+  mmUrl?: string;
+  onReload?: () => void;
+  onNotice?: (message: string) => void;
+  onUndoNotice?: UndoNoticeFn;
   /** REQ-08: причина пустого списка (§9.3), по умолчанию 'all'; loading — скелетон вместо пустого состояния. */
   emptyReason?: ThreadsEmptyReason;
   query?: string;
@@ -86,7 +91,7 @@ function useLayoutRemeasure(ref: RefObject<HTMLElement | null>, measure: () => v
 }
 
 /** Virtualized thread list with stable offsets and sibling row actions. */
-export function ThreadList({ threads, selectedId, onSelect, threadMenu, onShowTechDetails, emptyReason = 'all', query, onShowAll, onClearQuery, loading, hasMore, loadingMore, onLoadMore, totalCount }: ThreadListProps) {
+export function ThreadList({ threads, selectedId, onSelect, threadMenu, onShowTechDetails, mmUrl, onReload, onNotice, onUndoNotice, emptyReason = 'all', query, onShowAll, onClearQuery, loading, hasMore, loadingMore, onLoadMore, totalCount }: ThreadListProps) {
   const listRef = useRef<HTMLElement>(null);
   const virtualizer = useVirtualizer({
     count: threads.length,
@@ -121,7 +126,7 @@ export function ThreadList({ threads, selectedId, onSelect, threadMenu, onShowTe
             const position = { position: 'absolute' as const, top: 0, left: 0, width: '100%', paddingBottom: '6px', transform: `translateY(${vRow.start}px)` };
             return (
               <li key={vRow.key} data-index={vRow.index} ref={virtualizer.measureElement} style={position}>
-                <ThreadRowItem thread={thread} selected={selectedId === thread.id} onSelect={onSelect} rightActionSlot={threadMenu?.(thread)} onShowTechDetails={onShowTechDetails} />
+                <ThreadRowItem thread={thread} selected={selectedId === thread.id} onSelect={onSelect} rightActionSlot={threadMenu?.(thread)} onShowTechDetails={onShowTechDetails} mmUrl={mmUrl} onReload={onReload} onNotice={onNotice} onUndoNotice={onUndoNotice} />
               </li>
             );
           })}

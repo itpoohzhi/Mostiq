@@ -1,5 +1,4 @@
 import TodoList from './components/nav/TodoList';
-import { listTodos, subscribeTodoCache } from './api/todo';
 import UpdateBanner from './components/UpdateBanner';
 import SettingsModal from './components/settings/SettingsModal';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -37,7 +36,6 @@ import { normalizeTheme } from './theme';
 const RAIL_STACK_STYLE = { display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0, height: '100%' } as const;
 
 export default function App() {
-  const [todoOpenCount, setTodoOpenCount] = useState<number>(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [llmModalOpen, setLlmModalOpen] = useState(false);
   const openLlmModal = useCallback(() => setLlmModalOpen(true), []);
@@ -61,15 +59,6 @@ export default function App() {
   });
   const railFilter = useRailFilter();
   const coreReady = session.status?.state === 'ready';
-  useEffect(() => {
-    if (!coreReady) return;
-    let alive = true, request = 0;
-    const refresh = () => { const seq = ++request; void listTodos().then((r) => { if (alive && seq === request) setTodoOpenCount(r.open_count); }).catch(() => {}); };
-    refresh();
-    const offLocal = subscribeTodoCache(refresh);
-    const offCore = getBridge().onEvent((ev) => { if (ev?.type === 'todo.changed') refresh(); });
-    return () => { alive = false; offLocal(); offCore(); };
-  }, [coreReady]);
   const llm = useLlmAvailability({ coreReady });
   useEffect(() => { if (!llm.loading && llm.llmStatusReason === 'LLM_TOKEN_MISSING' && !sessionStorage.getItem('mostiq_llm_modal_dismissed')) setLlmModalOpen(true); }, [llm.loading, llm.llmStatusReason]);
   const uiSettings = useUiSettings(coreReady);
@@ -167,18 +156,19 @@ export default function App() {
   }, [session.setNavMode]);
   const mentionContext = useMemo<MentionInteraction>(() => ({ users: directory.users, channels: crossNav.channels, resolveUsers: directory.resolve, onSearchMention: searchMention, onOpenDm: openDm, onOpenChannel: handleOpenChannelManual, onOpenPostLink: crossNav.openPostLink }), [directory.users, crossNav.channels, directory.resolve, searchMention, openDm, handleOpenChannelManual, crossNav.openPostLink]);
   const filteredThreads = useMemo(() => filterThreadsList(session.threads, railFilter.query), [session.threads, railFilter.query]);
-  const leftRail = session.navMode === 'channels' ? (
+  const hideLeftRail = session.navMode === 'feed' || session.navMode === 'search';
+  const leftRail = hideLeftRail ? null : session.navMode === 'channels' ? (
     <ChannelBrowser selectedThreadId={selectedId} onSelectThread={handleSelectThread} onSelectChannel={handleSelectChannelManual} mmUrl={session.mmUrl} onReload={session.reload} reloadKey={session.reloadKey} onNotice={handleNotice} onShowTechDetails={showChannelTech} openDmRequest={dmRequest}
       renderTopicMenu={(topic) => (
         <DotMenu items={buildThreadMenuItems({ threadId: topic.id, mmUrl: session.mmUrl, postId: topic.id, pinned: topic.pinned, status: topic.triage_status ?? topic.status, llmAvailable: llm.llmAvailable, llmStatusReason: llm.llmStatusReason, onReload: session.reload, onNotice: handleNotice, onUndoNotice: showUndoToast, onShowTechDetails: (id) => setTechDetails({ kind: 'thread', id, title: topic.title }) })} label="Действия с топиком" rowKey={`topic-${topic.id}`} testId={`topic-dot-menu-${topic.id}`} menuTestId={`topic-dot-menu-surface-${topic.id}`} />
       )} />
   ) : session.tab === 'todo' ? (
-    <div className="rail-stack rail-pane" style={RAIL_STACK_STYLE}><TodoList onOpenCountChange={setTodoOpenCount} /></div>
+    <div className="rail-stack rail-pane" style={RAIL_STACK_STYLE}><TodoList /></div>
   ) : (
     <div className="rail-stack rail-pane" style={RAIL_STACK_STYLE}>
       {session.tab === 'threads' && <CrtToolbar statusText={session.crtStatusText} refreshing={session.crtRefreshing} threadsMode={session.threadsMode} threadFilters={{ value: session.crtTab, unreadCount: session.unreadThreadsCount, onChange: session.setCrtTab }} onRefresh={() => void session.refreshCrt()} onToggleMode={session.toggleThreadsMode} />}
       <RailSearchField query={railFilter.query} placeholder="Фильтр тредов…" ariaLabel="Фильтр тредов" matchedCount={filteredThreads.length} totalCount={session.threads.length} onChange={railFilter.setQuery} onClear={railFilter.clear} onKeyDown={railFilter.onKeyDown} />
-      <ThreadList threads={filteredThreads} selectedId={selectedId} onSelect={handleSelectThread} onShowTechDetails={showThreadTech} emptyReason={railFilter.query ? 'query' : session.crtTab} query={railFilter.query} onShowAll={() => session.setCrtTab('all')} onClearQuery={railFilter.clear} hasMore={session.tab === 'threads' && session.crtHasMore} loadingMore={session.threadsLoadingMore} onLoadMore={session.loadMoreThreads} totalCount={session.crtTotal} />
+      <ThreadList key={session.tab} threads={filteredThreads} selectedId={selectedId} onSelect={handleSelectThread} onShowTechDetails={showThreadTech} mmUrl={session.mmUrl} onReload={session.reload} onNotice={handleNotice} onUndoNotice={showUndoToast} emptyReason={railFilter.query ? 'query' : (session.tab === 'threads' ? session.crtTab : session.tab)} query={railFilter.query} onShowAll={() => session.setCrtTab('all')} onClearQuery={railFilter.clear} loading={session.threadsLoading} hasMore={session.tab === 'threads' && session.crtHasMore} loadingMore={session.threadsLoadingMore} onLoadMore={session.loadMoreThreads} totalCount={session.tab === 'threads' ? session.crtTotal : undefined} />
 
     </div>
   );
@@ -206,9 +196,9 @@ export default function App() {
     <LlmTokenContext.Provider value={openLlmModal}><ReactionsContext.Provider value={reactions}>
       <div className="app">
         <TopBar onOpenSettings={openSettings} llmAvailable={llm.llmAvailable} llmStatusReason={llm.llmStatusReason} status={session.status} meName={session.meName} sidePanelOpen={ws.rightPanelOpen} mmUrl={session.mmUrl} theme={activeTheme} themeStatusText={uiSettings.statusText} onThemeChange={(t) => void uiSettings.setPreset(t)} reloadKey={session.reloadKey} />
-        <Tabs todoCount={todoOpenCount} onOpenFeed={() => { session.setNavMode('feed'); setSelectedChannel(null); setDrawerLeftOpen(false); }} value={session.tab} navMode={session.navMode} onChange={(nextTab) => { setSelectedChannel(null); railFilter.clear(); session.setTab(nextTab); session.setNavMode('inbox'); if (ws.layout.drawer) setDrawerLeftOpen(true); }} onToggleChannels={() => { session.setNavMode((m) => (m === 'channels' ? 'inbox' : 'channels')); if (ws.layout.drawer) setDrawerLeftOpen(true); }} onOpenSearch={() => { setSelectedChannel(null); session.openSearch(); setDrawerLeftOpen(false); }} />
+        <Tabs onOpenFeed={() => { session.setNavMode('feed'); clearChannelSelection(); }} value={session.tab} navMode={session.navMode} onChange={(nextTab) => { setSelectedChannel(null); setChannelFocusPostId(undefined); railFilter.clear(); session.setTab(nextTab); session.setNavMode('inbox'); if (ws.layout.drawer) setDrawerLeftOpen(true); }} onToggleChannels={() => { if (session.navMode !== 'channels') { setSelectedChannel(null); setChannelFocusPostId(undefined); } session.setNavMode('channels'); if (ws.layout.drawer) setDrawerLeftOpen(true); }} onOpenSearch={() => { clearChannelSelection(); session.openSearch(); }} />
         <NotificationStack notice={session.notice} error={session.error} notifications={session.notifications} onDismissNotice={() => session.setNotice(null)} onDismissError={() => session.setError(null)} onRetry={session.reload} onDismiss={session.dismissNotification} />
-        <WorkspaceShell containerRef={workspaceRef} layout={ws.layout} leftWidth={ws.leftWidth} rightWidth={ws.rightWidth} rightPanelOpen={ws.rightPanelOpen} drawerLeftOpen={drawerLeftOpen} draggingSide={ws.draggingSide} onStartDrag={ws.startDrag} onStep={ws.stepResize} onReset={ws.resetWidth} onCloseDrawers={() => setDrawerLeftOpen(false)} onToggleRightPanel={toggleRightPanel} leftRail={leftRail} center={centerPane} rightPane={rightPane} />
+        <WorkspaceShell containerRef={workspaceRef} layout={ws.layout} leftWidth={ws.leftWidth} rightWidth={ws.rightWidth} rightPanelOpen={ws.rightPanelOpen} drawerLeftOpen={drawerLeftOpen} draggingSide={ws.draggingSide} onStartDrag={ws.startDrag} onStep={ws.stepResize} onReset={ws.resetWidth} onCloseDrawers={() => setDrawerLeftOpen(false)} onToggleRightPanel={toggleRightPanel} hideLeftRail={hideLeftRail} leftRail={leftRail} center={centerPane} rightPane={rightPane} />
         <UpdateBanner />
         {undoToast && <UndoToast message={undoToast.message} onUndo={handleUndo} onDismiss={clearUndo} />}
         {llmModalOpen && <LlmTokenModal onClose={closeLlmModal} onSaved={() => llm.refresh(true)} />}

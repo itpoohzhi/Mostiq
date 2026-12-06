@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { markChannelViewed, api, type ChannelCategory, type ChannelSummary, type ThreadSummary } from '../api';
+import { getBridge } from '../api/client';
 import { useDraftIndex } from '../hooks/useDraftIndex';
 import { useRailFilter } from '../hooks/useRailFilter';
 import { getActiveTeamIdSnapshot, subscribeActiveTeam } from '../lib/activeTeam';
@@ -80,6 +81,13 @@ export default function ChannelBrowser({ selectedThreadId, onSelectThread, onSel
   const { channels, channelsLoaded, categories, topics, topicsReady, clearTopicUnread, loading, error } = useChannelBrowserData(activeChannel, activeTeamId, reloadNonce);
   const handleRowReload = useCallback(() => { setReloadNonce((n) => n + 1); onReload?.(); }, [onReload]);
   useReadStateEvents(useCallback(() => setReloadNonce((n) => n + 1), [])); // SSE channels/threads.updated → свежие бейджи
+  useEffect(() => {
+    const bridge = getBridge();
+    if (typeof bridge?.onEvent !== 'function') return undefined;
+    return bridge.onEvent((ev) => {
+      if ((ev as { type?: string } | null)?.type === 'pins.changed') setReloadNonce((n) => n + 1);
+    });
+  }, []);
   useEffect(() => { if (reloadKey > 0) setReloadNonce((n) => n + 1); }, [reloadKey]);
   const channelSyncState = deriveChannelSyncState({ activeTeamId, channels, channelsLoaded, error });
   const sync = useTeamChannelSync({ activeTeamId, state: channelSyncState, onReloadChannels: handleRowReload });
