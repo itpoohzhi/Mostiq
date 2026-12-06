@@ -7,7 +7,6 @@ import {
   DEFAULT_TOAST_FONT_SIZE,
   computeToastLayout,
 } from './toast-layout.mjs';
-import { replaceToastEmojis } from './toast-emoji.mjs';
 import { escapeHtml, renderToastInlineMarkdown, sliceCodePoints, sliceToastText, str } from './toast-markdown.mjs';
 
 export {
@@ -201,15 +200,15 @@ export function normalizeToastPayload(raw, { now = Date.now() } = {}) {
   const data = unwrap(base);
   const isDm = ['direct', 'dm'].includes(data.reason ?? data.kind) || data.is_dm === true || str(data.channel_type ?? data.channelType).toUpperCase() === 'D';
   const channel_name = str((isDm ? data.peer_name ?? data.peerName : '') || data.channel_name || data.channelName).trim();
-  const rawThreadTitle = replaceToastEmojis(str(data.thread_title ?? data.threadTitle).trim());
-  const rawAuthor = replaceToastEmojis(str(data.author_name ?? data.authorName).trim());
+  const rawThreadTitle = str(data.thread_title ?? data.threadTitle).trim();
+  const rawAuthor = str(data.author_name ?? data.authorName).trim();
   const thread_title = sliceToastText(rawThreadTitle, MAX_THREAD_TITLE_CP);
   const author_name = sliceToastText(rawAuthor, MAX_TITLE_CP);
-  const rawTitle = replaceToastEmojis(rawAuthor && channel_name
+  const rawTitle = rawAuthor && channel_name
     ? `${rawAuthor} · ${channel_name}`
-    : (rawAuthor || channel_name || str(data.title || data.subject).trim() || 'MostIQ'));
+    : (rawAuthor || channel_name || str(data.title || data.subject).trim() || 'MostIQ');
   const { names, count, line } = resolveAttachments(data);
-  const rawBody = replaceToastEmojis(resolveToastBody(data, names, count, thread_title));
+  const rawBody = resolveToastBody(data, names, count, thread_title);
   const reason = [base.kind, data.kind, base.reason, data.reason, data.decision_reason].find((r) => r === 'alert' || r === 'alert_channel') || str(base.reason ?? data.reason ?? data.kind ?? data.decision_reason).trim().toLowerCase();
   const forceSilent = resolveForceSilent(base, data, reason);
   const requestedSound = base.play_sound === true || base.playSound === true || data.play_sound === true || data.playSound === true;

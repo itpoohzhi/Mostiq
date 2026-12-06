@@ -1,6 +1,6 @@
 // @ts-nocheck — .mjs-модули без типов
 import { describe, expect, it } from 'vitest';
-import { replaceToastEmojis } from '../../electron/toast-emoji.mjs';
+import { replaceToastEmojis, wrapToastEmojiGlyphs } from '../../electron/toast-emoji.mjs';
 import { normalizeToastPayload, renderToastHtml } from '../../electron/toast-html.mjs';
 import { renderToastInlineMarkdown, sliceToastText, stripToastMarkdown } from '../../electron/toast-markdown.mjs';
 
@@ -64,5 +64,29 @@ describe('ux-v16 toast markdown + emoji', () => {
     expect(title(html)).toContain('<em>Автор</em> <span class="toast-emoji">🔥</span>');
     expect(text(html)).toContain('<span class="toast-mention">@bob</span> <span class="toast-emoji">⚠️</span> <strong>ok</strong>');
     expect(html).not.toContain('<script>');
+  });
+
+  it('графемные кластеры эмодзи не разрываются, 146% не оборачивается', () => {
+    for (const g of ['👍🏽', '🤷‍♂️', '🤦‍♀️', '🧑‍💻', '❤️‍🔥']) {
+      const w = `<span class="toast-emoji">${g}</span>`;
+      // кластер либо целиком в span, либо нетронут — но никогда не разорван
+      expect([g, w]).toContain(wrapToastEmojiGlyphs(g));
+      expect([g, w]).toContain(renderToastInlineMarkdown(g));
+    }
+    expect(renderToastInlineMarkdown('CPU 146%')).toBe('CPU 146%');
+    expect(renderToastInlineMarkdown('скидка 146%')).toBe('скидка 146%');
+    expect(wrapToastEmojiGlyphs('146%')).not.toContain('toast-emoji');
+  });
+
+  it('код, URL и dest ссылок защищены от подстановки эмодзи', () => {
+    expect(renderToastInlineMarkdown('[a](https://host/p/:fire:)')).toContain('href="https://host/p/:fire:"');
+    const fenced = renderToastInlineMarkdown('```\n:fire:\n```');
+    expect(fenced).toContain(':fire:');
+    expect(fenced).not.toContain('🔥');
+    expect(renderToastInlineMarkdown('`:fire:`')).toBe('<code>:fire:</code>');
+    expect(replaceToastEmojis('`:fire:`')).toBe('`:fire:`');
+    expect(replaceToastEmojis('[api](https://example.com/:key:/info)')).toBe('[api](https://example.com/:key:/info)');
+    expect(replaceToastEmojis('Foo::key::bar ::fire:: 12:00:00 :fire::rocket:')).toBe('Foo::key::bar ::fire:: 12:00:00 🔥🚀');
+    expect(stripToastMarkdown('[a](https://host/p/:fire:) :rocket:')).toBe('a 🚀');
   });
 });

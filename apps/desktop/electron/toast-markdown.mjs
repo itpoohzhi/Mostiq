@@ -98,7 +98,7 @@ function emphasis(t) {
 function inline(escaped) {
   const slots = [];
   const stash = (html) => `\u0000${slots.push(html) - 1}\u0000`;
-  const formatInline = (v) => wrapToastEmojiGlyphs(emphasis(v));
+  const formatInline = (v) => wrapToastEmojiGlyphs(emphasis(replaceToastEmojis(v, (g) => '<span class="toast-emoji">' + g + '</span>')));
   const link = (href, label) => stash(`<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${label}</a>`);
   let s = escaped.replace(/`([^`\n]+)`/g, (_m, c) => stash(`<code>${c}</code>`));
   s = scanLinks(s, (label, dest, img) => {
@@ -140,7 +140,7 @@ function renderLine(line) {
 }
 
 export function renderToastInlineMarkdown(value) {
-  const text = replaceToastEmojis(str(value)).replace(/\u0000/g, '');
+  const text = str(value).replace(/\u0000/g, '');
   if (!text) return '';
   const unfenced = text.replace(FENCE, (_m, body) => {
     const first = body.split(/\r?\n/).map((l) => l.trim()).find(Boolean);
@@ -150,7 +150,7 @@ export function renderToastInlineMarkdown(value) {
 }
 
 export function stripToastMarkdown(value) {
-  return scanLinks(replaceToastEmojis(str(value)), (label, _dest, img) => (img ? `🖼 ${label}` : label))
+  return replaceToastEmojis(scanLinks(str(value), (label, _dest, img) => (img ? `🖼 ${label}` : label)))
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/^\s*>\s?/gm, '')
     .replace(/`([^`]+)`/g, '$1')

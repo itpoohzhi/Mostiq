@@ -12,7 +12,9 @@ import {
 } from './security.mjs';
 import { buildContextMenuTemplate, sanitizeSelectionText } from './context-menu.mjs';
 
-const iconPath = path.join(path.dirname(fileURLToPath(import.meta.url)), 'assets', 'app-icon.png');
+export function resolveAppIconPath(appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')) {
+  return path.join(appRoot, 'electron', 'assets', 'app-icon.png');
+}
 
 export function hardenSession(ses = session.defaultSession, { allowedPorts = [DEFAULT_CORE_PORT] } = {}) {
   ses.setSpellCheckerEnabled(false);
@@ -72,7 +74,7 @@ export function createMainWindow({ appRoot, preloadPath, devServerUrl = '', onCl
     height: 860,
     show: false,
     ...(headlessSmoke ? { paintWhenInitiallyHidden: true } : {}),
-    ...(!headlessSmoke && fs.existsSync(iconPath) ? { icon: iconPath } : {}),
+    ...(!headlessSmoke && fs.existsSync(resolveAppIconPath()) ? { icon: resolveAppIconPath() } : {}),
     backgroundColor: '#ffffff',
     webPreferences: {
       ...WEB_PREFERENCES,

@@ -103,11 +103,12 @@ async function run() {
     assert.equal(topbarButtons, 0, `Ожидалось 0 <button> в header.topbar, получено: ${topbarButtons}`);
 
     const brandInfo = await page.evaluate(() => ({
-      hasLogo: Boolean(document.querySelector('header.topbar .brand img.topbar-logo')),
+      hasLogo: (() => { const img = document.querySelector('header.topbar .brand img.topbar-logo'); return Boolean(img && img.complete && img.naturalWidth > 0); })(),
       full: document.querySelector('header.topbar .brand')?.textContent?.trim() ?? '',
     }));
     assert.ok(brandInfo.hasLogo, 'В шапке отсутствует логотип img.topbar-logo');
     assert.ok(brandInfo.full.includes('GIGA MostIQ'), `Бренд должен содержать GIGA MostIQ, получено: ${brandInfo.full}`);
+    assert.ok(!/ultra/i.test(brandInfo.full), `Бренд не должен содержать Ultra, получено: ${brandInfo.full}`);
     assert.ok(brandInfo.full.includes('МостИк'), `Бренд должен содержать МостИк, получено: ${brandInfo.full}`);
 
     await page.locator('[data-testid="topbar-settings-gear"]').click();

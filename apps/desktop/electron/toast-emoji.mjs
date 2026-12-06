@@ -50,23 +50,37 @@ export const TOAST_EMOJI_MAP = {
   '146': '146%',
 };
 
-const SHORTCODE = /(?<!\w):([a-z0-9_+-]+):(?!\w)/gi;
 const has = Object.prototype.hasOwnProperty;
 
-// Неизвестные :shortcode: остаются как есть; `12:00:00` не трогаем (перед `:` стоит \w).
-export function replaceToastEmojis(text) {
+// Один проход: код/URL/неймспейсы пропускаем как есть, остальное — `:shortcode:` по карте.
+// `12:00:00` не трогаем (перед `:` стоит \w), смежные `:a::b:` работают.
+const SCAN_RE = new RegExp([
+  '(```[\\s\\S]*?(?:```|$))',
+  '(`[^`\\n]+`)',
+  '((?:https?:\\/\\/|mailto:)[^\\s<>()]+)',
+  '(\\w+(?:::[a-z0-9_+-]+)+)',
+  '(::[a-z0-9_+-]+::)',
+  '(?<!\\w):([a-z0-9_+-]+):(?!\\w)',
+].join('|'), 'gi');
+
+export function replaceToastEmojis(text, onNonPictographic) {
   const s = typeof text === 'string' ? text : text == null ? '' : String(text);
-  return s.replace(SHORTCODE, (m, name) => {
+  return s.replace(SCAN_RE, (m, fence, code, url, ns, dbl, name) => {
+    if (name === undefined) return m;
     const key = name.toLowerCase();
-    return has.call(TOAST_EMOJI_MAP, key) ? TOAST_EMOJI_MAP[key] : m;
+    if (!has.call(TOAST_EMOJI_MAP, key)) return m;
+    const glyph = TOAST_EMOJI_MAP[key];
+    if (onNonPictographic && !/\p{Extended_Pictographic}/u.test(glyph)) return onNonPictographic(glyph);
+    return glyph;
   });
 }
 
 const EMOJI_GLYPHS = [...new Set(Object.values(TOAST_EMOJI_MAP))]
+  .filter((g) => g && /\p{Extended_Pictographic}/u.test(g))
   .sort((a, b) => b.length - a.length)
   .map((g) => g.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-const EMOJI_GLYPH_RE = new RegExp(`(${EMOJI_GLYPHS.join('|')})`, 'g');
+const EMOJI_GLYPH_RE = new RegExp(`(?<!\\u200D)(?:${EMOJI_GLYPHS.join('|')})[\\u{1F3FB}-\\u{1F3FF}]?(?!\\u200D)`, 'gu');
 
 export function wrapToastEmojiGlyphs(html) {
-  return html.replace(EMOJI_GLYPH_RE, '<span class="toast-emoji">$1</span>');
+  return html.replace(EMOJI_GLYPH_RE, '<span class="toast-emoji">$&</span>');
 }
