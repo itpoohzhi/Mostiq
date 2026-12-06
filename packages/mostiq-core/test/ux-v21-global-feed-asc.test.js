@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { listGlobalFeed } from '../src/global-feed.js';
 import { registerGlobalFeedRoutes } from '../src/api-global-feed.js';
+import { createMuteRule } from '../src/anti-noise.js';
 import { seededDb, T0 } from './helpers.js';
 
 const ids = (res) => res.items.map((p) => p.id);
@@ -83,4 +84,34 @@ test('UX-v21: GET /feed валидирует order и after, принимает 
   assert.deepEqual(ids(ok.body), ['p6']);
   const asc = await globalFeed({ query: new URLSearchParams('order=asc&channel_ids=c_dm') });
   assert.deepEqual(ids(asc.body), ['p6']);
+});
+
+test('UX-v21: after-догон не падает при >MAX_SCAN_BATCHES скрытых mute постов и находит следующий видимый', (t) => {
+  const ctx = seededDb();
+  t.after(() => ctx.close());
+  const insert = ctx.db.prepare('INSERT INTO posts(id, thread_id, channel_id, user_id, create_at, message, message_lower, type) VALUES(?,?,?,?,?,?,?,?)');
+  const afterTs = T0 + 600_000;
+  const afterId = 'p7';
+  for (let i = 0; i < 65; i += 1) {
+    const id = `muted_${String(i).padStart(2, '0')}`;
+    insert.run(id, id, 'c_dev', 'u_noise', afterTs + 1000 + i, `шум ${i}`, `шум ${i}`, '');
+  }
+  insert.run('visible_after', 'visible_after', 'c_dev', 'u_bob', afterTs + 10_000, 'видимый пост', 'видимый пост', '');
+  createMuteRule(ctx.db, { scope: 'user_global', user_id: 'u_noise', reason: 'шум' }, { now: T0 });
+
+  const first = listGlobalFeed(ctx.db, { afterTs, afterId, limit: 1 });
+  assert.deepEqual(ids(first), []);
+  assert.equal(first.has_more, true);
+  assert.ok(first.next_after);
+  assert.ok(first.next_after.after_ts > afterTs || (first.next_after.after_ts === afterTs && first.next_after.after_id > afterId));
+
+  const collected = [];
+  let page = first;
+  for (let steps = 0; page.has_more && page.next_after && steps < 10; steps += 1) {
+    page = listGlobalFeed(ctx.db, { afterTs: page.next_after.after_ts, afterId: page.next_after.after_id, limit: 1 });
+    collected.push(...ids(page));
+  }
+  assert.deepEqual(collected, ['visible_after']);
+  assert.equal(page.has_more, false);
+  assert.equal(page.next_after, null);
 });

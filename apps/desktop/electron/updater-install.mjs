@@ -30,10 +30,31 @@ if open -a "$target"; then
   done
 fi
 # Процесс без сигнала готовности останавливается перед откатом.
-/usr/bin/pkill -f "$target/Contents/MacOS/Giga MostIQ" 2>/dev/null || true
+pids=$(NEEDLE="$target/Contents/MacOS/Giga MostIQ" ps -ax -o pid=,command= | awk '
+  { pid=$1; sub(/^[[:space:]]*[0-9]+[[:space:]]+/, ""); n=ENVIRON["NEEDLE"];
+    if ($0 == n || index($0, n " ") == 1) print pid }
+')
+if [ -n "$pids" ]; then
+  kill $pids 2>/dev/null || true
+  w=0
+  while [ "$w" -lt 10 ]; do
+    alive=0
+    for p in $pids; do kill -0 "$p" 2>/dev/null && alive=1; done
+    [ "$alive" -eq 0 ] && break
+    sleep 0.2 2>/dev/null || sleep 1
+    w=$((w + 1))
+  done
+  kill -9 $pids 2>/dev/null || true
+fi
 mv "$target" "$replacement.failed" && mv "$backup" "$target"
 open -a "$target"
 `;
+export function buildInstallCommand({ parentPid, target, replacement, healthPath }) {
+  return {
+    command: '/bin/sh',
+    args: ['-c', installer, 'mostiq-update', String(parentPid), target, replacement, healthPath],
+  };
+}
 export async function installUpdate({ app, shell, zipPath, newAppPath, healthPath }) {
   const target = path.resolve(app.getPath('exe'), '../../..');
   try {
@@ -44,8 +65,8 @@ export async function installUpdate({ app, shell, zipPath, newAppPath, healthPat
     // Перенос в целевой каталог заранее обеспечивает rename на том же томе.
     const staged = `${target}.update-${process.pid}`;
     await exec('ditto', [newAppPath, staged], { shell: false });
-    const child = spawn('/bin/sh', ['-c', installer, 'mostiq-update', String(process.pid), target, staged, healthPath],
-      { detached: true, stdio: 'ignore', shell: false });
+    const { command, args } = buildInstallCommand({ parentPid: process.pid, target, replacement: staged, healthPath });
+    const child = spawn(command, args, { detached: true, stdio: 'ignore', shell: false });
     await new Promise((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });
     child.unref(); app.quit();
     return { ok: true, fallbackFinder: false };

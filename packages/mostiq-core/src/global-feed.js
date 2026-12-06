@@ -210,6 +210,9 @@ export function listGlobalFeed(db, {
   const items = rows.map((p) => mapFeedPost(p, { usersById, replyMeta, reactionsMap, meId: me, chMeta: channelMeta(db, p, me, cache) }));
   // order=asc: выборка по-прежнему идёт от новых к старым (next_cursor = самый старый пост среза), затем разворот.
   if (asc && !forward) items.reverse();
-  const nextAfter = forward && hasMore ? { after_ts: num(last.create_at), after_id: str(last.id) } : null;
+  const afterRef = overflow ? last : cursor;
+  const nextAfter = forward && hasMore && afterRef
+    ? { after_ts: num(afterRef.ts ?? afterRef.create_at), after_id: str(afterRef.id) }
+    : null;
   return { items, has_more: hasMore, next_cursor: nextCursor, ...(forward ? { next_after: nextAfter } : {}), order: asc ? 'asc' : 'desc', me_user_id: me || null };
 }

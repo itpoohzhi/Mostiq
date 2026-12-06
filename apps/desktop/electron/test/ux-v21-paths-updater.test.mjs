@@ -1,9 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { resolveAppPaths } from '../paths.mjs';
 import { buildAppMenu } from '../menu.mjs';
 import { compareVersions, verifySha256, safeUpdateUrl } from '../updater.mjs';
+import { buildInstallCommand } from '../updater-install.mjs';
 import { createCoreClient } from '../ipc.mjs';
 import { createBeforeRequestHandler } from '../security.mjs';
 import { assertSafeLlmUrl, GITLAB_HOST } from '../../../../packages/mostiq-core/src/egress-policy.js';
@@ -97,4 +102,73 @@ test('updater check selects newest compatible release and handles authentication
   assert.equal(states[0].channel, 'update:status');
   denied = true;
   assert.equal((await updater.check(true)).status, 'needs_token');
+});
+
+test('updater removes temp dir on failed download and markHealthy prunes stale download-* dirs', async (t) => {
+  const { createUpdater } = await import('../updater.mjs');
+  const https = (await import('node:https')).default;
+  const { PassThrough } = await import('node:stream');
+  const { EventEmitter } = await import('node:events');
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'mostiq-upd-test-'));
+  const old = process.env.MOSTIQ_GITLAB_TOKEN;
+  process.env.MOSTIQ_GITLAB_TOKEN = 'fixture';
+  t.after(() => {
+    fs.rmSync(userData, { recursive: true, force: true });
+    if (old === undefined) delete process.env.MOSTIQ_GITLAB_TOKEN; else process.env.MOSTIQ_GITLAB_TOKEN = old;
+  });
+  const base = 'https://gl.eye.sbdv.ru/api/v4/projects/689/packages/generic/mostiq-macos/0.3.0/';
+  t.mock.method(https, 'get', (url, _options, callback) => {
+    const req = new EventEmitter(); req.setTimeout = () => req; req.destroy = () => {};
+    queueMicrotask(() => {
+      const res = new PassThrough(); res.statusCode = 200; res.headers = {};
+      callback(res);
+      const s = String(url);
+      if (s.endsWith('/releases')) res.end(JSON.stringify([{ tag_name: 'v0.3.0', assets: { links: [{ name: 'latest.json', url: base + 'latest.json' }] } }]));
+      else if (s.endsWith('latest.json')) res.end(JSON.stringify({ version: '0.3.0', file: 'app.zip', sha256: 'a'.repeat(64), url: base + 'app.zip', platform: process.platform, arch: process.arch }));
+      else res.end('b'.repeat(64) + '  app.zip\n');
+    });
+    return req;
+  });
+  const updater = createUpdater({ app: { getVersion: () => '0.2.0', getPath: () => userData, isPackaged: false } });
+  assert.equal((await updater.check(true)).status, 'available');
+  assert.equal((await updater.download()).status, 'error');
+  const updatesDir = path.join(userData, 'updates');
+  assert.deepEqual(fs.readdirSync(updatesDir).filter((n) => n.startsWith('download-')), []);
+
+  fs.mkdirSync(path.join(updatesDir, 'download-stale-1'));
+  fs.mkdirSync(path.join(updatesDir, 'download-stale-2'));
+  fs.writeFileSync(path.join(updatesDir, 'keep.txt'), 'ok');
+  updater.markHealthy();
+  assert.equal(fs.existsSync(path.join(updatesDir, 'launch-health')), true);
+  assert.equal(fs.existsSync(path.join(updatesDir, 'keep.txt')), true);
+  assert.deepEqual(fs.readdirSync(updatesDir).filter((n) => n.startsWith('download-')), []);
+});
+
+test('updater rollback script matches exact target path with regex metacharacters without pkill -f', () => {
+  const target = '/Applications/MostIQ (Test)+[1].app';
+  const { command, args } = buildInstallCommand({ parentPid: 999, target, replacement: `${target}.update-999`, healthPath: '/tmp/health' });
+  assert.equal(command, '/bin/sh');
+  assert.equal(args[0], '-c');
+  assert.equal(args[3], '999');
+  assert.equal(args[4], target);
+  const script = args[1];
+  assert.equal(/pkill/.test(script), false);
+  assert.match(script, /ps -ax -o pid=,command=/);
+  assert.match(script, /awk/);
+  assert.match(script, /while \[ "\$w" -lt 10 \]/);
+  const awkBody = script.match(/awk '([\s\S]*?)'/)?.[1];
+  assert.ok(awkBody);
+  const psOutput = [
+    '  101 /Applications/MostIQ (Test)+[1].app/Contents/MacOS/Giga MostIQ',
+    '  102 /Applications/MostIQ (Test)+[1].app/Contents/MacOS/Giga MostIQ --flag',
+    '  103 /Applications/MostIQ XTestY+[1].app/Contents/MacOS/Giga MostIQ',
+    '  104 /Applications/MostIQ (Test)+[1].app.prev/Contents/MacOS/Giga MostIQ',
+    '  105 /usr/bin/vim /Applications/MostIQ (Test)+[1].app/Contents/MacOS/Giga MostIQ',
+  ].join('\n') + '\n';
+  const matched = execFileSync('awk', [awkBody], {
+    input: psOutput,
+    env: { ...process.env, NEEDLE: `${target}/Contents/MacOS/Giga MostIQ` },
+    encoding: 'utf8',
+  }).trim().split('\n').filter(Boolean);
+  assert.deepEqual(matched, ['101', '102']);
 });

@@ -93,9 +93,10 @@ export function createUpdater({ app, shell, coreDir, dataDir, emit = () => {} })
   async function download() {
     if (busy || !available) return { status: 'error' };
     busy = true; ready = null;
+    let work = null;
     try {
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-      const work = fs.mkdtempSync(path.join(dir, 'download-'));
+      work = fs.mkdtempSync(path.join(dir, 'download-'));
       const zipPath = path.join(work, available.file);
       const token = await getToken();
       const checksum = (await request(safeUpdateUrl(`${available.url}.sha256`), token)).toString().trim().split(/\s+/)[0];
@@ -117,7 +118,11 @@ export function createUpdater({ app, shell, coreDir, dataDir, emit = () => {} })
       catch { canAutoInstall = false; }
       const state = { status: 'ready', version: available.version, canAutoInstall };
       emit('update:ready', state); return state;
-    } catch { return notify({ status: 'error' }); }
+    } catch {
+      ready = null;
+      if (work) try { fs.rmSync(work, { recursive: true, force: true }); } catch {}
+      return notify({ status: 'error' });
+    }
     finally { busy = false; }
   }
   return { check, download,
@@ -130,6 +135,15 @@ export function createUpdater({ app, shell, coreDir, dataDir, emit = () => {} })
       return check(true);
     },
     install: () => ready ? installUpdate({ app, shell, ...ready, healthPath }) : { ok: false },
-    markHealthy() { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(healthPath, String(process.pid), { mode: 0o600 }); },
+    markHealthy() {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(healthPath, String(process.pid), { mode: 0o600 });
+      const active = ready ? path.resolve(path.dirname(ready.zipPath)) : null;
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (!entry.isDirectory() || !entry.name.startsWith('download-')) continue;
+        const full = path.join(dir, entry.name);
+        if (path.resolve(full) !== active) try { fs.rmSync(full, { recursive: true, force: true }); } catch {}
+      }
+    },
   };
 }
