@@ -1,6 +1,7 @@
 import type { ChatScopeKind, ChatSessionResponse, SendChatMessagePayload, SendChatMessageResponse, ClearChatSessionResponse, CompactChatPayload, CompactChatSessionResponse, FetchChatSessionOptions, AsyncChatMessageResponse } from './chatTypes';
 export * from './chatTypes';
 import { apiFetch } from './client';
+import type { IndexProgress } from './realtimeTypes';
 
 const enc = encodeURIComponent;
 const chatBase = (kind: ChatScopeKind, id: string) => `/chat/sessions/${enc(kind)}/${enc(id)}`;
@@ -51,7 +52,25 @@ export interface ChannelDiagnostics {
   index_lag_note: string;
 }
 
-export interface IndexerStatus {
+export type IndexerMode = 'backfill' | 'incremental' | 'idle';
+/** UX-v18 REQ-04: расширение прогресса/статуса индексатора. Все поля optional — старый Core тоже работает. */
+export interface IndexerV18Fields {
+  mode?: IndexerMode;
+  degraded_channels?: number;
+  backfill_channels?: number;
+  incremental_last_at?: number | null;
+  incremental_next_at?: number | null;
+  worker_alive?: boolean;
+  worker_mode?: 'direct' | 'relay' | null;
+  fts_sync_ok?: boolean;
+  fts_repair?: { phase: string; copied: number; total: number } | null;
+  hydrated_users?: number;
+  missing_users?: number;
+}
+/** Прогресс из `index.progress` / `index_progress` с расширением UX-v18 (обратно-совместимо с IndexProgress). */
+export type IndexProgressV18 = IndexProgress & IndexerV18Fields;
+
+export interface IndexerStatus extends IndexerV18Fields {
   enabled: boolean;
   phase: string;
   worker_rss_bytes: number;
@@ -59,6 +78,9 @@ export interface IndexerStatus {
   backlog_channels: number;
   last_checkpoint_at: number;
   last_error_code: string;
+  total_channels?: number;
+  done_channels?: number;
+  percent?: number;
 }
 
 export interface IndexerRunResult { skipped?: boolean; pages?: number; status: IndexerStatus }

@@ -1,8 +1,7 @@
 // Обработчики локального HTTP API. Все записи — только в локальную БД и dataDir внутри MM_CLIENT_DATA_DIR.
-import { buildInbox, threadView, explainThread, getMeInfo, listSearchVisited, markSearchVisited, clearSearchVisited, enrichSearchResult, listChannels, listChannelThreads } from './inbox.js';
+import { buildInbox, threadView, explainThread, getMeInfo, listSearchVisited, markSearchVisited, clearSearchVisited, listChannels, listChannelThreads } from './inbox.js';
 import { listUsersDirectory, resolveUsersByMention } from './users-directory.js';
-import { search } from './search.js';
-import { assistSearchWithExpansion } from './search-assist.js';
+import { SEARCH_ROUTES, registerSearchRoutes } from './api-search.js';
 import { getMmSession, saveMmSession, clearMmSession, syncMmReadOnly, assertSafeMmUrl } from './mm-session.js';
 import { scheduleBackgroundThreadBackfill } from './mm-thread-backfill.js';
 import { getPassport, updatePassport } from './passport.js';
@@ -34,7 +33,6 @@ export const ROUTES = [
   { method: 'GET', pattern: /^\/api\/v1\/inbox$/, name: 'inbox' },
   { method: 'GET', pattern: /^\/api\/v1\/users$/, name: 'users' },
   { method: 'GET', pattern: /^\/api\/v1\/users\/resolve$/, name: 'resolveUsers' },
-  { method: 'GET', pattern: /^\/api\/v1\/search$/, name: 'search' },
   { method: 'GET', pattern: /^\/api\/v1\/search\/visited$/, name: 'listVisited' },
   { method: 'POST', pattern: /^\/api\/v1\/search\/visited$/, name: 'markVisited' },
   { method: 'DELETE', pattern: /^\/api\/v1\/search\/visited$/, name: 'clearVisited' },
@@ -68,13 +66,8 @@ export const ROUTES = [
   { method: 'POST', pattern: /^\/api\/v1\/mute-rules\/replay$/, name: 'replayRules' },
   { method: 'GET', pattern: /^\/api\/v1\/notifications$/, name: 'notifications' },
   { method: 'POST', pattern: /^\/api\/v1\/notifications\/([^/]+)\/action$/, name: 'notificationAction' },
-  ...REALTIME_LLM_ROUTES,
-  ...BATCH2_ROUTES,
-  ...CHANNEL_FEED_ROUTES,
-  ...UX_V6_ROUTES,
-  ...UX_V7_ROUTES,
-  ...PRESENCE_ROUTES,
-  ...GLOBAL_FEED_ROUTES,
+  ...SEARCH_ROUTES, ...REALTIME_LLM_ROUTES, ...BATCH2_ROUTES, ...CHANNEL_FEED_ROUTES,
+  ...UX_V6_ROUTES, ...UX_V7_ROUTES, ...PRESENCE_ROUTES, ...GLOBAL_FEED_ROUTES,
 ];
 
 export function matchRoute(pathname, method) {
@@ -163,16 +156,6 @@ export function createHandlers(deps) {
         if (sess.has_session && mmTok) scheduleBackgroundThreadBackfill({ db, threadId: view.thread.root_post_id || view.thread.id, mmUrl: assertSafeMmUrl(sess.mm_url), token: mmTok, fetchImpl: deps.fetchImpl, emit });
       }
       return ok(markUnresolvedAuthors(view));
-    },
-    search: async ({ query, req }) => {
-      const useLlm = flag(query, 'llm'), q = query.get('q') || '', channelId = query.get('channel_id') || null;
-      let res = search(db, q, { limit: intParam(query, 'limit', 30, 1, 200), channelId, signal: req?.signal });
-      if (useLlm) {
-        const cfg = readLlmConfig(db, env), token = await readLlmToken(deps);
-        const client = cfg.enabled ? (deps.hasCustomLlmClient ? deps.llmClient : createLlmClient({ baseUrl: cfg.base_url, apiKey: token, model: cfg.model, timeoutMs: Math.min(cfg.timeout_ms || 8000, 8000), reasoningEffort: cfg.effective_search_reasoning_effort })) : null;
-        res = await assistSearchWithExpansion({ db, query: q, searchResult: res, client, searchFn: search, channelId, timeoutMs: Math.min(cfg.timeout_ms || 8000, 8000), fastMode: cfg.llm_fast_mode, reasoningEffort: cfg.effective_search_reasoning_effort, signal: req?.signal });
-      }
-      return ok(enrichSearchResult(db, res, { useLlm }));
     },
     listVisited: ({ query }) => { const items = listSearchVisited(db, { limit: intParam(query, 'limit', 100, 1, 500) }); return ok({ items, thread_ids: items.map((i) => i.thread_id) }); },
     markVisited: ({ body }) => { const res = markSearchVisited(db, body, { now: now() }); emit('search.visited', res); return ok(res); },
@@ -289,12 +272,8 @@ export function createHandlers(deps) {
       emit('notification.action', { id: params[0], action: result.notification.action });
       return ok(result);
     },
-    ...registerRealtimeLlmRoutes(deps),
-    ...registerBatch2Routes(deps),
-    ...registerChannelFeedRoutes(deps),
-    ...registerUxV6Routes(deps),
-    ...registerUxV7Routes(deps),
-    ...registerPresenceRoutes(deps),
-    ...registerGlobalFeedRoutes(deps),
+    ...registerSearchRoutes(deps), ...registerRealtimeLlmRoutes(deps), ...registerBatch2Routes(deps),
+    ...registerChannelFeedRoutes(deps), ...registerUxV6Routes(deps), ...registerUxV7Routes(deps),
+    ...registerPresenceRoutes(deps), ...registerGlobalFeedRoutes(deps),
   };
 }

@@ -1,5 +1,5 @@
 // HTTP-роуты управления фоновым индексатором, настройками и idle-обслуживанием БД.
-import { buildIndexProgress, SIX_MONTHS_MS } from './indexer-progress.js';
+import { buildIndexProgress, buildIndexStatusExtras, SIX_MONTHS_MS } from './indexer-progress.js';
 import { getMeta, setMeta } from './db.js';
 import { getAppSetting, setAppSetting } from './notification-settings.js';
 import { runIdleMaintenance } from './indexer-maintenance.js';
@@ -37,6 +37,8 @@ function fallbackStatus(db, at) {
     backlog_channels: 0,
     last_checkpoint_at: 0,
     last_error_code: '',
+    ...buildIndexStatusExtras(db, {}), // UX-v18: mode, degraded_channels, incremental_last_at, worker_alive, fts_sync_ok…
+    failed_channels: [], last_run_id: null,
   };
 }
 
@@ -87,6 +89,7 @@ export function registerIndexerRoutes({ db, indexer = null, maintenance = null, 
 
   return {
     indexerStatus: () => ok(currentStatus()),
+    // Run будит Worker немедленно (сброс backoff degraded, discovery и incremental-проход), не дожидаясь конца backfill.
     indexerRun: async () => {
       if (!indexer?.runCycleNow) throw fail(503, 'INDEXER_UNAVAILABLE', 'Индексатор не инициализирован');
       const result = await indexer.runCycleNow();

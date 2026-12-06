@@ -1,4 +1,4 @@
-// Чистый идемпотентный upsert/delete постов Mattermost в SQLite (posts, threads, posts_fts).
+// Чистый идемпотентный upsert/delete постов Mattermost в SQLite (posts, threads); posts_fts ведут триггеры v4.
 import { syncPostReactionsSnapshot } from './reactions-store.js';
 import { str, num, lower, jsonText, preview } from './util.js';
 import { dropUnclosedMarkers } from './notification-dto.js';
@@ -73,13 +73,6 @@ function runInSavepoint(db, name, fn) {
     } catch { /* ignore */ }
     throw err;
   }
-}
-
-function syncPostFts(db, postId, threadId, messageLower) {
-  try {
-    db.prepare('DELETE FROM posts_fts WHERE post_id = ?').run(postId);
-    db.prepare('INSERT INTO posts_fts(post_id, thread_id, message_lower) VALUES(?, ?, ?)').run(postId, threadId, messageLower);
-  } catch { /* FTS5 опциональна в урезанных тестовых БД */ }
 }
 
 function upsertThreadOnNewPost(db, post, { unreadDelta, now, meId }) {
@@ -210,7 +203,6 @@ function updateExistingPost(db, existing, post, now) {
       SET message = ?, message_lower = ?, props_json = ?, file_ids_json = ?, update_at = MAX(update_at, ?)
       WHERE id = ?
     `).run(post.message, post.message_lower, post.props_json, post.file_ids_json, post.update_at, post.id);
-    if (existing.message !== post.message) syncPostFts(db, post.id, existing.thread_id, post.message_lower);
   }
   if (post.reply_count > 0 || changed) {
     db.prepare('UPDATE threads SET reply_count = MAX(reply_count, ?), updated_at = MAX(updated_at, ?) WHERE id = ?')
@@ -232,7 +224,6 @@ function upsertNormalizedPost(db, post, { incrementUnread = true, meId = '', now
     );
     const unreadDelta = incrementUnread && (!meId || post.user_id !== meId) ? 1 : 0;
     upsertThreadOnNewPost(db, post, { unreadDelta, now, meId });
-    syncPostFts(db, post.id, post.thread_id, post.message_lower);
     return { inserted: true, updated: false, deduplicated: false, post_id: post.id, thread_id: post.thread_id, channel_id: post.channel_id, seq: num(res.lastInsertRowid, 0) };
   });
 }
@@ -280,7 +271,6 @@ export function deleteMmPost(db, postOrId, { now = Date.now() } = {}) {
     const existing = db.prepare('SELECT id, thread_id, channel_id FROM posts WHERE id = ?').get(postId);
     if (!existing) return { deleted: false, post_id: postId, thread_id: '', channel_id: '' };
     db.prepare('DELETE FROM posts WHERE id = ?').run(postId);
-    try { db.prepare('DELETE FROM posts_fts WHERE post_id = ?').run(postId); } catch { /* fts optional */ }
     const agg = db.prepare('SELECT COUNT(*) AS c, COALESCE(MAX(create_at), 0) AS last_at FROM posts WHERE thread_id = ?').get(existing.thread_id);
     db.prepare('UPDATE threads SET reply_count = ?, last_post_at = CASE WHEN ? > 0 THEN ? ELSE last_post_at END, updated_at = MAX(updated_at, ?) WHERE id = ?')
       .run(Math.max(0, num(agg?.c, 0) - 1), num(agg?.last_at, 0), num(agg?.last_at, 0), now, existing.thread_id);

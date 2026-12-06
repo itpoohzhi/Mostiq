@@ -189,7 +189,7 @@ describe('UX-v13 REQ-07: StyleKnobs содержит все 7 режимов о�
 });
 
 describe('UX-v13 REQ-09: TopBar + useIndexProgress (живой SSE и 0 кнопок)', () => {
-  it('показывает «Индексация 6 мес: 42%», обновляется по SSE, завершается «Индекс 6 мес», 0 <button>', async () => {
+  it('показывает «Индексация 5/12 · 42%», обновляется по SSE, завершается «Индекс актуален», 0 <button>', async () => {
     const listeners = new Set<(ev: CoreEvent) => void>();
     window.mmApi = makeBridge({
       listeners,
@@ -214,9 +214,9 @@ describe('UX-v13 REQ-09: TopBar + useIndexProgress (живой SSE и 0 кноп
       }
     });
     const badge = screen.getByTestId('topbar-index-progress');
-    expect(badge.textContent).toContain('Индексация 6 мес: 42%');
+    expect(badge.textContent).toBe('Индексация 5/12 · 42%');
     expect(badge.getAttribute('title')).toContain('Разработка');
-    expect(container.querySelector('.topbar-index-fill')?.getAttribute('style')).toContain('width: 42%');
+    expect(container.querySelector('.indexer-pill__fill')?.getAttribute('style')).toContain('width: 42%');
     expect(container.querySelectorAll('header.topbar button')).toHaveLength(0);
 
     act(() => {
@@ -228,8 +228,8 @@ describe('UX-v13 REQ-09: TopBar + useIndexProgress (живой SSE и 0 кноп
         });
       }
     });
-    expect(screen.getByTestId('topbar-index-progress').textContent).toBe('Индекс 6 мес');
-    expect(container.querySelector('.topbar-index-bar')).toBeNull();
+    expect(screen.getByTestId('topbar-index-progress').textContent).toBe('Индекс актуален · время обновления неизвестно');
+    expect(container.querySelector('.indexer-pill__bar')).toBeNull();
     expect(container.querySelectorAll('header.topbar button')).toHaveLength(0);
   });
 });

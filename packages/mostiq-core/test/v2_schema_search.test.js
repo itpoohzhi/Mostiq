@@ -134,7 +134,7 @@ function seedSearchDb() {
   const db = openMemoryDatabase();
   const addThread = db.prepare('INSERT INTO threads(id, channel_id, title) VALUES(?,?,?)');
   const addPost = db.prepare('INSERT INTO posts(id, thread_id, channel_id, create_at, message, message_lower) VALUES(?,?,?,?,?,?)');
-  const addFts = db.prepare('INSERT INTO posts_fts(post_id, thread_id, message_lower) VALUES(?,?,?)');
+  // posts_fts ведут триггеры v4: фикстуры пишут только в posts (ручная вставка дала бы дубль).
   addThread.run('t1', 'c1', 'Deploy thread');
   addThread.run('t2', 'c2', 'Other thread');
   const posts = [
@@ -144,7 +144,6 @@ function seedSearchDb() {
   ];
   for (const [id, tid, ch, at, msg] of posts) {
     addPost.run(id, tid, ch, at, msg, msg.toLowerCase());
-    addFts.run(id, tid, msg.toLowerCase());
   }
   return db;
 }

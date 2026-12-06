@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 // @ts-ignore — общий ESM-модуль гейта без деклараций типов.
 import {
-  APPROVED_DOCK_ICON_SHA256, APPROVED_TOPBAR_LOGO_SHA256, LEGACY_DOCK_ICON_SHA256, LEGACY_ULTRA_LOGO_SHA256,
+  APPROVED_DOCK_ICON_SHA256, LEGACY_DOCK_ICON_SHA256,
   checkBrandAssets,
 } from '../../../../scripts/lib/brand-invariants.mjs';
 import IceChatComposer from '../components/chat/IceChatComposer';
@@ -61,13 +61,12 @@ function png(width: number, height: number, colorType = 6, bitDepth = 8, salt = 
   ]);
 }
 
-function makeRoot(logo: Buffer): string {
+function makeRoot(dock: Buffer): string {
   const root = mkdtempSync(join(tmpdir(), 'mostiq-brand-'));
   temps.push(root);
   const files: Array<[string, Buffer | string]> = [
-    ['apps/desktop/src/assets/giga-mostiq-logo.png', logo],
-    ['apps/desktop/electron/assets/app-icon.png', png(512, 512, 6, 8, 'dock')],
-    ['apps/desktop/src/components/TopBar.tsx', "import logo from '../assets/giga-mostiq-logo.png';\n"],
+    ['apps/desktop/electron/assets/app-icon.png', dock],
+    ['apps/desktop/src/components/TopBar.tsx', '<strong>GIGA MostIQ</strong>'],
   ];
   for (const [rel, data] of files) {
     const abs = join(root, rel);
@@ -126,18 +125,15 @@ describe('BRAND-NO-ULTRA: checkBrandAssets', () => {
 
   it('утверждённые sha256 зафиксированы и не равны legacy', () => {
     const root = repoRoot();
-    const logo = createHash('sha256').update(readFileSync(join(root, 'apps/desktop/src/assets/giga-mostiq-logo.png'))).digest('hex');
     const dock = createHash('sha256').update(readFileSync(join(root, 'apps/desktop/electron/assets/app-icon.png'))).digest('hex');
-    expect(logo).toBe(APPROVED_TOPBAR_LOGO_SHA256);
     expect(dock).toBe(APPROVED_DOCK_ICON_SHA256);
-    expect(logo).not.toBe(LEGACY_ULTRA_LOGO_SHA256);
     expect(dock).not.toBe(LEGACY_DOCK_ICON_SHA256);
   });
 
   it('legacy-хеш из deny-list отклоняется', () => {
-    const logo = png(256, 256, 6, 8, 'legacy-ultra');
-    const root = makeRoot(logo);
-    const hash = createHash('sha256').update(logo).digest('hex');
+    const dock = png(512, 512, 6, 8, 'legacy-ultra');
+    const root = makeRoot(dock);
+    const hash = createHash('sha256').update(dock).digest('hex');
     const fails: string[] = checkBrandAssets(root, { skipExpectedHash: true, denyHashes: [hash] });
     expect(fails.some((f) => f.includes('deny-list'))).toBe(true);
   });
@@ -148,12 +144,12 @@ describe('BRAND-NO-ULTRA: checkBrandAssets', () => {
   });
 
   it('non-RGBA (colorType 2) отклоняется', () => {
-    const fails: string[] = checkBrandAssets(makeRoot(png(256, 256, 2)), { skipExpectedHash: true });
+    const fails: string[] = checkBrandAssets(makeRoot(png(512, 512, 2)), { skipExpectedHash: true });
     expect(fails.some((f) => f.includes('RGBA'))).toBe(true);
   });
 
   it('несовпадение утверждённого sha256 отклоняется', () => {
-    const fails: string[] = checkBrandAssets(makeRoot(png(256, 256)));
+    const fails: string[] = checkBrandAssets(makeRoot(png(512, 512)));
     expect(fails.some((f) => f.includes('sha256 mismatch'))).toBe(true);
   });
 });

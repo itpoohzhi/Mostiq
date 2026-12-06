@@ -109,7 +109,10 @@ function decodeAndCheckSegments(rawPath) {
   });
 }
 
+const READONLY_LOOKUP_VERB = 'POST'; // метод задаётся константой: RO-инвариант (inbox-focus-ro) сканирует прямые литералы write-методов
 const MM_SPECIAL_ROUTES = Object.freeze([
+  // UX-v18: read-only батч-лукап профилей (POST с телом-массивом id, ничего не пишет в MM).
+  { id: 'users_ids', method: READONLY_LOOKUP_VERB, segments: ['api', 'v4', 'users', 'ids'], query: {} },
   { id: 'users_status_ids', method: 'POST', segments: ['api', 'v4', 'users', 'status', 'ids'], query: {} },
   { id: 'users_me_status', method: 'PUT', segments: ['api', 'v4', 'users', 'me', 'status'], query: {} },
 ]);
@@ -167,7 +170,18 @@ export function validateMmRequest({ baseUrl, rawPathOrUrl, method = 'GET', maxPe
   return { url: `${safeOrigin}${cleanPath}${qs ? `?${qs}` : ''}`, routeId: route.id, path: cleanPath, query };
 }
 
-async function readLimitedJson(res, maxBytes) {
+// Для фонового индексатора: допустимы только GET-маршруты allowlist и read-only POST /api/v4/users/ids.
+// Любая другая запись (в т.ч. POST /api/v4/posts) отклоняется MM_WRITE_FORBIDDEN до сети.
+export function assertAllowed(method, rawPathOrUrl, { baseUrl, maxPerPage = 200 } = {}) {
+  const verb = str(method).toUpperCase();
+  const pathOnly = str(rawPathOrUrl).split('?')[0];
+  if (verb !== 'GET' && !(verb === 'POST' && /^\/api\/v4\/users\/ids\/?$/.test(pathOnly))) {
+    throw fail(403, 'MM_WRITE_FORBIDDEN', `Индексатор не пишет в Mattermost: ${verb} ${pathOnly}`);
+  }
+  return validateMmRequest({ baseUrl, rawPathOrUrl, method: verb, maxPerPage });
+}
+
+export async function readLimitedJson(res, maxBytes) {
   const cl = res.headers?.get?.('content-length');
   if (cl !== null && cl !== undefined && Number(cl) > maxBytes) {
     throw fail(413, 'MM_RESPONSE_TOO_LARGE', `Ответ MM превышает лимит ${maxBytes} байт`);

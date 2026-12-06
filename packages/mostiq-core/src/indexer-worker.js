@@ -1,5 +1,5 @@
-// MM backfill worker: только allowlisted GET, нормализация и ACK/backpressure.
-import { isMainThread, parentPort } from 'node:worker_threads';
+// Чистые функции индексатора (sqlite-free, без db.js): разбор страниц MM, legacy-шаг канала и relay-store (:memory:).
+// Entry Worker-а — indexer-bg-worker.js; этот модуль остаётся без SQLite-зависимостей (контракт dag-gate и indexer_domain.test).
 import { createHash } from 'node:crypto';
 import { assertSafeMmOrigin, mmAllowlistedGetJson } from './mm-allowlist.js';
 import { normalizeMmPost } from './mm-post-upsert.js';
@@ -204,27 +204,30 @@ export async function runWorkerCycle(message, context = {}) {
   return { runId: message.runId, pagesFetched, results, failed_channels: failedChannels, session_required: sessionRequired };
 }
 
-function startThread() {
-  let active = null;
-  let stop = false;
-  const pending = new Map();
-  let ackSeq = 0;
-  parentPort.on('message', async (msg) => {
-    if (msg.type === 'stop') { stop = true; return; }
-    if (msg.type === 'page_committed') { pending.get(msg.ack)?.(msg); pending.delete(msg.ack); return; }
-    if (msg.type !== 'run_cycle') return;
-    if (active) { await active; if (stop) return; }
-    active = runWorkerCycle(msg, {
-      stopRequested: () => stop,
-      commitPage: (page) => new Promise((resolve) => {
-        const ack = `${msg.runId}:${++ackSeq}`;
-        pending.set(ack, resolve); parentPort.postMessage({ ...page, ack });
-      }),
-      onRssExceeded: (event) => parentPort.postMessage(event),
-    }).then((result) => parentPort.postMessage({ type: 'cycle_done', ...result }))
-      .catch((err) => parentPort.postMessage({ type: 'cycle_error', runId: msg.runId, code: err.code || 'WORKER_ERROR' }))
-      .finally(() => { active = null; });
-  });
-}
+// Операции store, доступные Worker-у в relay-режиме (БД :memory: принадлежит main). Whitelist для supervisor.
+export const RELAY_OPS = Object.freeze([
+  'listCursors', 'ensureChannels', 'applyPage', 'patchCursor', 'resetBackoff', 'unknownUserIds', 'upsertUsers',
+  'markUserMiss', 'startRun', 'touchRun', 'recordRun', 'setMeta', 'getMeta', 'meUserId',
+]);
 
-if (!isMainThread && parentPort) startThread();
+// Relay-store: те же методы, что у createDbStore, но через RPC `rpc`/`rpc-result` в main (коммит применяет main под BEGIN IMMEDIATE).
+export function createRelayStore(port) {
+  let seq = 0;
+  const pending = new Map();
+  port.on('message', (m) => {
+    if (m?.type !== 'rpc-result') return;
+    const entry = pending.get(m.id);
+    if (!entry) return;
+    pending.delete(m.id);
+    if (m.ok) entry.resolve(m.result);
+    else entry.reject(Object.assign(new Error(m.error?.message || 'RELAY_RPC_FAILED'), { code: m.error?.code }));
+  });
+  const call = (op, args) => new Promise((resolve, reject) => {
+    seq += 1;
+    pending.set(seq, { resolve, reject });
+    port.postMessage({ type: 'rpc', id: seq, op, args });
+  });
+  const store = Object.fromEntries(RELAY_OPS.map((op) => [op, (...args) => call(op, args)]));
+  store.ftsRepair = async () => ({ phase: 'skipped' }); // repair выполняется в direct-режиме; :memory: пересобирается inline
+  return store;
+}

@@ -18,22 +18,58 @@ function postExtras(db, prefix = '') {
     ? `${prefix}${name}` : `NULL AS ${name}`).join(', ');
 }
 
+const ftsQuote = (token) => `"${token.replace(/"/g, '""')}"`;
+const likeEscape = (token) => `%${lower(token).replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+
+// Запрос не зависит от rowid и устойчив к дублям в posts_fts (IN по post_id); свежие посты — первыми.
+function ftsSelect(db, match, limit, channelId, likeTokens = []) {
+  const likes = likeTokens.map(() => " AND p.message_lower LIKE ? ESCAPE '\\'").join('');
+  return db.prepare(`SELECT p.id, p.thread_id, p.channel_id, p.seq, p.user_id, p.create_at, p.burst_id,
+      p.message, ${postExtras(db, 'p.')}
+    FROM posts p
+    WHERE p.id IN (SELECT post_id FROM posts_fts WHERE posts_fts.message_lower MATCH ?)
+      AND (? IS NULL OR p.channel_id = ?)${likes}
+    ORDER BY p.create_at DESC LIMIT ?`).all(match, channelId, channelId, ...likeTokens.map(likeEscape), limit);
+}
+
+// Фраза целиком; при малом числе совпадений многословного запроса — AND по токенам (короткие — через LIKE).
 function ftsRows(db, q, limit, channelId) {
-  const phrase = `"${q.replace(/"/g, '""')}"`;
-  const rows = db.prepare(`SELECT p.id, p.thread_id, p.channel_id, p.seq, p.user_id, p.create_at, p.burst_id,
-      p.message, ${postExtras(db, 'p.')}, snippet(posts_fts, 2, '[', ']', '…', 12) AS snip
-    FROM posts_fts JOIN posts p ON p.id = posts_fts.post_id
-    WHERE posts_fts.message_lower MATCH ? AND (? IS NULL OR p.channel_id = ?) LIMIT ?`).all(phrase, channelId, channelId, limit);
-  return rows.map((r) => ({ post: r, snippet: str(r.snip) }));
+  const out = [];
+  const seen = new Set();
+  const push = (rows, matchKind) => {
+    for (const r of rows) {
+      if (seen.has(r.id)) continue;
+      seen.add(r.id);
+      out.push({ post: r, snippet: highlight(r.message, q), match_kind: matchKind });
+    }
+  };
+  push(ftsSelect(db, ftsQuote(q), limit, channelId), 'phrase');
+  const tokens = [...new Set(q.split(/\s+/).filter(Boolean))];
+  if (tokens.length > 1 && out.length < Math.min(3, limit)) {
+    const long = tokens.filter((t) => [...t].length >= 3);
+    const short = tokens.filter((t) => [...t].length < 3);
+    // Без FTS-токена полный скан posts слишком дорог — такой запрос остаётся только фразой.
+    if (long.length) push(ftsSelect(db, long.map(ftsQuote).join(' AND '), limit, channelId, short), 'all_terms');
+  }
+  return out;
 }
 
 function highlight(message, q) {
   const text = str(message);
-  const idx = lower(text).indexOf(lower(q));
+  const folded = lower(text);
+  let idx = folded.indexOf(lower(q));
+  let len = q.length;
+  if (idx < 0) {
+    // Многословный запрос: якорь — самое раннее вхождение отдельного слова.
+    for (const term of lower(q).split(/\s+/).filter(Boolean)) {
+      const at = folded.indexOf(term);
+      if (at >= 0 && (idx < 0 || at < idx)) { idx = at; len = term.length; }
+    }
+  }
   if (idx < 0) return preview(text, 160);
   const from = Math.max(0, idx - 40);
-  const to = Math.min(text.length, idx + q.length + 80);
-  return `${from > 0 ? '…' : ''}${text.slice(from, idx)}[${text.slice(idx, idx + q.length)}]${text.slice(idx + q.length, to)}${to < text.length ? '…' : ''}`;
+  const to = Math.min(text.length, idx + len + 80);
+  return `${from > 0 ? '…' : ''}${text.slice(from, idx)}[${text.slice(idx, idx + len)}]${text.slice(idx + len, to)}${to < text.length ? '…' : ''}`;
 }
 
 function likeRowsChunked(db, q, targetRows, channelId, { maxDurationMs = 2000, chunkSize = 50000, signal = null } = {}) {
@@ -56,7 +92,7 @@ function likeRowsChunked(db, q, targetRows, channelId, { maxDurationMs = 2000, c
       }
       const lowSeq = Math.max(1, cursorSeq - chunkSize);
       const hit = chunkStmt.all(cursorSeq, lowSeq, pattern, channelId, channelId, targetRows - collected.length);
-      for (const post of hit) collected.push({ post, snippet: highlight(post.message, q) });
+      for (const post of hit) collected.push({ post, snippet: highlight(post.message, q), match_kind: 'phrase' });
       cursorSeq = lowSeq;
     }
   } finally {
@@ -78,13 +114,14 @@ function pickRows(db, q, max, channelId, opts) {
 
 function groupRows(db, rows) {
   const groups = new Map();
-  for (const { post, snippet } of rows) {
+  for (const { post, snippet, match_kind: matchKind } of rows) {
     let g = groups.get(post.thread_id);
     if (!g) {
       g = { thread_id: post.thread_id, channel_id: post.channel_id, title: threadTitle(db, post.thread_id), last_post_at: 0, matches: [] };
       groups.set(post.thread_id, g);
     }
-    g.matches.push({ post_id: post.id, seq: num(post.seq), user_id: post.user_id, create_at: num(post.create_at), snippet, burst_id: post.burst_id || null });
+    g.matches.push({ post_id: post.id, seq: num(post.seq), user_id: post.user_id, create_at: num(post.create_at), snippet, burst_id: post.burst_id || null,
+      match_kind: matchKind || 'phrase', is_root: post.id === post.thread_id });
     g.last_post_at = Math.max(g.last_post_at, num(post.create_at));
   }
   return [...groups.values()];

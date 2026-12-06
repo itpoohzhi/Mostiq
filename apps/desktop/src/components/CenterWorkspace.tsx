@@ -4,6 +4,7 @@ import type { ChannelSummary, ExtendedPassport, MentionInteraction, ThreadDetail
 import type { MmSendResult } from '../api/realtimeTypes';
 import { ChannelFeedPanel } from './ChannelFeedPanel';
 import type { ComposerReplyTarget } from './ComposerShell';
+import type { SearchLlmInfo } from './SearchLlmPanel';
 import SearchWorkspace, { type SearchHitItem } from './SearchWorkspace';
 import ThreadOrContext from './feed/ThreadOrContext';
 import type { UndoNoticeFn } from './menu/menuActions';
@@ -18,6 +19,7 @@ interface Props {
   searchLatencyMs: number | null;
   searchHits: SearchHitItem[];
   searchLlmAnswer: string | null;
+  searchLlmInfo?: SearchLlmInfo;
   visitedIds: Record<string, boolean>;
   searchLoading: boolean;
   searchError: string | null;
@@ -86,7 +88,7 @@ export default function CenterWorkspace(props: Props) {
         <SearchWorkspace
           query={props.searchQuery} llmAssist={props.searchLlm} fastMode={props.searchFastMode}
           llmAvailable={props.llmAvailable} llmStatusReason={props.llmStatusReason}
-          latencyMs={props.searchLatencyMs} hits={props.searchHits} llmAnswer={props.searchLlmAnswer}
+          latencyMs={props.searchLatencyMs} hits={props.searchHits} llmAnswer={props.searchLlmAnswer} llm={props.searchLlmInfo}
           visitedIds={props.visitedIds} loading={props.searchLoading} error={props.searchError}
           focusSignal={props.searchFocusSignal} inputRef={props.searchInputRef}
           onQueryChange={props.onSearchQueryChange} onLlmAssistChange={props.onSearchLlmChange}

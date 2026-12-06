@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import type { SearchHit } from '../api';
+import type { SearchHitExtra } from '../api/search';
 import { useLlmAvailability } from '../hooks/useLlmAvailability';
+import SearchLlmPanel, { type SearchLlmInfo } from './SearchLlmPanel';
 import SearchResultCard from './SearchResultCard';
 
-export type SearchHitItem = SearchHit & {
+export type SearchHitItem = SearchHit & SearchHitExtra & {
   visited?: boolean;
   is_visited?: boolean;
   post_id?: string;
@@ -18,6 +20,8 @@ interface Props {
   latencyMs?: number | null;
   hits: SearchHitItem[];
   llmAnswer: string | null;
+  /** Состояние ассистента (UX-v18): спиннер, ответ, причина недоступности. Без него — режим «только llmAnswer». */
+  llm?: SearchLlmInfo;
   visitedIds: Record<string, boolean>;
   loading: boolean;
   error: string | null;
@@ -39,19 +43,33 @@ export function groupHits(hits: SearchHitItem[]) {
   return [...map.entries()];
 }
 
-export default function SearchWorkspace({
-  query, llmAssist, llmAvailable, llmStatusReason, fastMode = false, latencyMs = null, hits, llmAnswer, visitedIds,
+/** Хук доступности подключается только если App не передал llmAvailable (одна подписка на SSE, а не две). */
+function WithOwnAvailability(props: Props) {
+  const availability = useLlmAvailability();
+  return (
+    <SearchWorkspaceView
+      {...props}
+      llmAvailable={availability.llmAvailable}
+      llmStatusReason={props.llmStatusReason !== undefined ? props.llmStatusReason : availability.llmStatusReason}
+    />
+  );
+}
+
+export default function SearchWorkspace(props: Props) {
+  return props.llmAvailable === undefined ? <WithOwnAvailability {...props} /> : <SearchWorkspaceView {...props} />;
+}
+
+function SearchWorkspaceView({
+  query, llmAssist, llmAvailable, llmStatusReason, fastMode = false, latencyMs = null, hits, llmAnswer, llm, visitedIds,
   loading, error, focusSignal, inputRef, onQueryChange, onLlmAssistChange, onSelectHit,
 }: Props) {
   const localRef = useRef<HTMLInputElement | null>(null);
   const resolvedRef = inputRef ?? localRef;
-  const availability = useLlmAvailability();
-  const resolvedLlmAvailable = llmAvailable ?? availability.llmAvailable;
-  const resolvedLlmReason = llmStatusReason !== undefined ? llmStatusReason : availability.llmStatusReason;
-  const llmDisabled = !resolvedLlmAvailable;
+  const llmDisabled = !llmAvailable;
   const llmTitle = llmDisabled
-    ? (resolvedLlmReason || 'LLM недоступен — ассистент поиска отключён')
+    ? (llmStatusReason || 'LLM недоступен — ассистент поиска отключён')
     : undefined;
+  const llmInfo: SearchLlmInfo = llm ?? { status: llmAnswer ? 'ok' : 'off', answer: llmAnswer };
 
   useEffect(() => {
     if (focusSignal > 0) resolvedRef.current?.focus();
@@ -104,11 +122,7 @@ export default function SearchWorkspace({
           <p className="empty">Совпадений не найдено. Уточните запрос или отключите фильтр.</p>
         </div>
       )}
-      {llmAnswer && (
-        <div className="search-llm-answer" data-testid="search-llm-answer">
-          {llmAnswer}
-        </div>
-      )}
+      {ready && <SearchLlmPanel info={llmInfo} />}
       <div className="search-results">
         {groups.map(([threadId, group]) => (
           <SearchResultCard

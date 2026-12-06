@@ -2,6 +2,7 @@
 // SCHEMA_SQL — базовый DDL (v1); колонки и таблицы v2 добавляет migrations.js (идемпотентно).
 import { migrateV1ToV2 } from './migrations.js';
 import { applySchemaV3 } from './schema-v3.js';
+import { applySchemaV4 } from './schema-v4.js';
 
 export const SCHEMA_VERSION = '3';
 
@@ -185,5 +186,6 @@ export function migrate(db) {
   if (!threadColumns.has('explicit_unfollow')) {
     db.exec('ALTER TABLE threads ADD COLUMN explicit_unfollow INTEGER NOT NULL DEFAULT 0');
   }
+  applySchemaV4(db); // posts_fts 1:1 на триггерах (UX-v18 REQ-04)
   return SCHEMA_VERSION;
 }
