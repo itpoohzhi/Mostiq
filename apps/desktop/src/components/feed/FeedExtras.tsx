@@ -26,14 +26,16 @@ export const JumpToBottomPill = memo(function JumpToBottomPill({
   onClick,
 }: JumpToBottomPillProps) {
   if (!visible) return null;
+  const arrow = direction === 'up' ? '↑' : '↓';
   return (
     <button
       type="button"
       className="feed-jump-bottom"
       data-testid="jump-to-bottom-pill"
+      data-feed-unread-pill={unreadCount > 0 ? 'true' : undefined}
       onClick={onClick}
     >
-      {direction === 'up' ? '↑' : '↓'} К новым{unreadCount > 0 ? ` (${unreadCount})` : ''}
+      {unreadCount > 0 ? `${arrow} ${unreadCount} новых` : `${arrow} К новым`}
     </button>
   );
 });

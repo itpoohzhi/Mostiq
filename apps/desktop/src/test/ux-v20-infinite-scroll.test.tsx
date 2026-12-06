@@ -87,6 +87,10 @@ it('на трёх поверхностях удалены кнопки и сох
   for (const source of [app, feed, thread]) expect(source).not.toMatch(/Загрузить ещё|Загрузить новее/);
   expect(list).toContain('threads-load-more-sentinel');
   expect(feed).toContain('global-feed-load-more-sentinel');
+  // UX-v21: общая лента — новые внизу, история подгружается сверху (сентинел перед треком, без кнопок).
+  expect(feed).toContain('useAutoLoadTop');
+  expect(feed).not.toContain('useAutoLoadBottom');
+  expect(feed.indexOf('global-feed-load-more-sentinel')).toBeLessThan(feed.indexOf('className="global-feed-track"'));
   expect(thread).toContain('feed-load-after-sentinel');
   expect(thread).toContain('llmAvailable={props.llmAvailable}');
 });
