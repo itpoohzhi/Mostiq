@@ -3,6 +3,7 @@ import { observeElementRect as defaultObserveElementRect, useVirtualizer } from 
 import { type ThreadSummary } from '../../api';
 import { remeasureVirtualContainer } from '../../lib/virtualRemeasure';
 import { ThreadRowItem } from './ThreadRow';
+import { ThreadsEmptyState, type ThreadsEmptyReason } from './ThreadsEmptyState';
 
 export interface ThreadListProps {
   threads: ThreadSummary[];
@@ -10,6 +11,12 @@ export interface ThreadListProps {
   onSelect: (id: string) => void;
   threadMenu?: (thread: ThreadSummary) => ReactNode;
   onShowTechDetails?: (thread: ThreadSummary) => void;
+  /** REQ-08: причина пустого списка (§9.3), по умолчанию 'all'; loading — скелетон вместо пустого состояния. */
+  emptyReason?: ThreadsEmptyReason;
+  query?: string;
+  onShowAll?: () => void;
+  onClearQuery?: () => void;
+  loading?: boolean;
 }
 
 const INITIAL_RECT = { width: 220, height: 680 };
@@ -77,7 +84,7 @@ function useLayoutRemeasure(ref: RefObject<HTMLElement | null>, measure: () => v
 }
 
 /** Virtualized thread list with stable offsets and sibling row actions. */
-export function ThreadList({ threads, selectedId, onSelect, threadMenu, onShowTechDetails }: ThreadListProps) {
+export function ThreadList({ threads, selectedId, onSelect, threadMenu, onShowTechDetails, emptyReason = 'all', query, onShowAll, onClearQuery, loading }: ThreadListProps) {
   const listRef = useRef<HTMLElement>(null);
   const virtualizer = useVirtualizer({
     count: threads.length,
@@ -96,12 +103,13 @@ export function ThreadList({ threads, selectedId, onSelect, threadMenu, onShowTe
 
   return (
     <aside ref={listRef} className="thread-list" aria-label="Треды">
-      {threads.length === 0 ? (
-        <div className="empty-card">
-          <p className="empty">Нет тредов в этой вкладке</p>
-          <p className="empty-hint">Переключите фильтр или выполните синхронизацию с Mattermost.</p>
+      {threads.length === 0 ? (loading ? (
+        <div data-testid="threads-skeleton" aria-busy="true">
+          {[0, 1, 2].map((i) => <div key={i} className="skeleton-row" aria-hidden="true" />)}
         </div>
       ) : (
+        <ThreadsEmptyState reason={emptyReason} query={query} onShowAll={onShowAll} onClearQuery={onClearQuery ?? onShowAll} />
+      )) : (
         <ul style={{ height: `${virtualizer.getTotalSize()}px`, position: 'relative', display: 'block' }}>
           {virtualizer.getVirtualItems().map((vRow) => {
             const thread = threads[vRow.index];

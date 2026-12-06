@@ -116,12 +116,12 @@ test('inbox threads + CRT: пагинация limit/offset держит pinned-f
   assert.equal(page2.has_more, true);
 });
 
-test('регрессия: без CRT-проекции и в all_threads сообщения без ответов остаются видимыми', (t) => {
+test('регрессия: без CRT-проекции threads исключает reply_count = 0, а all_threads сохраняет сообщения без ответов', (t) => {
   const db = fixtureDb(t, { crt: false });
   const local = buildInbox(db, { tab: 'threads', now: NOW });
   assert.equal(local.crt_fallback_local, true);
   assert.equal(local.crt_source, 'local_fallback');
-  assert.ok(ids(local).includes('t_zero'));
+  assert.equal(ids(local).includes('t_zero'), false);
   const all = buildInbox(db, { tab: 'all_threads', now: NOW });
   assert.equal(all.crt_source, 'all_threads');
   assert.ok(ids(all).includes('t_zero'));

@@ -9,16 +9,20 @@ export async function openThreadForPost(
   onOpenThread: (threadId: string, focusPostId?: string) => void,
   resolveContext: (postId: string) => Promise<ResolvedThreadContext>,
   onNotice?: (message: string) => void,
-): Promise<void> {
-  const threadId = post.root_id || (post as { thread_id?: string }).thread_id;
-  if (threadId) {
-    onOpenThread(threadId, post.id);
-    return;
+): Promise<string | null> {
+  const rawThreadId = (post as { thread_id?: string }).thread_id;
+  const explicitThreadId = post.root_id || (rawThreadId && rawThreadId !== post.id ? rawThreadId : '');
+  if (explicitThreadId) {
+    onOpenThread(explicitThreadId, post.id);
+    return explicitThreadId;
   }
   try {
     const context = await resolveContext(post.id);
-    onOpenThread(context.thread_id || post.id, post.id);
+    const resolved = context.thread_id || post.id;
+    onOpenThread(resolved, post.id);
+    return resolved;
   } catch {
     onNotice?.('Сообщение не найдено локально');
+    return null;
   }
 }

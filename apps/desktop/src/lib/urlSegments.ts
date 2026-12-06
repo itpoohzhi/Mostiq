@@ -3,8 +3,8 @@
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 
 export function isSafeExternalCandidate(raw: string): string | null {
-  const value = String(raw || '').trim();
-  if (!value || value.length > 2048) return null;
+  const value = String(raw || '').trim().replace(/\s+/g, '%20');
+  if (!value || value.length > 4096) return null;
   try {
     const url = new URL(value);
     if (!url.hostname || url.username || url.password) return null;

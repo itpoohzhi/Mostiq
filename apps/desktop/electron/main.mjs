@@ -1,5 +1,5 @@
 // Electron Main: тонкий оркестратор (окна → windows.mjs, тосты → toast.mjs, IPC/SSE → ipc.mjs).
-import { app, BrowserWindow, ipcMain, Menu, session, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, session, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,9 +13,11 @@ import {
   isAllowedNavigation,
 } from './security.mjs';
 import { createCoreSupervisor } from './core-process.mjs';
-import { hardenSession, createMainWindow } from './windows.mjs';
+import { hardenSession, createMainWindow, resolveAppIconPath } from './windows.mjs';
 import { clearMmPartitionSession, openMmAuthWindow, syncPartitionTokenToCore } from './mm-auth.mjs';
 import { showNotificationToast, shouldNotify, disposeToast } from './toast.mjs';
+import { DEFAULT_TOAST_FONT_SIZE, clampToastFontSize } from './toast-layout.mjs';
+import { fetchToastAvatarDataUrl, hasToastAvatarSource } from './toast-media.mjs';
 import {
   CHANNELS,
   createCoreClient,
@@ -34,9 +36,16 @@ const coreEntry = path.resolve(appRoot, '../../packages/mostiq-core/src/index.js
 // Fail-fast: рабочие БД/WAL/кэши/логи/токены только в локальном APFS-каталоге.
 const dataDir = assertLocalDataDir(resolveDataDir({ track }));
 
-let mainWindow = null;
-let supervisor = null;
-let healthTimer = null;
+let mainWindow = null, supervisor = null, healthTimer = null;
+let cachedToastFontSize = DEFAULT_TOAST_FONT_SIZE;
+
+function updateCachedToastFontSize(settings) {
+  if (settings && typeof settings === 'object' && settings.toast_font_size != null) {
+    cachedToastFontSize = clampToastFontSize(settings.toast_font_size);
+  }
+  return cachedToastFontSize;
+}
+export function getCachedToastFontSize() { return cachedToastFontSize; }
 
 const client = createCoreClient({ port, dataDir });
 const stream = createEventStream({
@@ -52,21 +61,38 @@ function isSafeNavId(value) {
   return typeof value === 'string' && SAFE_NAV_ID.test(value);
 }
 
-export function handleToastNavigate(target, win = mainWindow) {
-  if (!target || typeof target !== 'object' || target.kind !== 'thread') return false;
-  if (!isSafeNavId(target.thread_id)) return false;
-  if (!win || win.isDestroyed?.()) return false;
-  const channelId = isSafeNavId(target.channel_id) ? target.channel_id : '';
+function revealMainWindow(win) {
   if (win.isMinimized?.()) win.restore();
   win.show();
   win.focus();
-  win.webContents.send(CHANNELS.event, {
-    type: 'ui.navigate_thread',
-    thread_id: target.thread_id,
-    channel_id: channelId,
-    ...(isSafeNavId(target.post_id) ? { post_id: target.post_id } : {}),
-  });
-  return true;
+}
+
+export function handleToastNavigate(target, win = mainWindow) {
+  if (!target || typeof target !== 'object') return false;
+  if (!win || win.isDestroyed?.()) return false;
+  if (target.kind === 'channel') {
+    if (!isSafeNavId(target.channel_id)) return false;
+    revealMainWindow(win);
+    win.webContents.send(CHANNELS.event, {
+      type: 'ui.navigate_channel',
+      channel_id: target.channel_id,
+      ...(isSafeNavId(target.post_id) ? { post_id: target.post_id } : {}),
+    });
+    return true;
+  }
+  if (target.kind === 'thread') {
+    if (!isSafeNavId(target.thread_id)) return false;
+    const channelId = isSafeNavId(target.channel_id) ? target.channel_id : '';
+    revealMainWindow(win);
+    win.webContents.send(CHANNELS.event, {
+      type: 'ui.navigate_thread',
+      thread_id: target.thread_id,
+      channel_id: channelId,
+      ...(isSafeNavId(target.post_id) ? { post_id: target.post_id } : {}),
+    });
+    return true;
+  }
+  return false;
 }
 
 export function handleCoreEvent(frame, deps = {}) {
@@ -75,10 +101,18 @@ export function handleCoreEvent(frame, deps = {}) {
   const getWin = 'win' in deps ? () => deps.win : () => mainWindow;
   const win = getWin();
   if (win && !win.isDestroyed()) win.webContents.send(CHANNELS.event, payload);
+  if (payload.type === 'settings.updated' && (payload.scope === 'notifications' || payload.data?.scope === 'notifications')) {
+    updateCachedToastFontSize(payload.settings ?? payload.data?.settings ?? payload.data ?? payload);
+  }
   if (payload.type === 'notification.created' && shouldNotify(payload)) {
-    showNotificationToast(payload, {
-      onClick: (target) => handleToastNavigate(target, getWin()),
-    });
+    const onClick = (target) => handleToastNavigate(target, getWin());
+    const coreClient = 'client' in deps ? deps.client : client;
+    if (hasToastAvatarSource(payload) && coreClient) {
+      return fetchToastAvatarDataUrl(coreClient, payload, { timeoutMs: 1200 })
+        .catch(() => '')
+        .then((avatarDataUrl) => showNotificationToast(payload, { onClick, fontSize: cachedToastFontSize, avatarDataUrl }));
+    }
+    showNotificationToast(payload, { onClick, fontSize: cachedToastFontSize, avatarDataUrl: '' });
   }
 }
 
@@ -112,6 +146,9 @@ async function pollHealth(attempt = 0) {
         mainWindow.webContents.send(CHANNELS.event, { type: 'core.ready' });
       }
       stream.start();
+      client.request('/settings/notifications')
+        .then((r) => updateCachedToastFontSize(r?.settings ?? r))
+        .catch(() => {});
       client.request('/mm/session').then((s) => {
         if (s && s.mm_url && !s.has_session) {
           const ses = session.fromPartition('persist:mm-auth');
@@ -153,6 +190,18 @@ function openMainWindow() {
 }
 
 function bootstrap() {
+  const preservedUserData = app.getPath('userData');
+  app.setPath('userData', preservedUserData);
+  app.setName('Giga MostIQ');
+  if (process.env.MOSTIQ_HEADLESS_SMOKE === '1') {
+    app.dock?.hide?.();
+  } else if (process.platform === 'darwin' && app.dock?.setIcon) {
+    const iconPath = resolveAppIconPath(appRoot);
+    if (fs.existsSync(iconPath)) {
+      const img = nativeImage.createFromPath(iconPath);
+      if (!img.isEmpty()) app.dock.setIcon(img);
+    }
+  }
   if (process.platform === 'darwin' && Menu?.buildFromTemplate) {
     Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }]));
   }
@@ -177,7 +226,7 @@ function bootstrap() {
     dataDir,
     getStatus,
     getAppInfo,
-    showNotificationToast,
+    showNotificationToast: (ev, opts) => showNotificationToast(ev, { fontSize: cachedToastFontSize, ...opts }),
     isTrustedSender,
     sendIpcSecret: coreEnv.MM_SEND_IPC_SECRET,
     openMmAuth: (mmUrl) => openMmAuthWindow({

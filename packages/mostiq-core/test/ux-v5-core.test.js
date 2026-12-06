@@ -143,7 +143,7 @@ test('buildNotificationDto: post_id и click.post_id выживают при м�
 test('buildNotificationDto: ЛС и небезопасный post_id', () => {
   const dm = buildNotificationDto({ thread_id: 'th1', channel_id: 'ch1', channel_type: 'D', post_id: 'p1', author_name: 'Пётр' });
   assert.equal(dm.is_dm, true);
-  assert.equal(dm.channel_name, 'ЛС');
+  assert.equal(dm.channel_name, 'Пётр');
   assert.equal(dm.click.post_id, 'p1');
   const bad = buildNotificationDto({ thread_id: 'th1', post_id: 'https://evil/x y' });
   assert.equal(bad.post_id, '');

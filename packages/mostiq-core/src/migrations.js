@@ -14,6 +14,7 @@ const COLUMN_MIGRATIONS = [
   ['thread_passports', 'overview', "ALTER TABLE thread_passports ADD COLUMN overview TEXT NOT NULL DEFAULT ''"],
   ['thread_passports', 'summary_posts_limit', 'ALTER TABLE thread_passports ADD COLUMN summary_posts_limit INTEGER NOT NULL DEFAULT 20'],
   ['notification_events', 'decision_json', "ALTER TABLE notification_events ADD COLUMN decision_json TEXT NOT NULL DEFAULT '{}'"],
+  ['users', 'is_bot', 'ALTER TABLE users ADD COLUMN is_bot INTEGER NOT NULL DEFAULT 0'],
 ];
 
 const V2_TABLES_SQL = `
@@ -132,6 +133,13 @@ export function backfillChannelStats(db) {
   `);
 }
 
+// UX-v11 REQ-03: keyset-индекс общей ленты (create_at DESC, id DESC); идемпотентно, только если есть таблица posts.
+export function ensureGlobalFeedIndex(db) {
+  if (!db.prepare("SELECT 1 AS ok FROM sqlite_master WHERE type='table' AND name='posts'").get()) return;
+  db.exec('CREATE INDEX IF NOT EXISTS posts_time_id_idx ON posts(create_at DESC, id DESC)');
+  db.exec('CREATE INDEX IF NOT EXISTS posts_user_time_id_idx ON posts(user_id, create_at DESC, id DESC)');
+}
+
 function writeVersion(db, version) {
   db.prepare('INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value')
     .run('schema_version', String(version));
@@ -152,6 +160,7 @@ export function migrateV1ToV2(db, version = '2') {
     backfillThreadLastPostAt(db);
     backfillChannelStats(db);
     applyBatch2Migrations(db);
+    ensureGlobalFeedIndex(db);
     writeVersion(db, version);
     db.exec('COMMIT');
     return true;

@@ -215,6 +215,12 @@ test('RO invariant (OPEN-01/AD-001): non-GET /api/v4/ calls require explicit sen
       assert.ok(presenceApi.indexOf('assertConfirmedMmWrite(') < presenceApi.indexOf('presence.setMyStatus('));
       continue;
     }
+    if (file.endsWith('mm-user-hydrate.js')) {
+      const clean = stripComments(src);
+      assert.equal(/\b(PUT|PATCH|DELETE)\b/.test(clean), false, `Forbidden write method in ${file}`);
+      assert.equal(/\/api\/v4\/(?!users\/ids\b)/.test(clean), false, `Forbidden non-users/ids /api/v4/ call in ${file}`);
+      continue;
+    }
     if (file.endsWith('mm-ro.js') || file.endsWith('mm-thread-backfill.js') || file.endsWith('mm-session.js')) {
       assert.equal(nonGetRe.test(src), false, `Forbidden non-GET in MM client module ${file}`);
     }
@@ -234,7 +240,7 @@ test('REQ-03: non-effort HTTP 400 fails immediately without stripping reasoning 
     baseUrl: 'http://127.0.0.1:1234/v1',
     model: 'test-model',
     stripCache,
-    reasoningEffort: 'minimal',
+    reasoningEffort: 'low',
     fetchImpl: async () => {
       calls += 1;
       return { ok: false, status: 400, async text() { return '{"error":"context_length_exceeded: max tokens 4096"}'; } };
@@ -243,7 +249,7 @@ test('REQ-03: non-effort HTTP 400 fails immediately without stripping reasoning 
 
   await assert.rejects(() => client.chat({ messages: [{ role: 'user', content: 'hi' }] }), /400/);
   assert.equal(calls, 1, 'non-effort 400 must not trigger retry-strip');
-  assert.equal(stripCache.shouldStrip('http://127.0.0.1:1234/v1', 'test-model', 'minimal'), false);
+  assert.equal(stripCache.shouldStrip('http://127.0.0.1:1234/v1', 'test-model', 'low'), false);
 });
 
 test('title_locked=1 protects title from LLM enrich & 4-level mute works with Explain/dry-run Replay', async () => {

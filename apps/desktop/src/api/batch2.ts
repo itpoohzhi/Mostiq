@@ -1,4 +1,7 @@
+import type { ChatScopeKind, ChatSessionResponse, SendChatMessagePayload, SendChatMessageResponse, ClearChatSessionResponse, CompactChatPayload, CompactChatSessionResponse, FetchChatSessionOptions, AsyncChatMessageResponse } from './chatTypes';
+export * from './chatTypes';
 import { apiFetch } from './client';
+import type { IndexProgress } from './realtimeTypes';
 
 const enc = encodeURIComponent;
 const chatBase = (kind: ChatScopeKind, id: string) => `/chat/sessions/${enc(kind)}/${enc(id)}`;
@@ -49,7 +52,25 @@ export interface ChannelDiagnostics {
   index_lag_note: string;
 }
 
-export interface IndexerStatus {
+export type IndexerMode = 'backfill' | 'incremental' | 'idle';
+/** UX-v18 REQ-04: расширение прогресса/статуса индексатора. Все поля optional — старый Core тоже работает. */
+export interface IndexerV18Fields {
+  mode?: IndexerMode;
+  degraded_channels?: number;
+  backfill_channels?: number;
+  incremental_last_at?: number | null;
+  incremental_next_at?: number | null;
+  worker_alive?: boolean;
+  worker_mode?: 'direct' | 'relay' | null;
+  fts_sync_ok?: boolean;
+  fts_repair?: { phase: string; copied: number; total: number } | null;
+  hydrated_users?: number;
+  missing_users?: number;
+}
+/** Прогресс из `index.progress` / `index_progress` с расширением UX-v18 (обратно-совместимо с IndexProgress). */
+export type IndexProgressV18 = IndexProgress & IndexerV18Fields;
+
+export interface IndexerStatus extends IndexerV18Fields {
   enabled: boolean;
   phase: string;
   worker_rss_bytes: number;
@@ -57,6 +78,9 @@ export interface IndexerStatus {
   backlog_channels: number;
   last_checkpoint_at: number;
   last_error_code: string;
+  total_channels?: number;
+  done_channels?: number;
+  percent?: number;
 }
 
 export interface IndexerRunResult { skipped?: boolean; pages?: number; status: IndexerStatus }
@@ -101,75 +125,6 @@ export interface AgentsFileDocument {
 }
 export interface SaveAgentsFilePayload { content: string; base_sha256: string | null }
 
-export type ChatScopeKind = 'thread' | 'dm';
-export type ChatRole = 'user' | 'assistant' | 'system' | 'tool';
-
-export interface ChatSession {
-  session_id: string;
-  scope_kind: ChatScopeKind;
-  scope_id: string;
-  channel_id: string;
-  generation: number;
-  compacted_through_seq: number;
-  summary_text: string;
-  created_at: number;
-  updated_at: number;
-}
-
-export interface ChatMessage {
-  id: number;
-  session_id: string;
-  generation: number;
-  seq: number;
-  role: ChatRole;
-  content: string;
-  tool_calls?: unknown[];
-  tool_results?: unknown[];
-  tokens_in?: number;
-  tokens_out?: number;
-  client_message_id?: string | null;
-  created_at: number;
-}
-
-export interface FetchChatSessionOptions {
-  channel_id?: string;
-  generation?: number;
-  after_seq?: number;
-  after_id?: number;
-  limit?: number;
-}
-export interface ChatSessionResponse {
-  session: ChatSession;
-  session_id: string;
-  generation: number;
-  session_generation: number;
-  compacted_through_seq: number;
-  summary_text: string;
-  messages: ChatMessage[];
-  has_more: boolean;
-  next_after_seq: number;
-  next_after_id: number;
-}
-export interface SendChatMessagePayload {
-  text: string;
-  channel_id?: string;
-  client_message_id?: string;
-  expected_generation?: number;
-}
-export interface SendChatMessageResponse {
-  session: ChatSession;
-  user_message: ChatMessage;
-  assistant_message: ChatMessage;
-  steps?: number;
-  tool_calls?: unknown[];
-}
-export interface ClearChatSessionResponse extends ChatSession { session: ChatSession }
-export interface CompactChatPayload { channel_id?: string; expected_generation?: number }
-export interface CompactChatSessionResponse extends ChatSession {
-  session?: ChatSession;
-  compaction_id?: number;
-  compacted?: boolean;
-}
 export interface RefreshCrtPayload { mm_url?: string; team_id?: string }
 export interface CrtRefreshResult { ok: boolean; synced: number; total: number; crt_source: string; synced_at: number }
 
@@ -212,3 +167,6 @@ export const compactChatSession = (kind: ChatScopeKind, scopeId: string, payload
   apiFetch<CompactChatSessionResponse>(`${chatBase(kind, scopeId)}/compact`, { method: 'POST', body: payload });
 export const refreshCrtProjection = (payload: RefreshCrtPayload = {}) =>
   apiFetch<CrtRefreshResult>('/crt/refresh', { method: 'POST', body: payload });
+
+export const sendChatMessageAsync = (kind: ChatScopeKind, scopeId: string, payload: SendChatMessagePayload) =>
+  apiFetch<AsyncChatMessageResponse>(`${chatBase(kind, scopeId)}/messages?async=1`, { method: 'POST', body: payload });

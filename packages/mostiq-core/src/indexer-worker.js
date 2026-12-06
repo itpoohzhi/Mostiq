@@ -1,12 +1,13 @@
-// MM backfill worker: только allowlisted GET, нормализация и ACK/backpressure.
-import { isMainThread, parentPort } from 'node:worker_threads';
+// Чистые функции индексатора (sqlite-free, без db.js): разбор страниц MM, legacy-шаг канала и relay-store (:memory:).
+// Entry Worker-а — indexer-bg-worker.js; этот модуль остаётся без SQLite-зависимостей (контракт dag-gate и indexer_domain.test).
 import { createHash } from 'node:crypto';
 import { assertSafeMmOrigin, mmAllowlistedGetJson } from './mm-allowlist.js';
 import { normalizeMmPost } from './mm-post-upsert.js';
 import { str, num, clampInt } from './util.js';
 
+export const SIX_MONTHS_MS = 180 * 24 * 60 * 60 * 1000;
 export const WORKER_DEFAULTS = Object.freeze({
-  maxPagesPerCycle: 8, perPage: 60, softCapMs: 45_000,
+  cutoffMs: SIX_MONTHS_MS, maxPagesPerCycle: 8, perPage: 60, softCapMs: 45_000,
   pacingMs: 120, overlapMs: 6 * 3600 * 1000,
 });
 const MIB = 1024 * 1024;
@@ -18,6 +19,8 @@ function budgetsOf(input = {}) {
     perPage: clampInt(input.perPage, 1, 60, 60),
     softCapMs: clampInt(input.softCapMs, 1, 3600_000, 45_000),
     pacingMs: clampInt(input.pacingMs, 100, 250, 120),
+    cutoffMs: clampInt(input.cutoffMs, 0, Number.MAX_SAFE_INTEGER, WORKER_DEFAULTS.cutoffMs),
+    cutoffAt: clampInt(input.cutoffAt, 0, Number.MAX_SAFE_INTEGER, 0),
     overlapMs: clampInt(input.overlapMs, 0, Number.MAX_SAFE_INTEGER, WORKER_DEFAULTS.overlapMs),
   };
 }
@@ -75,6 +78,8 @@ export async function runWorkerChannelStep(options = {}) {
   const budget = budgetsOf(options.budgets);
   const startedAt = num(options.startedAt, Date.now());
   const clock = options.now || Date.now;
+  const defaultCutoff = budget.cutoffMs > 0 ? Math.max(0, clock() - budget.cutoffMs) : 0;
+  const cutoffAt = Math.max(0, num(options.cutoffAt, budget.cutoffAt > 0 ? budget.cutoffAt : defaultCutoff));
   if (!/^[a-z0-9]{26}$/.test(channelId)) throw new TypeError('Invalid Mattermost channel id');
   const commitPage = options.commitPage;
   if (typeof commitPage !== 'function') throw new TypeError('commitPage is required');
@@ -106,7 +111,9 @@ export async function runWorkerChannelStep(options = {}) {
     const loop = detectStagnation(state.cursor, page, hash, newCount);
     const atOverlap = options.mode === 'incremental' && page.oldestCreateAt > 0
       && page.oldestCreateAt <= num(state.cursor.newest_create_at, clock()) - budget.overlapMs;
-    const done = page.posts.length < budget.perPage || !page.nextBefore || atOverlap;
+    const postsInWindow = cutoffAt > 0 ? page.posts.filter((p) => p.create_at >= cutoffAt) : page.posts;
+    const atCutoff = cutoffAt > 0 && page.oldestCreateAt > 0 && page.oldestCreateAt < cutoffAt;
+    const done = page.posts.length < budget.perPage || !page.nextBefore || atOverlap || atCutoff;
     const cursorPatch = {
       channel_id: channelId, phase: loop.degraded ? 'degraded' : done ? 'complete' : 'backfill',
       newest_before: state.cursor.newest_before || page.latestPostId,
@@ -118,7 +125,7 @@ export async function runWorkerChannelStep(options = {}) {
       pages_in_run: num(state.cursor.pages_in_run) + 1, last_error_code: loop.errorCode,
     };
     state.rssBytes = num(options.rssBytes, process.memoryUsage().rss);
-    const message = { type: 'commit_page', runId: options.runId, channelId, posts: page.posts,
+    const message = { type: 'commit_page', runId: options.runId, channelId, posts: postsInWindow, cutoffAt,
       cursorPatch, pageHash: hash, rssBytes: state.rssBytes, mode: options.mode || 'backfill' };
     const ack = await commitPage(message);
     if (ack?.ok === false) throw Object.assign(new Error(ack.code || 'PAGE_COMMIT_FAILED'), { code: ack.code });
@@ -142,6 +149,8 @@ export async function runWorkerCycle(message, context = {}) {
   if (message.mmUrl) assertSafeMmOrigin(message.mmUrl);
   const budget = budgetsOf(message.budgets);
   const startedAt = Date.now();
+  const cutoffAt = Math.max(0, num(message.cutoffAt, budget.cutoffAt > 0 ? budget.cutoffAt
+    : budget.cutoffMs > 0 ? Math.max(0, startedAt - budget.cutoffMs) : 0));
   let pagesFetched = 0;
   const results = [];
   const failedChannels = [];
@@ -150,7 +159,7 @@ export async function runWorkerCycle(message, context = {}) {
     if (pagesFetched >= budget.maxPagesPerCycle || Date.now() - startedAt >= budget.softCapMs || context.stopRequested?.()) break;
     try {
       const result = await runWorkerChannelStep({
-        ...message, ...context, cursor: channel, startedAt, pagesFetched,
+        ...message, ...context, cutoffAt, cursor: channel, startedAt, pagesFetched,
         budgets: { ...budget, maxPagesPerCycle: budget.maxPagesPerCycle },
       });
       pagesFetched += result.pages;
@@ -195,27 +204,30 @@ export async function runWorkerCycle(message, context = {}) {
   return { runId: message.runId, pagesFetched, results, failed_channels: failedChannels, session_required: sessionRequired };
 }
 
-function startThread() {
-  let active = null;
-  let stop = false;
-  const pending = new Map();
-  let ackSeq = 0;
-  parentPort.on('message', async (msg) => {
-    if (msg.type === 'stop') { stop = true; return; }
-    if (msg.type === 'page_committed') { pending.get(msg.ack)?.(msg); pending.delete(msg.ack); return; }
-    if (msg.type !== 'run_cycle') return;
-    if (active) { await active; if (stop) return; }
-    active = runWorkerCycle(msg, {
-      stopRequested: () => stop,
-      commitPage: (page) => new Promise((resolve) => {
-        const ack = `${msg.runId}:${++ackSeq}`;
-        pending.set(ack, resolve); parentPort.postMessage({ ...page, ack });
-      }),
-      onRssExceeded: (event) => parentPort.postMessage(event),
-    }).then((result) => parentPort.postMessage({ type: 'cycle_done', ...result }))
-      .catch((err) => parentPort.postMessage({ type: 'cycle_error', runId: msg.runId, code: err.code || 'WORKER_ERROR' }))
-      .finally(() => { active = null; });
-  });
-}
+// Операции store, доступные Worker-у в relay-режиме (БД :memory: принадлежит main). Whitelist для supervisor.
+export const RELAY_OPS = Object.freeze([
+  'listCursors', 'ensureChannels', 'applyPage', 'patchCursor', 'resetBackoff', 'unknownUserIds', 'upsertUsers',
+  'markUserMiss', 'startRun', 'touchRun', 'recordRun', 'setMeta', 'getMeta', 'meUserId',
+]);
 
-if (!isMainThread && parentPort) startThread();
+// Relay-store: те же методы, что у createDbStore, но через RPC `rpc`/`rpc-result` в main (коммит применяет main под BEGIN IMMEDIATE).
+export function createRelayStore(port) {
+  let seq = 0;
+  const pending = new Map();
+  port.on('message', (m) => {
+    if (m?.type !== 'rpc-result') return;
+    const entry = pending.get(m.id);
+    if (!entry) return;
+    pending.delete(m.id);
+    if (m.ok) entry.resolve(m.result);
+    else entry.reject(Object.assign(new Error(m.error?.message || 'RELAY_RPC_FAILED'), { code: m.error?.code }));
+  });
+  const call = (op, args) => new Promise((resolve, reject) => {
+    seq += 1;
+    pending.set(seq, { resolve, reject });
+    port.postMessage({ type: 'rpc', id: seq, op, args });
+  });
+  const store = Object.fromEntries(RELAY_OPS.map((op) => [op, (...args) => call(op, args)]));
+  store.ftsRepair = async () => ({ phase: 'skipped' }); // repair выполняется в direct-режиме; :memory: пересобирается inline
+  return store;
+}

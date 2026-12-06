@@ -1,13 +1,22 @@
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { popoverManager, restoreMenuFocus, type PopoverCloseReason } from './popoverManager';
 import { MenuSurface, type MenuActionItem, type MenuItem, type MenuSeparatorItem } from './MenuSurface';
 import { usePointAnchor } from './usePointAnchor';
 import type { MenuPlacement } from './useAnchoredMenu';
 
 export type { MenuActionItem, MenuItem, MenuSeparatorItem };
+export type DotMenuItem = MenuItem | (Omit<MenuActionItem, 'children'> & { submenu?: readonly DotMenuItem[]; children?: readonly DotMenuItem[] });
+
+function normalizeMenuItems(list: readonly DotMenuItem[]): MenuItem[] {
+  return list.map((entry) => {
+    if ('kind' in entry && entry.kind === 'separator') return entry;
+    const sub = entry.children ?? (entry as { submenu?: readonly DotMenuItem[] }).submenu;
+    return sub?.length ? { ...entry, children: normalizeMenuItems(sub) } : (entry as MenuActionItem);
+  });
+}
 
 export interface DotMenuProps {
-  items: readonly MenuItem[]; label: string; placement?: MenuPlacement;
+  items: readonly DotMenuItem[]; label: string; placement?: MenuPlacement;
   postId?: string | null; rowKey?: string | null; rowRef?: RefObject<HTMLElement | null>;
   ownerScrollRef?: RefObject<HTMLElement | null>; bindRowContextMenu?: boolean; disabled?: boolean;
   className?: string; menuClassName?: string; testId?: string; menuTestId?: string;
@@ -38,8 +47,9 @@ export function DotMenu(props: DotMenuProps) {
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const onOpenChangeRef = useRef(onOpenChange);
   onOpenChangeRef.current = onOpenChange;
-  const itemsRef = useRef(items);
-  itemsRef.current = items;
+  const normalizedItems = useMemo(() => normalizeMenuItems(items), [items]);
+  const itemsRef = useRef(normalizedItems);
+  itemsRef.current = normalizedItems;
   const disabledRef = useRef(disabled);
   disabledRef.current = disabled;
   const [open, setOpen] = useState(false);
@@ -113,7 +123,7 @@ export function DotMenu(props: DotMenuProps) {
       <button ref={triggerRef} type="button" className={className ? `dot-trigger ${className}` : 'dot-trigger'} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined} aria-label={label} title={label} disabled={disabled} data-testid={testId} onClick={handleTriggerClick} onKeyDown={handleTriggerKeyDown} onContextMenu={handleTriggerContextMenu}>
         {triggerContent ?? <DotsIcon />}
       </button>
-      <MenuSurface id={menuId} open={open} items={items} label={label} triggerRef={triggerRef} anchorRect={pointRect} anchorMode={anchorMode} placement={anchorMode === 'point' ? undefined : placement} postId={postId} rowKey={rowKey} ownerScrollRef={ownerScrollRef} initialFocus={initialFocus} className={menuClassName} testId={menuTestId} headerSlot={typeof headerSlot === 'function' ? headerSlot({ close: closeFromTrigger }) : headerSlot} onClose={handleClose} />
+      <MenuSurface id={menuId} open={open} items={normalizedItems} label={label} triggerRef={triggerRef} anchorRect={pointRect} anchorMode={anchorMode} placement={anchorMode === 'point' ? undefined : placement} postId={postId} rowKey={rowKey} ownerScrollRef={ownerScrollRef} initialFocus={initialFocus} className={menuClassName} testId={menuTestId} headerSlot={typeof headerSlot === 'function' ? headerSlot({ close: closeFromTrigger }) : headerSlot} onClose={handleClose} />
     </>
   );
 }

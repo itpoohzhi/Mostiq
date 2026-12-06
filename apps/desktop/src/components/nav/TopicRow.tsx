@@ -3,9 +3,10 @@
 // UX v5 REQ-01 & UX v6 REQ-01/02/04: дата/время и счётчик непрочитанных (без reply_count fallback), безопасный Markdown.
 import { memo, type ReactNode } from 'react';
 import { type SidebarMode, type ThreadSummary } from '../../api';
-import { displayThreadTitle, isRawTechnicalId } from '../../lib/displayLabel';
+import { displayPeerName, displayThreadTitle, isRawTechnicalId } from '../../lib/displayLabel';
 import { formatTopicTimestamp } from '../../lib/formatTopicTime';
 import { resolveUnreadCount } from '../../lib/unreadCount';
+import { Avatar } from './PeerAvatar';
 import { SIDEBAR_ROW_SPEC } from './ThreadRow';
 import { RowMetaFooter } from './RowMetaFooter';
 import { RowNotifyToggles } from './RowNotifyToggles';
@@ -40,7 +41,7 @@ function topicDate(topic: ThreadSummary): string | null {
 export const TopicRowItem = memo(function TopicRowItem({ topic, selected, onSelect, rightActionSlot, sidebarMode }: TopicRowProps) {
   const mode: SidebarMode = sidebarMode ?? 'normal';
   const spec = SIDEBAR_ROW_SPEC[mode];
-  const title = displayThreadTitle({ title: isRawTechnicalId(topic.title) ? topic.resolved_display_name : topic.title, preview: topic.preview, is_dm: topic.is_dm });
+  const title = displayThreadTitle({ title: isRawTechnicalId(topic.title) ? topic.resolved_display_name : topic.title, preview: topic.preview, is_dm: topic.is_dm, peer_name: topic.peer_name, title_locked: topic.title_locked, passport_title: topic.passport_title, first_preview: topic.first_preview });
   const unread = resolveUnreadCount(topic);
   const preview = previewText(topic);
   const timeLabel = formatTopicTimestamp(topic.last_post_at);
@@ -53,7 +54,7 @@ export const TopicRowItem = memo(function TopicRowItem({ topic, selected, onSele
   return (
     <div className={selected ? 'rail-row rail-row-grid thread-item thread-item-active' : 'rail-row rail-row-grid thread-item'} data-row-key={`topic-${topic.id}`} data-sidebar-mode={mode} style={{ height: `${topicHeight}px`, minHeight: `${topicHeight}px` }}>
       <button type="button" data-testid={`channel-topic-${topic.id}`} className="rail-row__open topic-row__open" aria-current={selected} title={title} onClick={() => onSelect(topic.id)}>
-        <RowTitlePreview title={title} preview={preview} previewLines={previewLines} previewClassName="thread-preview topic-preview" />
+        <RowTitlePreview avatar={<Avatar userId={topic.peer_user_id || topic.author_id || undefined} displayName={displayPeerName(topic.is_dm ? topic.peer_name : topic.peer_name || topic.author_name) || title} fallbackName={title} size={24} />} title={title} preview={preview} previewLines={previewLines} previewClassName="thread-preview topic-preview" />
         <RowMetaFooter rowId={topic.id} unread={unread} timeLabel={timeLabel} timeDateTime={dateTime} timeClassName="topic-time tabular-nums" />
       </button>
       <div className="rail-row__actions">

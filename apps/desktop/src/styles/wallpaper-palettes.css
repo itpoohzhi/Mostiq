@@ -1,0 +1,41 @@
+/* UX-v13 REQ-07: дополнительные пастельные палитры обоев (sage, sand, lavender, sky) для светлых тем и Onyx. */
+
+:root[data-wallpaper="sage"] {
+  --feed-wallpaper-bg: #e6efe8;
+  --feed-wallpaper-gradient: radial-gradient(at 12% 8%, #edf4ee 0, transparent 78%), radial-gradient(at 88% 24%, #d7e7dc 0, transparent 74%), radial-gradient(at 18% 82%, #e9f0e4 0, transparent 76%), radial-gradient(at 84% 94%, #cde0d4 0, transparent 72%);
+}
+
+:root[data-wallpaper="sand"] {
+  --feed-wallpaper-bg: #f3ede2;
+  --feed-wallpaper-gradient: radial-gradient(at 12% 8%, #f8f3e9 0, transparent 78%), radial-gradient(at 88% 24%, #eae0cd 0, transparent 74%), radial-gradient(at 18% 82%, #f4efe2 0, transparent 76%), radial-gradient(at 84% 94%, #e3d7c2 0, transparent 72%);
+}
+
+:root[data-wallpaper="lavender"] {
+  --feed-wallpaper-bg: #eeebf5;
+  --feed-wallpaper-gradient: radial-gradient(at 12% 8%, #f3f0fa 0, transparent 78%), radial-gradient(at 88% 24%, #e2dcf0 0, transparent 74%), radial-gradient(at 18% 82%, #eee9f6 0, transparent 76%), radial-gradient(at 84% 94%, #d9d2ea 0, transparent 72%);
+}
+
+:root[data-wallpaper="sky"] {
+  --feed-wallpaper-bg: #e8f1f8;
+  --feed-wallpaper-gradient: radial-gradient(at 12% 8%, #eff6fc 0, transparent 78%), radial-gradient(at 88% 24%, #d7e7f4 0, transparent 74%), radial-gradient(at 18% 82%, #e9f2f9 0, transparent 76%), radial-gradient(at 84% 94%, #cde0f0 0, transparent 72%);
+}
+
+:root[data-theme="mattermost-onyx"][data-wallpaper="sage"] {
+  --feed-wallpaper-bg: #17211c;
+  --feed-wallpaper-gradient: radial-gradient(at 12% 8%, #1f2e26 0, transparent 78%), radial-gradient(at 88% 24%, #14201a 0, transparent 74%), radial-gradient(at 18% 82%, #1c2a22 0, transparent 76%), radial-gradient(at 84% 94%, #111b16 0, transparent 72%);
+}
+
+:root[data-theme="mattermost-onyx"][data-wallpaper="sand"] {
+  --feed-wallpaper-bg: #211e18;
+  --feed-wallpaper-gradient: radial-gradient(at 12% 8%, #2b271e 0, transparent 78%), radial-gradient(at 88% 24%, #1e1b15 0, transparent 74%), radial-gradient(at 18% 82%, #28231b 0, transparent 76%), radial-gradient(at 84% 94%, #181611 0, transparent 72%);
+}
+
+:root[data-theme="mattermost-onyx"][data-wallpaper="lavender"] {
+  --feed-wallpaper-bg: #1d1a26;
+  --feed-wallpaper-gradient: radial-gradient(at 12% 8%, #272335 0, transparent 78%), radial-gradient(at 88% 24%, #1a1724 0, transparent 74%), radial-gradient(at 18% 82%, #241f31 0, transparent 76%), radial-gradient(at 84% 94%, #15121d 0, transparent 72%);
+}
+
+:root[data-theme="mattermost-onyx"][data-wallpaper="sky"] {
+  --feed-wallpaper-bg: #16202a;
+  --feed-wallpaper-gradient: radial-gradient(at 12% 8%, #1e2d3b 0, transparent 78%), radial-gradient(at 88% 24%, #141e28 0, transparent 74%), radial-gradient(at 18% 82%, #1b2936 0, transparent 76%), radial-gradient(at 84% 94%, #111922 0, transparent 72%);
+}

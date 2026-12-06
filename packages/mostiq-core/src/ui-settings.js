@@ -3,7 +3,7 @@
 import { getSetting, setSetting, withTransaction } from './db.js';
 import { fail } from './util.js';
 import {
-  PRESET_IDS, SIDEBAR_MODES, FEED_STYLES, DENSITIES, BUBBLE_RADII, CONTRASTS,
+  PRESET_IDS, SIDEBAR_MODES, FEED_STYLES, DENSITIES, BUBBLE_RADII, CONTRASTS, MESSAGE_LAYOUTS, WALLPAPER_MODES,
   isCanonicalPreset, aliasToCanonical, legacyProject, getPreset,
 } from './ui-presets.js';
 import { OVERRIDES_ENABLED, SPACING_KEYS, sanitizeAndValidateOverrides } from './ui-overrides.js';
@@ -16,10 +16,17 @@ export const UI_APPEARANCE_KEY = 'ui_appearance_v2';
 
 const SECRET_MARKERS = ['token', 'secret', 'password', 'api_key', 'api-key', 'apikey', 'bearer'];
 const ROOT_KEYS = ['schema_version', 'theme', 'appearance'];
-const APPEARANCE_KEYS = ['sidebar_mode', 'feed_style', 'density', 'bubble_radius', 'bubble_tails', 'contrast', 'overrides'];
+const APPEARANCE_KEYS = [
+  'sidebar_mode', 'feed_style', 'density', 'bubble_radius', 'bubble_tails', 'contrast',
+  'message_layout', 'bot_collapse', 'wallpaper_mode', 'overrides',
+];
 const ENUMS = {
   sidebar_mode: SIDEBAR_MODES, feed_style: FEED_STYLES, density: DENSITIES,
   bubble_radius: BUBBLE_RADII, contrast: CONTRASTS,
+};
+const SOFT_ENUMS = {
+  message_layout: { list: MESSAGE_LAYOUTS, fallback: 'compact_slack' },
+  wallpaper_mode: { list: WALLPAPER_MODES, fallback: 'gray' },
 };
 
 function badRequest(code, message) {
@@ -82,10 +89,15 @@ function readStoredV2(db) {
   if (!app || typeof app !== 'object' || Array.isArray(app)) return null;
   for (const [key, list] of Object.entries(ENUMS)) if (!list.includes(app[key])) return null;
   if (typeof app.bubble_tails !== 'boolean') return null;
+  const normalized = { ...app };
+  for (const [key, spec] of Object.entries(SOFT_ENUMS)) {
+    normalized[key] = spec.list.includes(app[key]) ? app[key] : spec.fallback;
+  }
+  normalized.bot_collapse = typeof app.bot_collapse === 'boolean' ? app.bot_collapse : true;
   let overrides = {};
   try { overrides = sanitizeOverrides(app.overrides, raw.theme); } catch { overrides = {}; }
   const rev = Number.isInteger(raw.rev) && raw.rev >= 0 ? raw.rev : 0;
-  return { theme: raw.theme, appearance: { ...shapeAppearance(app), overrides }, rev };
+  return { theme: raw.theme, appearance: { ...shapeAppearance(normalized), overrides }, rev };
 }
 
 export function getUiSettingsV2(db) {
@@ -169,6 +181,18 @@ function mergeAppearance(base, patchApp, theme, themeChanged) {
   }
   if (Object.hasOwn(src, 'bubble_tails') && src.bubble_tails !== undefined) merged.bubble_tails = src.bubble_tails;
   if (typeof merged.bubble_tails !== 'boolean') throw badRequest('INVALID_APPEARANCE', 'bubble_tails должен быть boolean');
+  for (const [key, spec] of Object.entries(SOFT_ENUMS)) {
+    if (Object.hasOwn(src, key) && src[key] !== undefined) {
+      merged[key] = spec.list.includes(src[key]) ? src[key] : spec.fallback;
+    } else if (!spec.list.includes(merged[key])) {
+      merged[key] = spec.fallback;
+    }
+  }
+  if (Object.hasOwn(src, 'bot_collapse') && src.bot_collapse !== undefined) {
+    merged.bot_collapse = typeof src.bot_collapse === 'boolean' ? src.bot_collapse : true;
+  } else if (typeof merged.bot_collapse !== 'boolean') {
+    merged.bot_collapse = true;
+  }
   const densityChanged = Object.hasOwn(src, 'density') && src.density !== undefined && src.density !== base.density;
   if (Object.hasOwn(src, 'overrides') && src.overrides !== undefined) {
     merged.overrides = sanitizeOverrides(src.overrides, theme, merged.density);

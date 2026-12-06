@@ -69,9 +69,51 @@ describe('CrtToolbar', () => {
     expect(onParentClick).not.toHaveBeenCalled();
 
     rerender(<div onClick={onParentClick}><CrtToolbar {...props} threadsMode="all_threads" /></div>);
-    expect(screen.getByTestId('crt-status').textContent).toBe('Локальные');
+    // REQ-07 §8.1: текст CRT в обоих режимах, режим — через data-mode/aria-pressed.
+    expect(screen.getByTestId('crt-status').textContent).toBe('CRT');
     expect(toggle.getAttribute('data-mode')).toBe('all_threads');
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
     expect(screen.queryByText('MM CRT треды')).toBeNull();
+  });
+});
+
+describe('CrtToolbar REQ-07 (T-GUI-07, W0-11)', () => {
+  const base = { statusText: '', refreshing: false, onRefresh: vi.fn(), onToggleMode: vi.fn() };
+
+  it('uses the crt-toolbar class, not feed-load-more, and no inline flexWrap', () => {
+    render(<CrtToolbar {...base} threadsMode="crt" threadFilters={{ value: 'all', onChange: vi.fn() }} />);
+    const toolbar = screen.getByTestId('crt-toolbar');
+    expect(toolbar.className).toContain('crt-toolbar');
+    expect(toolbar.className).not.toContain('feed-load-more');
+    expect(toolbar.style.flexWrap).toBe('');
+    expect(toolbar.getAttribute('style') ?? '').not.toMatch(/flex-?wrap/i);
+  });
+
+  it('renders thread-filter-tabs without an inline style attribute', () => {
+    render(<CrtToolbar {...base} threadsMode="crt" threadFilters={{ value: 'all', onChange: vi.fn() }} />);
+    expect(screen.getByTestId('thread-filter-tabs').hasAttribute('style')).toBe(false);
+  });
+
+  it('keeps the CRT label text in both modes (mode is conveyed by state/aria)', () => {
+    const { rerender } = render(<CrtToolbar {...base} threadsMode="crt" />);
+    const toggle = screen.getByTestId('threads-mode-toggle');
+    expect(toggle.textContent).toContain('CRT');
+    rerender(<CrtToolbar {...base} threadsMode="all_threads" />);
+    expect(screen.getByTestId('threads-mode-toggle').textContent).toContain('CRT');
+    expect(screen.getByTestId('threads-mode-toggle').getAttribute('data-mode')).toBe('all_threads');
+  });
+
+  it('caps the unread badge at 99+ for 150', () => {
+    render(<CrtToolbar {...base} threadsMode="crt" threadFilters={{ value: 'all', unreadCount: 150, onChange: vi.fn() }} />);
+    expect(screen.getByTestId('thread-filter-unread-count').textContent).toBe('99+');
+  });
+
+  it('shows the exact unread count up to 99 and hides the badge at 0', () => {
+    const { rerender } = render(
+      <CrtToolbar {...base} threadsMode="crt" threadFilters={{ value: 'all', unreadCount: 23, onChange: vi.fn() }} />,
+    );
+    expect(screen.getByTestId('thread-filter-unread-count').textContent).toBe('23');
+    rerender(<CrtToolbar {...base} threadsMode="crt" threadFilters={{ value: 'all', unreadCount: 0, onChange: vi.fn() }} />);
+    expect(screen.queryByTestId('thread-filter-unread-count')).toBeNull();
   });
 });

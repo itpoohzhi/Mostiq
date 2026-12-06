@@ -38,7 +38,7 @@
 .msg-inline-link, .channel-mention-chip { color: var(--text-link); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .channel-mention-chip { appearance: none; border: 0; background: transparent; padding: 0; margin: 0; font: inherit; display: inline; }
 .message-meta-right { margin-left: auto; flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; }
-.reply-quote { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; min-width: 0; min-height: unset; margin: 2px 0 0; padding: 2px 6px; border: 0; border-left: 2px solid var(--quote-accent); border-radius: var(--radius-control); background: var(--quote-bg); color: var(--text-secondary); font-size: 12px; font-weight: 400; text-align: left; }
+.reply-quote { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; min-width: 0; min-height: unset; max-height: 56px; overflow: hidden; margin: 2px 0 0; padding: 2px 6px; border: 0; border-left: 2px solid var(--quote-accent); border-radius: var(--radius-control); background: var(--quote-bg); color: var(--text-secondary); font-size: 12px; font-weight: 400; text-align: left; }
 button.reply-quote:hover:not(:disabled) { background: var(--quote-bg-hover); }
 .reply-quote__author { font-weight: 600; color: var(--text-primary); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .reply-quote__excerpt { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -51,8 +51,8 @@ button.reply-quote:hover:not(:disabled) { background: var(--quote-bg-hover); }
 .feed-day-separator::before, .feed-day-separator::after { content: ""; flex: 1 1 auto; border-top: 1px dashed var(--border-strong); }
 .feed-sticky-day { position: sticky; top: 6px; z-index: var(--z-sticky); height: 0; overflow: visible; display: flex; justify-content: center; pointer-events: none; }
 .feed-sticky-day__pill { display: inline-flex; align-items: center; height: 24px; padding: 0 var(--space-3); border-radius: var(--radius-pill); background: var(--surface-raised); border: 1px solid var(--border-default); box-shadow: var(--shadow-card); color: var(--text-primary); font-size: 12px; font-weight: 700; }
-.thread-header-place-btn { appearance: none; border: 1px solid var(--border-subtle); border-radius: var(--radius-pill); background: var(--surface-secondary); color: var(--text-secondary); padding: 1px 8px; font-size: 12px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.thread-header-place-btn:hover:not(:disabled) { background: var(--surface-hover); color: var(--accent-text); border-color: var(--border-default); }
+.thread-header-place-btn { appearance: none; border: 0; border-radius: 0; background: transparent; color: var(--text-link, var(--text-secondary)); padding: 0; min-height: 0; font-size: 12px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thread-header-place-btn:hover:not(:disabled) { background: transparent; text-decoration: underline; border: 0; }
 .thread-place-chip { font-weight: 600; color: var(--rail-text); }
 
 :root[data-feed="bubbles"] .feed-row[data-self="true"] .message,
@@ -109,36 +109,34 @@ button.reply-quote:hover:not(:disabled) { background: var(--quote-bg-hover); }
   border-radius: 2px var(--bubble-radius) var(--bubble-radius) var(--bubble-radius);
 }
 
-/* Bubble tails on single / last messages when enabled */
-:root[data-feed="bubbles"]:is([data-bubble-tail="on"], [data-bubble-tail="true"]) :is(.feed-row[data-self="true"][data-group-position="single"] .message, .feed-row[data-self="true"][data-group-position="last"] .message, .message[data-self="true"][data-group-position="single"], .message[data-self="true"][data-group-position="last"]) {
+/* Двухслойные хвостики (контур ::before + заливка ::after) в режимах bubbles и list. */
+:root:not([data-bubble-tail="on"]):not([data-bubble-tail="true"]) .message::before,
+:root:not([data-bubble-tail="on"]):not([data-bubble-tail="true"]) .message::after { content: none; }
+:root:is([data-bubble-tail="on"], [data-bubble-tail="true"]) :is(.feed-row[data-self="true"][data-group-position="single"] .message, .feed-row[data-self="true"][data-group-position="last"] .message, .message[data-self="true"][data-group-position="single"], .message[data-self="true"][data-group-position="last"]) {
   border-bottom-right-radius: 2px;
 }
-:root[data-feed="bubbles"]:is([data-bubble-tail="on"], [data-bubble-tail="true"]) :is(.feed-row[data-self="true"][data-group-position="single"] .message, .feed-row[data-self="true"][data-group-position="last"] .message, .message[data-self="true"][data-group-position="single"], .message[data-self="true"][data-group-position="last"])::after {
-  content: "";
-  position: absolute;
-  bottom: 0;
-  right: calc(-1 * var(--bubble-tail-size) + 1px);
-  width: 0;
-  height: 0;
-  border-style: solid;
+:root:is([data-bubble-tail="on"], [data-bubble-tail="true"]) :is(.feed-row[data-self="true"][data-group-position="single"] .message, .feed-row[data-self="true"][data-group-position="last"] .message, .message[data-self="true"][data-group-position="single"], .message[data-self="true"][data-group-position="last"])::before {
+  content: ""; position: absolute; bottom: -1px; right: calc(-1 * var(--bubble-tail-size) - 1px); width: 0; height: 0; border-style: solid; pointer-events: none;
+  border-width: calc(var(--bubble-tail-size) + 1px) 0 0 calc(var(--bubble-tail-size) + 1px);
+  border-color: transparent transparent transparent var(--bubble-border-self, var(--border-subtle));
+}
+:root:is([data-bubble-tail="on"], [data-bubble-tail="true"]) :is(.feed-row[data-self="true"][data-group-position="single"] .message, .feed-row[data-self="true"][data-group-position="last"] .message, .message[data-self="true"][data-group-position="single"], .message[data-self="true"][data-group-position="last"])::after {
+  content: ""; position: absolute; bottom: 0; right: calc(-1 * var(--bubble-tail-size) + 1px); width: 0; height: 0; border-style: solid; pointer-events: none;
   border-width: var(--bubble-tail-size) 0 0 var(--bubble-tail-size);
   border-color: transparent transparent transparent var(--bubble-bg-self, var(--surface-mine));
-  pointer-events: none;
 }
-:root[data-feed="bubbles"]:is([data-bubble-tail="on"], [data-bubble-tail="true"]) :is(.feed-row[data-self="false"][data-group-position="single"] .message, .feed-row[data-self="false"][data-group-position="last"] .message, .feed-row[data-self="unknown"][data-group-position="single"] .message, .feed-row[data-self="unknown"][data-group-position="last"] .message, .message[data-self="false"][data-group-position="single"], .message[data-self="false"][data-group-position="last"], .message[data-self="unknown"][data-group-position="single"], .message[data-self="unknown"][data-group-position="last"]) {
+:root:is([data-bubble-tail="on"], [data-bubble-tail="true"]) :is(.feed-row[data-self="false"][data-group-position="single"] .message, .feed-row[data-self="false"][data-group-position="last"] .message, .feed-row[data-self="unknown"][data-group-position="single"] .message, .feed-row[data-self="unknown"][data-group-position="last"] .message, .message[data-self="false"][data-group-position="single"], .message[data-self="false"][data-group-position="last"], .message[data-self="unknown"][data-group-position="single"], .message[data-self="unknown"][data-group-position="last"]) {
   border-bottom-left-radius: 2px;
 }
-:root[data-feed="bubbles"]:is([data-bubble-tail="on"], [data-bubble-tail="true"]) :is(.feed-row[data-self="false"][data-group-position="single"] .message, .feed-row[data-self="false"][data-group-position="last"] .message, .feed-row[data-self="unknown"][data-group-position="single"] .message, .feed-row[data-self="unknown"][data-group-position="last"] .message, .message[data-self="false"][data-group-position="single"], .message[data-self="false"][data-group-position="last"], .message[data-self="unknown"][data-group-position="single"], .message[data-self="unknown"][data-group-position="last"])::after {
-  content: "";
-  position: absolute;
-  bottom: 0;
-  left: calc(-1 * var(--bubble-tail-size) + 1px);
-  width: 0;
-  height: 0;
-  border-style: solid;
+:root:is([data-bubble-tail="on"], [data-bubble-tail="true"]) :is(.feed-row[data-self="false"][data-group-position="single"] .message, .feed-row[data-self="false"][data-group-position="last"] .message, .feed-row[data-self="unknown"][data-group-position="single"] .message, .feed-row[data-self="unknown"][data-group-position="last"] .message, .message[data-self="false"][data-group-position="single"], .message[data-self="false"][data-group-position="last"], .message[data-self="unknown"][data-group-position="single"], .message[data-self="unknown"][data-group-position="last"])::before {
+  content: ""; position: absolute; bottom: -1px; left: calc(-1 * var(--bubble-tail-size) - 1px); width: 0; height: 0; border-style: solid; pointer-events: none;
+  border-width: calc(var(--bubble-tail-size) + 1px) calc(var(--bubble-tail-size) + 1px) 0 0;
+  border-color: transparent var(--bubble-border-other, var(--border-default)) transparent transparent;
+}
+:root:is([data-bubble-tail="on"], [data-bubble-tail="true"]) :is(.feed-row[data-self="false"][data-group-position="single"] .message, .feed-row[data-self="false"][data-group-position="last"] .message, .feed-row[data-self="unknown"][data-group-position="single"] .message, .feed-row[data-self="unknown"][data-group-position="last"] .message, .message[data-self="false"][data-group-position="single"], .message[data-self="false"][data-group-position="last"], .message[data-self="unknown"][data-group-position="single"], .message[data-self="unknown"][data-group-position="last"])::after {
+  content: ""; position: absolute; bottom: 0; left: calc(-1 * var(--bubble-tail-size) + 1px); width: 0; height: 0; border-style: solid; pointer-events: none;
   border-width: var(--bubble-tail-size) var(--bubble-tail-size) 0 0;
   border-color: transparent var(--bubble-bg-other, var(--surface-primary)) transparent transparent;
-  pointer-events: none;
 }
 
 /* Author initial avatar: shown on single/last incoming messages */
@@ -177,7 +175,9 @@ button.reply-quote:hover:not(:disabled) { background: var(--quote-bg-hover); }
 
 /* List mode: flat full-width Mattermost rows */
 :root[data-feed="list"] .feed-row { align-items: stretch; padding-bottom: 0; padding-inline: 0; min-width: 0; }
+:root[data-feed="list"]:is([data-bubble-tail="on"], [data-bubble-tail="true"]) .feed-row { padding-inline: var(--bubble-tail-size); box-sizing: border-box; }
 :root[data-feed="list"] .message {
+  position: relative;
   max-width: 100%;
   width: 100%;
   min-width: 0;
@@ -196,7 +196,6 @@ button.reply-quote:hover:not(:disabled) { background: var(--quote-bg-hover); }
   border-color: var(--border-subtle);
   box-shadow: inset 3px 0 0 var(--accent-bar);
 }
-:root[data-feed="list"] .message::after { content: none; }
 :root[data-feed="list"] :is(.burst, .burst.burst-mine) {
   max-width: 100%;
   width: 100%;
@@ -258,4 +257,18 @@ button.reply-quote:hover:not(:disabled) { background: var(--quote-bg-hover); }
 
 .spacing-knobs { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-1); }
 .spacing-knob-row { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-secondary); }
+/* Двухслойные обои ленты в стиле Telegram: SVG-дудлы поверх мягкого пастельного градиента */
+:root[data-feed="bubbles"] .feed-scroll,
+:root[data-feed="bubbles"] .global-feed-scroll {
+  background-color: var(--feed-wallpaper-bg);
+  background-image: var(--feed-wallpaper-image), var(--feed-wallpaper-gradient);
+  /* 5 слоёв: 1 SVG + 4 radial-gradient из --feed-wallpaper-gradient — значения заданы явно по слоям */
+  background-repeat: repeat, no-repeat, no-repeat, no-repeat, no-repeat;
+  background-size: var(--feed-wallpaper-size), 100% 100%, 100% 100%, 100% 100%, 100% 100%;
+  background-attachment: scroll;
+}
+:root[data-wallpaper="off"][data-feed="bubbles"] .feed-scroll,
+:root[data-wallpaper="off"][data-feed="bubbles"] .global-feed-scroll {
+  background-image: none;
+}
 .spacing-knob-row input[type="range"] { width: 100%; min-height: 22px; margin: 0; padding: 0; }

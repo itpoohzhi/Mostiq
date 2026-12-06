@@ -1,3 +1,4 @@
+import { LlmTokenButton } from './settings/LlmTokenModal';
 import { useEffect, useState } from 'react';
 import type { ExtendedPassport, MentionInteraction } from '../api';
 import { displayThreadTitle, formatPlaceBadge } from '../lib/displayLabel';
@@ -5,22 +6,21 @@ import { formatLlmReason, formatThreadStatusLabel } from '../lib/statusLabels';
 import { LockIcon, UnlockIcon } from './icons';
 import { DotMenu } from './menu/DotMenu';
 import PassportLinksText from './PassportLinksText';
-import {
-  clampSummaryWindow, PassportEditFields, PassportOverviewSection, PassportSummaryMeta,
-} from './PassportMetaSection';
+import { clampSummaryWindow, PassportEditFields, PassportOverviewSection, PassportSummaryMeta } from './PassportMetaSection';
 
 interface Props {
   passport: ExtendedPassport | null; busy: boolean;
   llmAvailable?: boolean; llmStatusReason?: string | null;
   mentionContext?: MentionInteraction;
   onSave: (patch: Record<string, unknown>) => void; onEnrich: () => void; onNotice?: (message: string) => void;
+  onTagClick?: (tag: string) => void;
 }
 const toList = (v?: string[] | string | null) =>
   Array.isArray(v) ? v.map((s) => s.trim()).filter(Boolean)
     : typeof v === 'string' ? v.split(/[\n,]/).map((s) => s.trim()).filter(Boolean) : [];
 const splitInput = (raw: string, sep: RegExp) => raw.split(sep).map((s) => s.trim()).filter(Boolean);
 
-export default function PassportPanel({ passport, busy, llmAvailable = true, llmStatusReason = null, mentionContext, onSave, onEnrich, onNotice }: Props) {
+export default function PassportPanel({ passport, busy, llmAvailable = true, llmStatusReason = null, mentionContext, onSave, onEnrich, onNotice, onTagClick }: Props) {
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(() => passport?.title ?? '');
   const [locked, setLocked] = useState(() => Boolean(passport?.title_locked));
@@ -50,7 +50,7 @@ export default function PassportPanel({ passport, busy, llmAvailable = true, llm
   }
 
   const place = formatPlaceBadge(passport);
-  const viewTitle = displayThreadTitle({ passport_title: title, is_dm: passport.is_dm });
+  const viewTitle = displayThreadTitle({ passport_title: title, is_dm: passport.is_dm, peer_name: (passport as ExtendedPassport & { peer_name?: string | null }).peer_name ?? null });
   const canJumpPlace = Boolean(passport.channel_id && mentionContext?.onOpenChannel);
   const statusMeta = formatThreadStatusLabel(status);
   const tags = splitInput(tagsText, /,/);
@@ -68,20 +68,15 @@ export default function PassportPanel({ passport, busy, llmAvailable = true, llm
     <section className="passport-panel" data-testid="passport-panel" aria-label="Паспорт треда">
       <div className="passport-row">
         {editing ? <input className="passport-title" aria-label="Заголовок треда" value={title} onChange={(e) => { setTitle(e.target.value); setLocked(true); }} />
-          : <strong className="passport-title"><PassportLinksText text={viewTitle} onNotice={onNotice} mentionContext={mentionContext} /></strong>}
+          : <strong className="passport-title"><PassportLinksText text={viewTitle} interactive={false} onNotice={onNotice} mentionContext={mentionContext} /></strong>}
         <button type="button" className="lock" aria-label="Замок заголовка" aria-pressed={locked}
           onClick={() => { const next = !locked; setLocked(next); onSave({ title_locked: next ? 1 : 0 }); }}>
           {locked ? <LockIcon size={15} /> : <UnlockIcon size={15} />}
         </button>
-        <DotMenu
-          items={[
-            ...(!editing ? [{ id: 'passport-edit', label: 'Править вручную', onSelect: () => setEditing(true) }] : []),
-            { id: 'passport-enrich', label: busy ? 'Обновляю…' : 'Обновить паспорт', disabled: busy || !llmAvailable, reason: enrichHint || undefined, onSelect: onEnrich },
-          ]}
-          label="Действия с паспортом"
-          testId="passport-menu"
-          menuTestId="passport-menu-surface"
-        />
+        <DotMenu label="Действия с паспортом" testId="passport-menu" menuTestId="passport-menu-surface" items={[
+          ...(!editing ? [{ id: 'passport-edit', label: 'Править вручную', onSelect: () => setEditing(true) }] : []),
+          { id: 'passport-enrich', label: busy ? 'Обновляю…' : 'Обновить паспорт', disabled: busy || !llmAvailable, reason: enrichHint || undefined, onSelect: onEnrich },
+        ]} />
       </div>
       {locked && <p className="lock-hint" data-testid="title-lock-hint">Заголовок защищён — фоновый LLM его не перезапишет</p>}
       <div className="passport-meta">
@@ -97,6 +92,7 @@ export default function PassportPanel({ passport, busy, llmAvailable = true, llm
           <button type="button" onClick={() => { reset(passport); setEditing(false); }}>Отмена</button>
         </div>
       )}
+      <LlmTokenButton available={llmAvailable} reason={llmStatusReason} />
       {enrichHint && <p className="muted-text" data-testid="passport-llm-hint">{enrichHint}</p>}
       {!editing ? (
         <div className="passport-card" data-testid="passport-summary-view">
@@ -109,7 +105,13 @@ export default function PassportPanel({ passport, busy, llmAvailable = true, llm
               </ul>
             </div>
           )}
-          {tags.length > 0 && <div className="tag-list" data-testid="passport-tags">{tags.map((tag, idx) => <span className="tag" key={`${idx}-${tag}`}>#{tag}</span>)}</div>}
+          {tags.length > 0 && (
+            <div className="tag-list" data-testid="passport-tags">
+              {tags.map((tag, idx) => (onTagClick ? (
+                <button type="button" className="tag tag--clickable" data-testid={`passport-tag-${idx}`} key={`${idx}-${tag}`} onClick={() => onTagClick(tag)}>#{tag}</button>
+              ) : <span className="tag" key={`${idx}-${tag}`}>#{tag}</span>))}
+            </div>
+          )}
           <PassportSummaryMeta passport={passport} nextStep={nextStep} owner={owner} onNotice={onNotice} mentionContext={mentionContext} />
         </div>
       ) : (

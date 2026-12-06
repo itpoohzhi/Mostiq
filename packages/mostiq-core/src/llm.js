@@ -1,7 +1,9 @@
-import { readLlmToken, hasLlmToken, writeLlmToken, deleteLlmToken } from './secret-store.js';
+import { hasLlmToken, writeLlmToken, deleteLlmToken } from './secret-store.js';
 import { safeLlmFetch, assertSafeLlmUrl } from './egress-policy.js';
 import { getAppSetting } from './notification-settings.js';
-import { GIGAGATEWAY_BASE_URL, GIGAGATEWAY_DEFAULT_MODEL } from './llm-settings.js';
+import { DEFAULT_LLM_BASE_URL as LLM_BASE_URL, DEFAULT_LLM_MODEL as LLM_MODEL } from './llm-defaults.js';
+import { readLlmToken } from './llm-settings.js';
+import { canonicalizeLlmUrl } from './keychain-darwin.js';
 import {
   DEFAULT_GLOBAL_REASONING_EFFORT,
   DEFAULT_ENRICH_TIMEOUT_MS,
@@ -28,9 +30,9 @@ import { str, num, preview, toStringArray, fail } from './util.js';
 
 const sharedStripCache = createEffortStripCache();
 
-export const DEFAULT_LLM_URL = GIGAGATEWAY_BASE_URL;
+export const DEFAULT_LLM_URL = LLM_BASE_URL;
 export const DEFAULT_LLM_BASE_URL = DEFAULT_LLM_URL;
-export const DEFAULT_LLM_MODEL = GIGAGATEWAY_DEFAULT_MODEL;
+export const DEFAULT_LLM_MODEL = LLM_MODEL;
 export { assertSafeLlmUrl as assertLoopback };
 
 function ensureConfigTable(db) {
@@ -100,34 +102,41 @@ function endpoint(base, suffix) {
 
 export function createLlmClient({
   db, dataDir, baseUrl, apiKey, model, fetchImpl, lookupImpl,
-  timeoutMs, env = process.env, stripCache = sharedStripCache, reasoningEffort = null,
+  timeoutMs, env = process.env, stripCache = sharedStripCache, reasoningEffort = null, tokenDeps = {},
 } = {}) {
   const legacyCfg = db ? getLlmConfig(db, dataDir) : null;
   const appCfg = db ? (getAppSetting(db, 'llm_settings', {}) || {}) : {};
   const resolvedUrl = str(baseUrl || appCfg.base_url || legacyCfg?.base_url || env.MM_LLM_BASE_URL || DEFAULT_LLM_URL);
   const url = assertSafeLlmUrl(resolvedUrl);
   const base = url.toString().replace(/\/+$/, '');
-  const key = apiKey === undefined
-    ? (dataDir ? readLlmToken(dataDir) : '') : str(apiKey);
+  // Без явного apiKey токен читается лениво на каждый chat(); сохранённый URL берётся из БД заново (живой).
+  // URL клиента != живой сохранённый -> токен только из Keychain этого URL; сохранённого нет -> то же при явном baseUrl.
+  const liveSavedUrl = () => (db ? (ensureConfigTable(db), str((getAppSetting(db, 'llm_settings', {}) || {}).base_url
+    || db.prepare('SELECT base_url FROM llm_config WHERE id=1').get()?.base_url)) : '');
+  const readKey = async () => {
+    if (apiKey !== undefined) return str(apiKey);
+    const saved = liveSavedUrl();
+    const urlOnly = Boolean(saved ? canonicalizeLlmUrl(base) !== canonicalizeLlmUrl(saved) : baseUrl);
+    return readLlmToken({ ...tokenDeps, db, dataDir, env, baseUrl: base }, base, { urlOnly });
+  };
   const resolvedModel = str(model || appCfg.model || legacyCfg?.model || env.MM_LLM_MODEL || DEFAULT_LLM_MODEL);
   const globalEffort = normalizeReasoningEffort(appCfg.reasoning_effort, { fallback: DEFAULT_GLOBAL_REASONING_EFFORT });
   const defaultTimeout = num(timeoutMs, num(appCfg.timeout_ms, DEFAULT_ENRICH_TIMEOUT_MS));
-
   return {
     baseUrl: base,
     model: resolvedModel,
     async chat({ messages, temperature = 0.2, maxTokens = 4096, reasoningEffort: callEffort = null, signal = null, timeoutMs: reqTimeout = null } = {}) {
       const headers = { 'content-type': 'application/json' };
+      const key = await readKey();
       if (key) headers.authorization = `Bearer ${key}`;
       const effectiveEffort = resolveEffectiveReasoningEffort(globalEffort, callEffort ?? reasoningEffort);
-      const wireEffort = toWireReasoningEffort(effectiveEffort);
+      const wireEffort = toWireReasoningEffort(effectiveEffort, base);
       const payload = {
         model: resolvedModel, messages, temperature, max_tokens: num(maxTokens, 4096), stream: false,
       };
       if (wireEffort !== undefined && !stripCache.shouldStrip(base, resolvedModel, wireEffort)) {
         payload.reasoning_effort = wireEffort;
       }
-
       const budget = createDeadlineBudget(reqTimeout ?? defaultTimeout, signal);
       try {
         let response = await safeLlmFetch(endpoint(base, 'chat/completions'), {
@@ -135,11 +144,11 @@ export function createLlmClient({
         }, { fetchImpl, lookupImpl, timeoutMs: budget.remainingMs() });
 
         let errDetail = '';
-        if (response && response.status === 400 && payload.reasoning_effort !== undefined && !budget.signal.aborted && budget.remainingMs() > 150) {
+        if (response && (response.status === 400 || response.status === 422) && payload.reasoning_effort !== undefined && !budget.signal.aborted && budget.remainingMs() > 150) {
           if (typeof response.text === 'function') {
             try { errDetail = await response.text(); } catch { /* ignore */ }
           }
-          if (isEffortHttp400Error(400, errDetail)) {
+          if (isEffortHttp400Error(response.status, errDetail)) {
             stripCache.markStripped(base, resolvedModel, wireEffort);
             const { reasoning_effort: _ignored, ...retryPayload } = payload;
             response = await safeLlmFetch(endpoint(base, 'chat/completions'), {
@@ -157,7 +166,7 @@ export function createLlmClient({
         }
         const data = await response.json();
         const msg = data?.choices?.[0]?.message;
-        const content = str(msg?.content) || str(msg?.reasoning_content);
+        const content = str(msg?.content) || str(msg?.reasoning) || str(msg?.reasoning_content);
         if (!content) throw fail(502, 'LLM_EMPTY_RESPONSE', 'Пустой ответ LLM');
         return { content, model: str(data.model, resolvedModel), raw: data, reasoning_effort: effectiveEffort };
       } catch (err) {
@@ -174,7 +183,7 @@ export function createLlmClient({
 
 export async function testLlmConnection({ db, dataDir, fetchImpl, lookupImpl } = {}) {
   const config = getLlmConfig(db, dataDir);
-  const token = readLlmToken(dataDir);
+  const token = await readLlmToken({ db, dataDir, baseUrl: config.base_url }, config.base_url);
   const headers = token ? { authorization: `Bearer ${token}` } : {};
   const response = await safeLlmFetch(endpoint(config.base_url, 'models'), {
     method: 'GET', headers,

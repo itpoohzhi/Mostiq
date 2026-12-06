@@ -8,7 +8,19 @@ import { ensureTeamsSchema, upsertTeam } from './teams-store.js';
 import { collectIncompleteThreadIds, backfillThreadFromMm, syncTeamCategoriesRo } from './mm-thread-backfill.js';
 import { upsertMmPostsBatch } from './mm-post-upsert.js';
 import { fetchTeamChannelsPaged, pickPreloadChannels } from './mm-channel-sync.js';
+import { createUserResolver } from './user-resolver.js';
 import { str, num, fail, clampInt } from './util.js';
+
+const sessionUserResolvers = new WeakMap();
+function getSessionResolver(db, postUsersByIds) {
+  if (typeof postUsersByIds !== 'function') return null;
+  let entry = sessionUserResolvers.get(db);
+  if (!entry || entry.postUsersByIds !== postUsersByIds) {
+    entry = { postUsersByIds, resolver: createUserResolver({ postUsersByIds }) };
+    sessionUserResolvers.set(db, entry);
+  }
+  return entry.resolver;
+}
 
 export const DEFAULT_MM_URL = 'https://mm.sberdevices.ru';
 const MM_TOKEN_FILE = 'mm-session-token';
@@ -132,10 +144,11 @@ export function clearMmSession(db, dataDir) {
   deleteSecretFile(dataDir, MM_TOKEN_FILE);
   setAppSetting(db, 'mm_user', null);
   clearIdentity(db);
+  sessionUserResolvers.delete(db);
   return getMmSession(db, dataDir);
 }
 
-export async function syncMmReadOnly(db, dataDir, { fetchImpl = globalThis.fetch, maxTeams = 8, maxChannels = 10, perPage = 30, team_id = '', teamId = '' } = {}) {
+export async function syncMmReadOnly(db, dataDir, { fetchImpl = globalThis.fetch, postUsersByIds = null, maxTeams = 8, maxChannels = 10, perPage = 30, team_id = '', teamId = '' } = {}) {
   const startEpoch = readSessionEpoch(db);
   const session = getMmSession(db, dataDir);
   const token = readSecretFile(dataDir, MM_TOKEN_FILE);
@@ -158,8 +171,9 @@ export async function syncMmReadOnly(db, dataDir, { fetchImpl = globalThis.fetch
   let postsSynced = 0;
   let teamsSynced = 0;
   let truncated = false;
-  const insCh = db.prepare(`INSERT INTO channels(id,team_id,type,name,resolved_display_name)
-    VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+  const insCh = db.prepare(`INSERT INTO channels(id,team_id,type,name,resolved_display_name,peer_user_id)
+    VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+    peer_user_id=COALESCE(excluded.peer_user_id, channels.peer_user_id),
     team_id=CASE WHEN excluded.type IN ('D','G') THEN '' ELSE COALESCE(NULLIF(excluded.team_id,''), channels.team_id) END,
     name=excluded.name,
     resolved_display_name=CASE
@@ -167,8 +181,8 @@ export async function syncMmReadOnly(db, dataDir, { fetchImpl = globalThis.fetch
       THEN COALESCE(NULLIF(channels.display_name,''), channels.resolved_display_name)
       ELSE excluded.resolved_display_name
     END`);
-  const upsertUser = db.prepare(`INSERT INTO users(id,username,first_name,last_name,display_name,nickname) VALUES(?,?,?,?,?,?)
-    ON CONFLICT(id) DO UPDATE SET username=excluded.username, first_name=excluded.first_name, last_name=excluded.last_name, display_name=excluded.display_name, nickname=excluded.nickname`);
+  const upsertUser = db.prepare(`INSERT INTO users(id,username,first_name,last_name,display_name,nickname,is_bot) VALUES(?,?,?,?,?,?,?)
+    ON CONFLICT(id) DO UPDATE SET username=excluded.username, first_name=excluded.first_name, last_name=excluded.last_name, display_name=excluded.display_name, nickname=excluded.nickname, is_bot=excluded.is_bot`);
   const teamLimit = clampInt(maxTeams, 1, 20, 8);
   const postsPreloadLimit = clampInt(maxChannels, 1, 30, 10);
   const pageLimit = clampInt(perPage, 1, 100, 30);
@@ -187,6 +201,22 @@ export async function syncMmReadOnly(db, dataDir, { fetchImpl = globalThis.fetch
     }
     truncated = truncated || Boolean(paged.truncated);
     const list = Array.isArray(paged.channels) ? paged.channels : [];
+    const resolver = getSessionResolver(db, postUsersByIds);
+    if (resolver) {
+      const missingPeerIds = [];
+      for (const ch of list) {
+        if (str(ch.type) === 'D' && (!ch.display_name || ch.name.includes('__'))) {
+          const peerId = str(ch.name).split('__').find((p) => p && p !== str(me?.id));
+          if (peerId && !db.prepare('SELECT id FROM users WHERE id = ?').get(peerId)) missingPeerIds.push(peerId);
+        }
+      }
+      if (missingPeerIds.length > 0) {
+        const resolvedPeers = await resolver.resolveMany(missingPeerIds);
+        for (const peer of resolvedPeers.values()) {
+          if (peer?.id) upsertUser.run(peer.id, str(peer.username), str(peer.first_name), str(peer.last_name), `${str(peer.first_name)} ${str(peer.last_name)}`.trim() || str(peer.username), str(peer.nickname), peer.is_bot ? 1 : 0);
+        }
+      }
+    }
     const preloadIds = new Set(pickPreloadChannels(list, postsPreloadLimit).map((ch) => str(ch.id)));
     for (const ch of list) {
       let label = str(ch.display_name || ch.name);
@@ -194,10 +224,10 @@ export async function syncMmReadOnly(db, dataDir, { fetchImpl = globalThis.fetch
         const peerId = str(ch.name).split('__').find((p) => p && p !== str(me?.id));
         if (peerId) {
           let peer = db.prepare('SELECT * FROM users WHERE id = ?').get(peerId);
-          if (!peer) {
+          if (!peer && !resolver) {
             try {
               peer = await mmFetchGet(mmUrl, `/api/v4/users/${encodeURIComponent(peerId)}`, token, { fetchImpl });
-              if (peer?.id) upsertUser.run(peer.id, str(peer.username), str(peer.first_name), str(peer.last_name), `${str(peer.first_name)} ${str(peer.last_name)}`.trim() || str(peer.username), str(peer.nickname));
+              if (peer?.id) upsertUser.run(peer.id, str(peer.username), str(peer.first_name), str(peer.last_name), `${str(peer.first_name)} ${str(peer.last_name)}`.trim() || str(peer.username), str(peer.nickname), peer.is_bot ? 1 : 0);
             } catch { /* fallback to existing label */ }
           }
           const nice = peer ? (`${str(peer.first_name)} ${str(peer.last_name)}`.trim() || str(peer.nickname) || str(peer.display_name) || str(peer.username)) : '';
@@ -210,7 +240,10 @@ export async function syncMmReadOnly(db, dataDir, { fetchImpl = globalThis.fetch
       }
       const chType = str(ch.type, 'O');
       const chTeamId = (chType === 'D' || chType === 'G') ? '' : str(ch.team_id || team.id);
-      insCh.run(ch.id, chTeamId, chType, str(ch.name), label);
+      // REQ-01: для ЛС фиксируем собеседника (имя «uid1__uid2» без me), чтобы список тредов показывал ФИО и аватар.
+      const dmParts = chType === 'D' ? str(ch.name).split('__').filter(Boolean) : [];
+      const dmPeer = dmParts.find((p) => p !== str(me?.id)) || dmParts[0] || null;
+      insCh.run(ch.id, chTeamId, chType, str(ch.name), label, dmPeer);
       channelsSynced += 1;
       if (!preloadIds.has(str(ch.id))) continue;
       const postData = await mmFetchGet(mmUrl, `/api/v4/channels/${encodeURIComponent(ch.id)}/posts?per_page=${pageLimit}`, token, { fetchImpl });
@@ -221,7 +254,8 @@ export async function syncMmReadOnly(db, dataDir, { fetchImpl = globalThis.fetch
       const orderIds = Array.isArray(postData?.order) ? [...postData.order].reverse() : Object.keys(postMap);
       const posts = orderIds.map((id) => postMap[id]).filter(Boolean).sort((a, b) => num(a.create_at) - num(b.create_at));
       // Идемпотентный upsert постов/тредов/FTS вынесен в mm-post-upsert.js (общий с WS и backfill).
-      const batch = upsertMmPostsBatch(db, posts, { meId: str(me?.id) });
+      // RC-2: исторический sync/реконнект никогда не раздувает unread (счётчик ведёт только live WS).
+      const batch = upsertMmPostsBatch(db, posts, { meId: str(me?.id), incrementUnread: false });
       postsSynced += num(batch.inserted, 0);
     }
     await syncTeamCategoriesRo(db, str(team.id), { mmUrl, token, fetchImpl });

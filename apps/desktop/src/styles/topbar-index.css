@@ -1,0 +1,35 @@
+/* UX-v13 REQ-09: компактный индикатор прогресса 6-месячной индексации в TopBar (строго var(--*)). */
+
+.topbar-index-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--topbar-btn-border);
+  background: var(--topbar-btn-bg);
+  color: var(--topbar-fg);
+  font-size: var(--caption-size);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.topbar-index-bar {
+  display: inline-block;
+  width: 44px;
+  height: 5px;
+  border-radius: var(--radius-pill);
+  background: var(--topbar-toggle-bg);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.topbar-index-fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--accent-primary);
+  transition: width var(--duration-fast) ease;
+}
+
+.topbar-index-label { color: var(--topbar-fg); }

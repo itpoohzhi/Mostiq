@@ -11,7 +11,8 @@ export type RichTextToken =
   | Extract<MentionToken, { kind: 'mention' }>;
 
 const INLINE_CODE_SPLIT_RE = /(`[^`\n]+`)/g;
-const MD_LINK_RE = /\[([^\]\n]+)\]\(([^)\s]+)\)/g;
+const MD_LINK_OPEN_RE = /\[([^\]\n]{1,500})\]\(/g;
+const MAX_LINK_DEST_CHARS = 4096;
 const CHANNEL_MENTION_RE = /(^|[\s(])([~#]([a-z0-9][a-z0-9_-]{0,62}[a-z0-9]))(?![\w-])/gi;
 const MM_POST_LINK_RE = /\/(?:_redirect\/)?pl\/([a-z0-9]{20,32})(?:$|[/?#])/i;
 const MM_CHANNEL_LINK_RE = /\/channels\/([a-z0-9._-]+)(?:$|[/?#])/i;
@@ -70,15 +71,31 @@ function tokenizeNonMarkdownChunk(
 ): RichTextToken[] {
   const out: RichTextToken[] = [];
   for (const seg of tokenizeUrlSegments(text)) {
-    if (seg.kind === 'link') {
-      out.push({ kind: 'link', text: seg.text, href: seg.href, ...parseMmLinkTarget(seg.href) });
-    } else if (seg.kind === 'blocked') {
-      out.push({ kind: 'blocked', text: seg.text });
-    } else {
-      out.push(...tokenizeMentionsAndChannels(seg.text, mentionIndex, knownSlugs));
-    }
+    if (seg.kind === 'link') out.push({ kind: 'link', text: seg.text, href: seg.href, ...parseMmLinkTarget(seg.href) });
+    else if (seg.kind === 'blocked') out.push({ kind: 'blocked', text: seg.text });
+    else out.push(...tokenizeMentionsAndChannels(seg.text, mentionIndex, knownSlugs));
   }
   return out;
+}
+
+// Destination до парной ")" (вложенные скобки, пробелы и [] допускаются).
+function scanLinkDest(src: string, from: number): number {
+  let depth = 1;
+  const limit = Math.min(src.length, from + MAX_LINK_DEST_CHARS);
+  for (let j = from; j < limit; j += 1) {
+    if (src[j] === '\n') return -1;
+    if (src[j] === '(') depth += 1;
+    else if (src[j] === ')' && (depth -= 1) === 0) return j;
+  }
+  return -1;
+}
+
+// Пробелы и [] → %20/%5B/%5D в path/query (authority не трогаем: `[::1]`).
+function encodeLinkDest(dest: string): string {
+  const raw = dest.trim();
+  const auth = /^https?:\/\/[^/?#]*/i.exec(raw)?.[0] ?? '';
+  const rest = raw.slice(auth.length).replace(/\s/g, '%20').replace(/\[/g, '%5B').replace(/\]/g, '%5D');
+  return auth + rest;
 }
 
 function tokenizePlainOutsideCode(
@@ -88,28 +105,24 @@ function tokenizePlainOutsideCode(
 ): RichTextToken[] {
   if (!chunk) return [];
   const out: RichTextToken[] = [];
+  const re = new RegExp(MD_LINK_OPEN_RE.source, 'g');
   let cursor = 0;
-  MD_LINK_RE.lastIndex = 0;
   let m: RegExpExecArray | null;
-  while ((m = MD_LINK_RE.exec(chunk)) !== null) {
-    if (m.index > cursor) {
-      out.push(...tokenizeNonMarkdownChunk(chunk.slice(cursor, m.index), mentionIndex, knownSlugs));
-    }
+  while ((m = re.exec(chunk)) !== null) {
+    const destStart = m.index + m[0].length;
+    const close = scanLinkDest(chunk, destStart);
+    if (close < 0) { re.lastIndex = m.index + 1; continue; }
+    if (m.index > cursor) out.push(...tokenizeNonMarkdownChunk(chunk.slice(cursor, m.index), mentionIndex, knownSlugs));
     const label = m[1];
-    const rawUrl = m[2];
-    const safeHref = isSafeExternalCandidate(rawUrl);
-    if (safeHref) {
-      out.push({ kind: 'link', text: label, href: safeHref, ...parseMmLinkTarget(safeHref) });
-    } else if (/^[a-z][a-z0-9+.-]*:/i.test(rawUrl)) {
-      out.push({ kind: 'blocked', text: `${label} (${rawUrl})` });
-    } else {
-      out.push({ kind: 'text', text: m[0] });
-    }
-    cursor = m.index + m[0].length;
+    const rawUrl = chunk.slice(destStart, close);
+    const safeHref = isSafeExternalCandidate(encodeLinkDest(rawUrl));
+    if (safeHref) out.push({ kind: 'link', text: label, href: safeHref, ...parseMmLinkTarget(safeHref) });
+    else if (/^[a-z][a-z0-9+.-]*:/i.test(rawUrl.trim())) out.push({ kind: 'blocked', text: label });
+    else out.push({ kind: 'text', text: chunk.slice(m.index, close + 1) });
+    cursor = close + 1;
+    re.lastIndex = cursor;
   }
-  if (cursor < chunk.length) {
-    out.push(...tokenizeNonMarkdownChunk(chunk.slice(cursor), mentionIndex, knownSlugs));
-  }
+  if (cursor < chunk.length) out.push(...tokenizeNonMarkdownChunk(chunk.slice(cursor), mentionIndex, knownSlugs));
   return out;
 }
 

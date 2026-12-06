@@ -35,7 +35,8 @@ test('getUiSettingsV2 на пустой БД: дефолт бандла прес
     theme: DEFAULT_PRESET_ID,
     appearance: {
       sidebar_mode: 'compact', feed_style: 'bubbles', density: 'cozy',
-      bubble_radius: 'soft', bubble_tails: false, contrast: 'normal', overrides: {},
+      bubble_radius: 'soft', bubble_tails: false, contrast: 'normal',
+      message_layout: 'compact_slack', bot_collapse: true, wallpaper_mode: 'gray', overrides: {},
     },
   });
   assert.deepEqual(v.capabilities, { schema: 2, overrides: OVERRIDES_ENABLED, presets: PRESET_IDS, group_window_ms: BURST_WINDOW_MS });

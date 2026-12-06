@@ -1,8 +1,7 @@
 // Обработчики локального HTTP API. Все записи — только в локальную БД и dataDir внутри MM_CLIENT_DATA_DIR.
-import { buildInbox, threadView, explainThread, getMeInfo, listSearchVisited, markSearchVisited, clearSearchVisited, enrichSearchResult, listChannels, listChannelThreads } from './inbox.js';
+import { buildInbox, threadView, explainThread, getMeInfo, listSearchVisited, markSearchVisited, clearSearchVisited, listChannels, listChannelThreads } from './inbox.js';
 import { listUsersDirectory, resolveUsersByMention } from './users-directory.js';
-import { search } from './search.js';
-import { assistSearchWithExpansion } from './search-assist.js';
+import { SEARCH_ROUTES, registerSearchRoutes } from './api-search.js';
 import { getMmSession, saveMmSession, clearMmSession, syncMmReadOnly, assertSafeMmUrl } from './mm-session.js';
 import { scheduleBackgroundThreadBackfill } from './mm-thread-backfill.js';
 import { getPassport, updatePassport } from './passport.js';
@@ -23,7 +22,10 @@ import { UX_V6_ROUTES, registerUxV6Routes } from './ux-v6-routes.js';
 import { UX_V7_ROUTES, registerUxV7Routes } from './api-extra-routes.js';
 import { listRepliedChannelThreads } from './channel-feed.js';
 import { queryCrtThreadsPage } from './crt-projection.js';
+import { hydrateThreadViewUsers, markUnresolvedAuthors } from './mm-user-hydrate.js';
+import { withThreadTabCounts } from './threads-filter.js';
 import { PRESENCE_ROUTES, registerPresenceRoutes } from './api-presence.js';
+import { GLOBAL_FEED_ROUTES, registerGlobalFeedRoutes } from './api-global-feed.js';
 
 export const ROUTES = [
   { method: 'GET', pattern: /^\/api\/v1\/health$/, name: 'health' },
@@ -31,7 +33,6 @@ export const ROUTES = [
   { method: 'GET', pattern: /^\/api\/v1\/inbox$/, name: 'inbox' },
   { method: 'GET', pattern: /^\/api\/v1\/users$/, name: 'users' },
   { method: 'GET', pattern: /^\/api\/v1\/users\/resolve$/, name: 'resolveUsers' },
-  { method: 'GET', pattern: /^\/api\/v1\/search$/, name: 'search' },
   { method: 'GET', pattern: /^\/api\/v1\/search\/visited$/, name: 'listVisited' },
   { method: 'POST', pattern: /^\/api\/v1\/search\/visited$/, name: 'markVisited' },
   { method: 'DELETE', pattern: /^\/api\/v1\/search\/visited$/, name: 'clearVisited' },
@@ -65,12 +66,8 @@ export const ROUTES = [
   { method: 'POST', pattern: /^\/api\/v1\/mute-rules\/replay$/, name: 'replayRules' },
   { method: 'GET', pattern: /^\/api\/v1\/notifications$/, name: 'notifications' },
   { method: 'POST', pattern: /^\/api\/v1\/notifications\/([^/]+)\/action$/, name: 'notificationAction' },
-  ...REALTIME_LLM_ROUTES,
-  ...BATCH2_ROUTES,
-  ...CHANNEL_FEED_ROUTES,
-  ...UX_V6_ROUTES,
-  ...UX_V7_ROUTES,
-  ...PRESENCE_ROUTES,
+  ...SEARCH_ROUTES, ...REALTIME_LLM_ROUTES, ...BATCH2_ROUTES, ...CHANNEL_FEED_ROUTES,
+  ...UX_V6_ROUTES, ...UX_V7_ROUTES, ...PRESENCE_ROUTES, ...GLOBAL_FEED_ROUTES,
 ];
 
 export function matchRoute(pathname, method) {
@@ -123,21 +120,23 @@ export function createHandlers(deps) {
     me: () => ok(getMeInfo(db)),
     inbox: ({ query }) => {
       const tab = str(query.get('tab'), 'all');
-      if (tab === 'threads' && (query.has('cursor') || hasSyncedCrt(db))) {
-        return ok(queryCrtThreadsPage(db, {
+      const crtTab = str(query.get('crt_tab'), 'all'), source = str(query.get('source')), teamId = str(query.get('team_id'));
+      // REQ-08/AD-002: source=local обходит CRT-снапшот; REQ-07/AD-003: обе ветки tab=threads получают tab_counts/unread_total.
+      if (tab === 'threads' && source !== 'local' && (query.has('cursor') || hasSyncedCrt(db))) {
+        return ok(withThreadTabCounts(db, queryCrtThreadsPage(db, {
           limit: intParam(query, 'limit', 120, 1, 500), cursor: query.get('cursor') || null,
-          filterUnread: flag(query, 'unread'), refresh: flag(query, 'refresh'), now: now(), teamId: str(query.get('team_id')),
-        }));
+          filterUnread: flag(query, 'unread'), refresh: flag(query, 'refresh'), now: now(), teamId, tab: crtTab,
+        }), { tab, teamId, source }));
       }
       if (tab === 'threads' || tab === 'all_threads') {
         // REQ-07/AD-007: hidden/done включены по умолчанию (выключаются только явным include_*=0/false);
         // offset >= 0 и total/has_more из buildInbox позволяют догрузку >500 тредов.
-        return ok(buildInbox(db, { now: now(), tab,
+        return ok(withThreadTabCounts(db, buildInbox(db, { now: now(), tab, crtTab, source,
           includeHidden: !['0', 'false', 'no'].includes(str(query.get('include_hidden')).toLowerCase()),
           includeDone: !['0', 'false', 'no'].includes(str(query.get('include_done')).toLowerCase()),
           limit: intParam(query, 'limit', 120, 1, 500),
           offset: intParam(query, 'offset', 0, 0, Number.MAX_SAFE_INTEGER),
-          teamId: str(query.get('team_id')) }));
+          teamId }), { tab, teamId, source }));
       }
       return ok(buildInbox(db, { now: now(), tab,
         includeHidden: flag(query, 'include_hidden') || tab === 'muted',
@@ -147,31 +146,16 @@ export function createHandlers(deps) {
       limit: query.has('limit') ? intParam(query, 'limit', 0, 1, 1_000_000) : null })),
     resolveUsers: ({ query }) => ok(resolveUsersByMention(db, query.get('q'), {
       limit: query.has('limit') ? intParam(query, 'limit', 0, 1, 1_000_000) : null })),
-    thread: ({ params, query }) => {
-      const beforeRaw = query.get('before_seq'), afterRaw = query.get('after_seq'), aroundRaw = query.get('around_seq');
-      const view = threadView(db, params[0], {
-        now: now(), expandBursts: flag(query, 'expand_bursts'), limit: query.has('limit') ? intParam(query, 'limit', 200, 1, 200) : 200,
-        beforeSeq: beforeRaw ? intParam(query, 'before_seq', 0, 1, 1_000_000_000) : null,
-        afterSeq: afterRaw ? intParam(query, 'after_seq', 0, 1, 1_000_000_000) : null,
-        aroundSeq: aroundRaw ? intParam(query, 'around_seq', 0, 1, 1_000_000_000) : null,
-        focusPostId: str(query.get('focus_post_id') ?? query.get('target_message_id')).trim(),
-      });
+    thread: async ({ params, query }) => {
+      const opts = { now: now(), expandBursts: flag(query, 'expand_bursts'), limit: query.has('limit') ? intParam(query, 'limit', 200, 1, 200) : 200, beforeSeq: query.get('before_seq') ? intParam(query, 'before_seq', 0, 1, 1_000_000_000) : null, afterSeq: query.get('after_seq') ? intParam(query, 'after_seq', 0, 1, 1_000_000_000) : null, aroundSeq: query.get('around_seq') ? intParam(query, 'around_seq', 0, 1, 1_000_000_000) : null, focusPostId: str(query.get('focus_post_id') ?? query.get('target_message_id')).trim() };
+      let view = threadView(db, params[0], opts);
       if (!view) throw fail(404, 'THREAD_NOT_FOUND', `Тред ${params[0]} не найден`);
+      if (await hydrateThreadViewUsers(db, deps, view)) view = threadView(db, params[0], opts);
       if (view.sync_incomplete && deps.dataDir) {
         const sess = getMmSession(db, deps.dataDir), mmTok = sess.has_session ? readSecretFile(deps.dataDir, 'mm-session-token') : '';
         if (sess.has_session && mmTok) scheduleBackgroundThreadBackfill({ db, threadId: view.thread.root_post_id || view.thread.id, mmUrl: assertSafeMmUrl(sess.mm_url), token: mmTok, fetchImpl: deps.fetchImpl, emit });
       }
-      return ok(view);
-    },
-    search: async ({ query, req }) => {
-      const useLlm = flag(query, 'llm'), q = query.get('q') || '', channelId = query.get('channel_id') || null;
-      let res = search(db, q, { limit: intParam(query, 'limit', 30, 1, 200), channelId, signal: req?.signal });
-      if (useLlm) {
-        const cfg = readLlmConfig(db, env), token = await readLlmToken(deps);
-        const client = cfg.enabled ? (deps.hasCustomLlmClient ? deps.llmClient : createLlmClient({ baseUrl: cfg.base_url, apiKey: token, model: cfg.model, timeoutMs: Math.min(cfg.timeout_ms || 8000, 8000), reasoningEffort: cfg.effective_search_reasoning_effort })) : null;
-        res = await assistSearchWithExpansion({ db, query: q, searchResult: res, client, searchFn: search, channelId, timeoutMs: Math.min(cfg.timeout_ms || 8000, 8000), fastMode: cfg.llm_fast_mode, reasoningEffort: cfg.effective_search_reasoning_effort, signal: req?.signal });
-      }
-      return ok(enrichSearchResult(db, res, { useLlm }));
+      return ok(markUnresolvedAuthors(view));
     },
     listVisited: ({ query }) => { const items = listSearchVisited(db, { limit: intParam(query, 'limit', 100, 1, 500) }); return ok({ items, thread_ids: items.map((i) => i.thread_id) }); },
     markVisited: ({ body }) => { const res = markSearchVisited(db, body, { now: now() }); emit('search.visited', res); return ok(res); },
@@ -257,9 +241,9 @@ export function createHandlers(deps) {
     patchWorkspaceSettings: ({ body }) => ok(updateWorkspaceSettings(db, body?.settings || body, { now: now(), emit })),
     testLlmSettings: async ({ body }) => ok(await testLlmConfig(deps, body)),
     getMmSession: () => ok(getMmSession(db, deps.dataDir)),
-    saveMmSession: async ({ body }) => ok(await saveMmSession(db, deps.dataDir, body, { fetchImpl: deps.fetchImpl })),
-    clearMmSession: () => ok(clearMmSession(db, deps.dataDir)),
-    syncMm: async ({ body }) => ok(await syncMmReadOnly(db, deps.dataDir, { maxTeams: body?.maxTeams, maxChannels: body?.maxChannels, perPage: body?.perPage, team_id: body?.team_id, fetchImpl: deps.fetchImpl })),
+    saveMmSession: async ({ body }) => { const r = await saveMmSession(db, deps.dataDir, body, { fetchImpl: deps.fetchImpl }); emit('mm.session.updated', { has_session: Boolean(r?.has_session) }); return ok(r); },
+    clearMmSession: () => { const r = clearMmSession(db, deps.dataDir); emit('mm.session.updated', { has_session: Boolean(r?.has_session) }); return ok(r); },
+    syncMm: async ({ body }) => { const r = await syncMmReadOnly(db, deps.dataDir, { maxTeams: body?.maxTeams, maxChannels: body?.maxChannels, perPage: body?.perPage, team_id: body?.team_id, fetchImpl: deps.fetchImpl }); emit('mm.synced', { channels_synced: r?.channels_synced ?? 0, posts_synced: r?.posts_synced ?? 0 }); return ok(r); },
     listRules: ({ query }) => ok({ rules: listMuteRules(db, { activeOnly: !flag(query, 'include_inactive') }), scopes_order: ['thread', 'user_in_channel', 'user_global', 'channel'] }),
     createRule: ({ body }) => {
       const result = createMuteRule(db, body, { now: now(), actor: str(body.actor, 'user') });
@@ -288,11 +272,8 @@ export function createHandlers(deps) {
       emit('notification.action', { id: params[0], action: result.notification.action });
       return ok(result);
     },
-    ...registerRealtimeLlmRoutes(deps),
-    ...registerBatch2Routes(deps),
-    ...registerChannelFeedRoutes(deps),
-    ...registerUxV6Routes(deps),
-    ...registerUxV7Routes(deps),
-    ...registerPresenceRoutes(deps),
+    ...registerSearchRoutes(deps), ...registerRealtimeLlmRoutes(deps), ...registerBatch2Routes(deps),
+    ...registerChannelFeedRoutes(deps), ...registerUxV6Routes(deps), ...registerUxV7Routes(deps),
+    ...registerPresenceRoutes(deps), ...registerGlobalFeedRoutes(deps),
   };
 }

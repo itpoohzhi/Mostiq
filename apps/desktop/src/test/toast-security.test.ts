@@ -167,7 +167,7 @@ describe('W08 toast-security.mjs', () => {
     expect(toast.shouldNotify({ reason: 'alert', default_silent: true })).toBe(true);
   });
 
-  it('регрессии rework: пустые body/text не перекрывают message, строковый event + data, channel-only click -> null', () => {
+  it('регрессии rework: пустые body/text не перекрывают message, строковый event + data, channel-only click -> kind: channel', () => {
     const fallbackToMsg = toast.normalizeToastPayload({ body: '', text: '   ', message: 'Важный текст' });
     expect(fallbackToMsg.body).toBe('Важный текст');
     const fallbackToText = toast.normalizeToastPayload({ body: '  ', text: 'Из text', message: 'Из message' });
@@ -183,7 +183,7 @@ describe('W08 toast-security.mjs', () => {
     expect(toast.unwrap({ notification: ['not-obj'], event: 'notification.created', data: { body: 'ok' } })).toEqual({ body: 'ok' });
 
     const channelOnly = toast.normalizeToastPayload({ channel_id: 'ch_only', body: 'Без треда' });
-    expect(channelOnly.click).toBeNull();
+    expect(channelOnly.click).toEqual({ kind: 'channel', channel_id: 'ch_only' });
   });
 });
 
@@ -246,7 +246,7 @@ describe('W20 main.mjs toast onClick -> ui.navigate_thread и side-panel.css', (
     expect(dead.webContents.send).not.toHaveBeenCalled();
   });
 
-  it('handleCoreEvent показывает тост без звука при default_silent и рендерит .meta/.title/.text с XSS-экранированием', async () => {
+  it('handleCoreEvent показывает тост без звука при default_silent и рендерит .toast-nav/.title/.text с XSS-экранированием', async () => {
     const mainWin = makeMainWin();
     const silent = {
       type: 'notification.created',
@@ -268,9 +268,9 @@ describe('W20 main.mjs toast onClick -> ui.navigate_thread и side-panel.css', (
     expect(toast.normalizeToastPayload({ default_silent: true, reason: 'mention', play_sound: true, thread_id: 'th_1' }).play_sound).toBe(true);
     const html = toast.buildToastHtml(silent);
     expect(html).toContain('class="toast-silent"');
-    expect(html).toContain('<div class="meta">eng &lt;b/&gt; · Деплой</div>');
+    expect(html).toContain('<div class="toast-nav"><div class="toast-channel-row" data-action="open-channel" data-testid="toast-channel-row">#eng &lt;b/&gt;</div><div class="toast-thread-row" data-testid="toast-thread-row">Деплой</div></div>');
     expect(html).toContain('<div class="toast-close" aria-hidden="true">×</div>');
-    expect(html).toContain('<div class="title">Alice &lt;script&gt;</div>');
+    expect(html).toContain('<div class="title" data-testid="toast-title">Alice &lt;script&gt;</div>');
     expect(html).toContain('<div class="text">Текст &lt;img src=x onerror=alert(1)&gt;</div>');
     expect(html).not.toContain('<script>');
   });

@@ -87,6 +87,8 @@ function unwrapLlmSettings(payload: unknown): LlmSettings {
   return {
     ...(nested as unknown as LlmSettings),
     has_token: hasToken,
+    keychain_key: typeof (root.keychain_key ?? nested.keychain_key) === 'string' ? String(root.keychain_key ?? nested.keychain_key) : null,
+    keychain_supported: typeof (root.keychain_supported ?? nested.keychain_supported) === 'boolean' ? Boolean(root.keychain_supported ?? nested.keychain_supported) : undefined,
     ...(tokenSource !== undefined ? { token_source: tokenSource } : {}),
     ...(llmAvailable !== undefined ? { llm_available: llmAvailable } : {}),
     ...(llmStatusReason !== undefined ? { llm_status_reason: llmStatusReason } : {}),
@@ -214,7 +216,7 @@ function normalizeWorkspace(payload: unknown, degraded = false): WorkspaceSettin
       left_width: Number(s.left_width ?? DEFAULT_WORKSPACE.left_width),
       right_width: Number(s.right_width ?? DEFAULT_WORKSPACE.right_width),
       right_panel_open: s.right_panel_open === undefined ? true : Boolean(s.right_panel_open),
-      active_right_tab: s.active_right_tab === 'settings' ? 'settings' : 'passport',
+      active_right_tab: (s.active_right_tab === 'chat' || s.active_right_tab === 'settings') ? 'chat' : 'passport',
     },
     rev: Number(root.rev ?? 0),
     degraded_legacy_core: degraded,
@@ -233,5 +235,7 @@ export async function fetchWorkspaceSettings(): Promise<WorkspaceSettingsResult>
 export async function patchWorkspaceSettings(
   patch: Partial<WorkspaceSettings> & { expected_rev?: number; viewport_width?: number },
 ): Promise<WorkspaceSettingsResult> {
-  return normalizeWorkspace(await apiFetch<unknown>('/settings/ui/workspace', { method: 'PATCH', body: patch }));
+  // Ядро хранит прежний ключ вкладки; в UI это теперь чат.
+  const body = patch.active_right_tab === 'chat' ? { ...patch, active_right_tab: 'settings' } : patch;
+  return normalizeWorkspace(await apiFetch<unknown>('/settings/ui/workspace', { method: 'PATCH', body }));
 }

@@ -3,19 +3,24 @@ import fs from 'node:fs';
 import {
   API_PREFIX,
   CORE_HOST,
-  SEND_CONSENT_HEADER,
   coreBaseUrl,
-  handleSetStatus,
   isLoopbackUrl,
   parseSafeExternalUrl,
   readApiToken,
   sanitizeApiRequest,
-  signSendConsent,
 } from './security.mjs';
+import {
+  handleMoveChannelCategory,
+  handleSetCustomStatus,
+  handleSetStatus,
+  handleToggleFavorite,
+} from './security-sidebar.mjs';
 import { registerReactionIpc } from './ipc-reactions.mjs';
+import { confirmSendViaCore } from './ipc-send.mjs';
 
 export const CHANNELS = Object.freeze({
   request: 'mm:request',
+  requestBinary: 'mm:request-binary',
   status: 'mm:status',
   toast: 'mm:toast',
   event: 'mm:event',
@@ -28,6 +33,9 @@ export const CHANNELS = Object.freeze({
   mmConfirmSend: 'mm:confirm-send',
   mmReaction: 'mm:reaction',
   setMyStatus: 'mostiq:set-status',
+  setCustomStatus: 'mostiq:set-custom-status',
+  toggleFavorite: 'mostiq:toggle-favorite',
+  moveChannelCategory: 'mostiq:move-channel-category',
 });
 
 function isConnRefused(err) {
@@ -69,7 +77,19 @@ export function createCoreClient({
     const text = await res.text();
     return text ? JSON.parse(text) : null;
   }
-  return { getToken, request };
+  async function requestBinary(pathname) {
+    const url = `${coreBaseUrl(port)}${API_PREFIX}${pathname}`;
+    if (!isLoopbackUrl(url)) throw new Error('Запрещён не-loopback адрес Core');
+    const headers = {};
+    const token = getToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetchImpl(url, { method: 'GET', headers });
+    if (!res.ok) return { ok: false, status: res.status, contentType: '', base64: '' };
+    const contentType = res.headers.get('content-type') || '';
+    const buf = Buffer.from(await res.arrayBuffer());
+    return { ok: true, status: res.status, contentType, base64: buf.toString('base64') };
+  }
+  return { getToken, request, requestBinary };
 }
 
 // Разбор SSE-буфера (ожидается нормализованный '\n'): готовые кадры + недочитанный хвост.
@@ -153,60 +173,6 @@ export function createEventStream({ baseUrl, getToken, onEvent, onOpen, fetchImp
   };
 }
 
-// Только доверенные поля из prepare (SQLite ядра) — метки рендерера не показываются (AD-001).
-function sendPreviewDialogOptions(preview) {
-  const shaShort = preview.text_sha256 ? preview.text_sha256.slice(0, 12) : '—';
-  const lenLine = preview.text_truncated
-    ? `Показаны первые ${preview.text_preview.length} из ${preview.text_length} символов`
-    : `Длина: ${preview.text_length || preview.text_preview.length} символов`;
-  return {
-    type: 'question',
-    buttons: ['Отмена', 'Отправить'],
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-    title: 'Отправка в Mattermost',
-    message: `Отправить сообщение в «${preview.channel_name}»?`,
-    detail: `Получатель: ${preview.recipient_label}\n${lenLine} · sha256: ${shaShort}\n\n${preview.text_preview}`,
-  };
-}
-
-function previewOf(raw) {
-  const fields = {};
-  for (const key of ['confirm_token', 'channel_id', 'root_id', 'channel_name', 'recipient_label', 'text_preview', 'text_sha256']) {
-    fields[key] = typeof raw?.[key] === 'string' ? raw[key] : '';
-  }
-  fields.text_length = Number.isFinite(Number(raw?.text_length)) ? Number(raw.text_length) : fields.text_preview.length;
-  fields.text_truncated = Boolean(raw?.text_truncated);
-  return fields;
-}
-
-// AD-001: prepare у core -> нативный диалог по доверенным полям -> HMAC только после «Отправить» -> send.
-// confirmSendDialog инъектируется юнит-тестами; по умолчанию Electron dialog.showMessageBox.
-async function confirmSendViaCore({ client, confirmSendDialog, sendIpcSecret, env }, payload) {
-  const threadId = String(payload.thread_id ?? '').trim();
-  const channelId = String(payload.channel_id ?? '').trim();
-  const text = String(payload.text ?? '');
-  if ((!threadId && !channelId) || !text.trim()) return { ok: false, error_code: 'MM_SEND_INVALID_PAYLOAD' };
-  const prepBody = threadId
-    ? { thread_id: threadId, text }
-    : { channel_id: channelId, ...(payload.root_id ? { root_id: String(payload.root_id).trim() } : {}), text };
-  const preview = previewOf(await client.request('/mm/send/prepare', { method: 'POST', body: prepBody }));
-  const decision = await confirmSendDialog(sendPreviewDialogOptions(preview));
-  const response = decision && typeof decision === 'object' ? decision.response : decision;
-  if (response !== 1) return { cancelled: true };
-  const secret = String((typeof sendIpcSecret === 'string' && sendIpcSecret.trim()) || env.MM_SEND_IPC_SECRET || '').trim();
-  if (!secret) return { ok: false, error_code: 'MM_SEND_IPC_REQUIRED' };
-  const consent = signSendConsent(secret, preview);
-  const sendPath = threadId ? `/threads/${encodeURIComponent(threadId)}/send` : `/channels/${encodeURIComponent(channelId)}/send`;
-  const sent = await client.request(sendPath, {
-    method: 'POST',
-    headers: { [SEND_CONSENT_HEADER]: consent },
-    body: { confirm_token: preview.confirm_token, confirmed: true, text, root_id: preview.root_id },
-  });
-  return { ok: true, ...(sent && typeof sent === 'object' ? sent : {}) };
-}
-
 export function registerIpc({
   ipcMain, shell, client, port, track, dataDir, getStatus, getAppInfo, showNotificationToast, isTrustedSender, openMmAuth, clearMmAuth,
   confirmSendDialog = (options) => import('electron').then(({ dialog }) => dialog.showMessageBox(options)),
@@ -220,6 +186,10 @@ export function registerIpc({
   handle(CHANNELS.request, (payload) => {
     const request = sanitizeApiRequest(payload);
     return client.request(request.path, { method: request.method, body: request.body });
+  });
+  handle(CHANNELS.requestBinary, (payload) => {
+    const request = sanitizeApiRequest({ ...payload, method: 'GET' });
+    return client.requestBinary(request.path);
   });
   handle(CHANNELS.status, () => ({ ...getStatus(), port, host: CORE_HOST, dataDir, track }));
   handle(CHANNELS.config, () => ({
@@ -259,12 +229,17 @@ export function registerIpc({
     return { ok: true };
   });
   handle(CHANNELS.mmConfirmSend, (payload) => confirmSendViaCore({ client, confirmSendDialog, sendIpcSecret, env }, payload));
+  const secret = () => (typeof sendIpcSecret === 'string' && sendIpcSecret.trim()) || env.MM_SEND_IPC_SECRET;
   handle(CHANNELS.setMyStatus, (payload) => handleSetStatus({
     status: payload.status,
+    dnd_end_time: payload.dnd_end_time,
     client,
     confirmSendDialog,
-    secret: () => (typeof sendIpcSecret === 'string' && sendIpcSecret.trim()) || env.MM_SEND_IPC_SECRET,
+    secret,
   }));
+  handle(CHANNELS.setCustomStatus, (payload) => handleSetCustomStatus({ ...payload, client, confirmSendDialog, secret }));
+  handle(CHANNELS.toggleFavorite, (payload) => handleToggleFavorite({ ...payload, client, confirmSendDialog, secret }));
+  handle(CHANNELS.moveChannelCategory, (payload) => handleMoveChannelCategory({ ...payload, client, confirmSendDialog, secret }));
   registerReactionIpc(ipcMain, {
     isTrustedSender,
     callCore: async (method, reqPath, body, headers) => {

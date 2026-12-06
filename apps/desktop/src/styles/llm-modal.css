@@ -1,0 +1,4 @@
+.llm-token-overlay { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: var(--space-4); background: color-mix(in srgb, var(--text-primary) 40%, transparent); }
+.llm-token-modal { width: min(100%, 560px); max-height: 100%; overflow: auto; padding: var(--space-6); color: var(--text-primary); background: var(--surface-raised); border: 1px solid var(--border-default); border-radius: var(--radius-modal); box-shadow: var(--shadow-modal); }
+.llm-token-modal form { display: grid; gap: var(--space-3); }
+.llm-token-actions { display: flex; justify-content: space-between; gap: var(--space-3); }

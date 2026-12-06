@@ -1,5 +1,6 @@
 // Окна и политика сессии: жёсткая изоляция рендерера, loopback-only сеть.
 import { BrowserWindow, Menu, session } from 'electron';
+import fs from 'node:fs';
 import path from 'node:path';
 import {
   WEB_PREFERENCES,
@@ -9,6 +10,11 @@ import {
   isAllowedNavigation,
 } from './security.mjs';
 import { buildContextMenuTemplate, sanitizeSelectionText } from './context-menu.mjs';
+import { resolveAppIconPath } from './app-icon-path.mjs';
+
+// Реэкспорт для обратной совместимости: main.mjs и тесты берут путь к иконке отсюда.
+export { resolveAppIconPath };
+export const DISPLAY_WINDOW_TITLE = 'GIGA MostIQ — МостИк';
 
 export function hardenSession(ses = session.defaultSession, { allowedPorts = [DEFAULT_CORE_PORT] } = {}) {
   ses.setSpellCheckerEnabled(false);
@@ -62,10 +68,14 @@ function attachContextMenu(win) {
 }
 
 export function createMainWindow({ appRoot, preloadPath, devServerUrl = '', onClosed }) {
+  const headlessSmoke = process.env.MOSTIQ_HEADLESS_SMOKE === '1';
   const win = new BrowserWindow({
+    title: DISPLAY_WINDOW_TITLE,
     width: 1280,
     height: 860,
     show: false,
+    ...(headlessSmoke ? { paintWhenInitiallyHidden: true } : {}),
+    ...(!headlessSmoke && fs.existsSync(resolveAppIconPath(appRoot)) ? { icon: resolveAppIconPath(appRoot) } : {}),
     backgroundColor: '#ffffff',
     webPreferences: {
       ...WEB_PREFERENCES,
@@ -73,15 +83,19 @@ export function createMainWindow({ appRoot, preloadPath, devServerUrl = '', onCl
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
-      backgroundThrottling: true,
+      backgroundThrottling: !headlessSmoke,
     },
+  });
+  win.on('page-title-updated', (event) => {
+    event.preventDefault();
+    win.setTitle(DISPLAY_WINDOW_TITLE);
   });
   guardContents(win.webContents, { devServerUrl, appRoot });
   enableEditShortcuts(win.webContents);
   attachContextMenu(win);
   if (devServerUrl) win.loadURL(devServerUrl);
   else win.loadFile(path.join(appRoot, 'dist', 'index.html'));
-  win.once('ready-to-show', () => win.show());
+  if (!headlessSmoke) win.once('ready-to-show', () => win.show());
   win.on('closed', () => {
     if (typeof onClosed === 'function') onClosed();
   });

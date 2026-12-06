@@ -11,7 +11,7 @@ import type {
 export const MM_SEND_IPC_REQUIRED = 'MM_SEND_IPC_REQUIRED';
 
 const MM_SEND_IPC_MESSAGE = 'Отправка в Mattermost доступна только в Electron-приложении с подтверждением Main IPC';
-const TOKEN_SOURCES = new Set<LlmTokenSource>(['saved', 'env', 'gigagateway_key_file', 'none']);
+const TOKEN_SOURCES = new Set<LlmTokenSource>(['saved', 'keychain', 'env', 'gigagateway_key_file', 'none']);
 
 export class MmSendError extends Error {
   readonly code: string;
@@ -90,23 +90,29 @@ export function canSendMmMessages(): boolean {
 
 /**
  * Отправка сообщения в MM строго через Electron Main IPC (AD-001).
- * Передаёт ТОЛЬКО { thread_id, text } без подписей канала/получателя.
+ * Передаёт только идентификаторы цели и текст без подписей канала/получателя.
  * В browser-only dev-режиме без Electron IPC безусловно отказывает (MM_SEND_IPC_REQUIRED).
  */
 export async function sendMmMessage(payload: MmConfirmSendPayload): Promise<MmSendResult> {
   const confirmSend = typeof window !== 'undefined' ? window.mostiq?.mmConfirmSend : undefined;
-  if (typeof confirmSend !== 'function') {
-    throw new MmSendError(MM_SEND_IPC_REQUIRED, MM_SEND_IPC_MESSAGE);
-  }
+  if (typeof confirmSend !== 'function') throw new MmSendError(MM_SEND_IPC_REQUIRED, MM_SEND_IPC_MESSAGE);
   const thread_id = String(payload?.thread_id ?? '').trim();
+  const channel_id = String(payload?.channel_id ?? '').trim();
+  const root_id = String(payload?.root_id ?? '').trim();
+  const reply_to_post_id = String(payload?.reply_to_post_id ?? '').trim();
   const text = String(payload?.text ?? '');
-  if (!thread_id) {
-    throw new MmSendError('MM_SEND_THREAD_REQUIRED', 'Не указан thread_id');
+  if (!thread_id && !channel_id) {
+    throw new MmSendError('MM_SEND_THREAD_REQUIRED', 'Не указан thread_id или channel_id');
   }
-  if (!text.trim()) {
-    throw new MmSendError('MM_SEND_EMPTY_TEXT', 'Текст сообщения не может быть пустым');
-  }
-  const result = await confirmSend({ thread_id, text });
+  if (!text.trim()) throw new MmSendError('MM_SEND_EMPTY_TEXT', 'Текст сообщения не может быть пустым');
+  const body: MmConfirmSendPayload = {
+    ...(thread_id ? { thread_id } : {}),
+    ...(channel_id ? { channel_id } : {}),
+    ...(root_id ? { root_id } : {}),
+    ...(reply_to_post_id ? { reply_to_post_id } : {}),
+    text,
+  };
+  const result = await confirmSend(body);
   if (!result || typeof result !== 'object') {
     return { ok: false, error_code: 'MM_SEND_FAILED', error: 'Пустой ответ Electron IPC' };
   }

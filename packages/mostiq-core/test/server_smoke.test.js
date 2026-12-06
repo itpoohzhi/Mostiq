@@ -32,7 +32,7 @@ test('W15: indexer status/settings, chat sessions, diagnostics, triage v1 и CRT
     async chatCompletion() { return { content: 'Локальный ответ ассистента', usage: { prompt_tokens: 5, completion_tokens: 4 } }; },
   };
   const srv = await startServer({
-    db: ctx.db, dataDir: ctx.dir, port: 0, env: {}, llmClient: fakeLlm,
+    db: ctx.db, dataDir: ctx.dir, port: 0, env: { MM_LLM_BASE_URL: fakeLlm.baseUrl }, llmClient: fakeLlm,
     fetchImpl: jsonFetch(() => ({ model: 'gpt-local', choices: [{ message: { content: 'Локальный ответ ассистента' } }] })),
     llmModelsFetch: jsonFetch(() => ({ data: [{ id: 'gpt-local' }] })),
   });

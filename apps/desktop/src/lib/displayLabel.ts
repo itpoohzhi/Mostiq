@@ -14,6 +14,7 @@ export interface ChannelLabelInput {
 }
 
 export interface ThreadTitleInput {
+  peer_name?: string | null; title_locked?: boolean | number; first_preview?: string | null;
   passport_title?: string | null;
   title?: string | null;
   preview?: string | null;
@@ -28,7 +29,7 @@ export function isRawTechnicalId(s?: string | null): boolean {
 
 function cleanDisplayText(value?: string | null): string {
   const trimmed = typeof value === 'string' ? value.trim() : '';
-  return trimmed && !isRawTechnicalId(trimmed) ? trimmed : '';
+  return trimmed && !isRawTechnicalId(trimmed) && !/^(Личная переписка|Личные сообщения)$/i.test(trimmed) ? trimmed : '';
 }
 
 export function displayChannelLabel(
@@ -56,19 +57,58 @@ export function displayChannelLabel(
   );
 }
 
+const LEGACY_PLACEHOLDER_RE = /^участник$/i;
+
+export type AuthorState = 'full' | 'username' | 'pending' | 'unresolved';
+
+export interface AuthorDisplayInput {
+  display_name?: string | null;
+  nickname?: string | null;
+  username?: string | null;
+  author?: string | null;
+  user_id?: string | null;
+  hydrate_state?: 'pending' | 'done' | 'failed' | null;
+}
+
+/** Единая цепочка разрешения имени автора (ux-contracts §4.1). Литерал-заглушка и сырые ID запрещены. */
+export function resolveAuthorDisplay(input: AuthorDisplayInput): { label: string; state: AuthorState } {
+  const clean = (v?: string | null) => {
+    const t = cleanDisplayText(v);
+    return t && !LEGACY_PLACEHOLDER_RE.test(t) ? t : '';
+  };
+  const full = clean(input.display_name) || clean(input.nickname) || clean(input.author);
+  if (full) return { label: full, state: 'full' };
+  const username = (input.username ?? '').trim().replace(/^@/, '');
+  if (username) return { label: `@${username}`, state: 'username' };
+  if (input.hydrate_state === 'pending') return { label: '', state: 'pending' };
+  return { label: 'Неизвестный пользователь', state: 'unresolved' };
+}
+
+/** Обёртка: человекочитаемое имя или '' (без заглушек и сырых ID). */
 export function displayAuthorLabel(
   author?: string | null,
   displayName?: string | null,
 ): string {
-  return cleanDisplayText(displayName) || cleanDisplayText(author) || 'Участник';
+  const { label, state } = resolveAuthorDisplay({ display_name: displayName, author });
+  return state === 'full' ? label : '';
 }
 
 export function displayThreadTitle(input: ThreadTitleInput): string {
-  const fallback = input?.is_dm ? 'Личный диалог' : 'Тред без заголовка';
+  if (input.is_dm && !input.title_locked && !cleanDisplayText(input.passport_title)) {
+    const peer = displayPeerName(input.peer_name);
+    return peer ? `Личная переписка с ${peer}` : 'Личная переписка';
+  }
+  const fallback = input?.is_dm ? 'Личная переписка' : 'Тред без заголовка';
   const source = cleanDisplayText(input?.passport_title)
     || cleanDisplayText(input?.title)
-    || cleanDisplayText(input?.preview);
-  return source ? formatThreadSubject(source, { maxLen: 64, fallback }) : fallback;
+    || cleanDisplayText(input?.first_preview || input?.preview);
+  return !source && input.is_dm && displayPeerName(input.peer_name) ? `Личная переписка с ${displayPeerName(input.peer_name)}` : source ? formatThreadSubject(source, { maxLen: 64, fallback }) : fallback;
+}
+
+/** Не выдаём служебную подпись диалога за имя собеседника. */
+export function displayPeerName(value?: string | null): string {
+  const label = displayAuthorLabel(value);
+  return /^(Личные сообщения|Личная переписка|Личный диалог|ЛС)$/i.test(label) ? '' : label;
 }
 
 /** Явная метка размещения сообщения: # канал / Группа / ЛС · собеседник. */

@@ -1,13 +1,16 @@
+import GlobalFeedView from './feed/GlobalFeedView';
 import { type RefObject } from 'react';
 import type { ChannelSummary, ExtendedPassport, MentionInteraction, ThreadDetail, ThreadSummary } from '../api';
 import type { MmSendResult } from '../api/realtimeTypes';
 import { ChannelFeedPanel } from './ChannelFeedPanel';
+import type { ComposerReplyTarget } from './ComposerShell';
+import type { SearchLlmInfo } from './SearchLlmPanel';
 import SearchWorkspace, { type SearchHitItem } from './SearchWorkspace';
 import ThreadOrContext from './feed/ThreadOrContext';
 import type { UndoNoticeFn } from './menu/menuActions';
 
 interface Props {
-  mode: 'thread' | 'search';
+  mode: 'feed' | 'thread' | 'search';
   cameFromSearch: boolean;
   onReturnToSearch: () => void;
   searchQuery: string;
@@ -16,6 +19,7 @@ interface Props {
   searchLatencyMs: number | null;
   searchHits: SearchHitItem[];
   searchLlmAnswer: string | null;
+  searchLlmInfo?: SearchLlmInfo;
   visitedIds: Record<string, boolean>;
   searchLoading: boolean;
   searchError: string | null;
@@ -26,7 +30,8 @@ interface Props {
   onSelectHit: (hit: SearchHitItem) => void;
   selectedId: string | null;
   selectedChannel?: ChannelSummary | null;
-  onSelectThread?: (id: string) => void;
+  channelFocusPostId?: string;
+  onSelectThread?: (id: string, focusPostId?: string) => void;
   onOpenChannel?: (channelId: string) => void;
   selectedThread?: ThreadSummary;
   detail: ThreadDetail | null;
@@ -60,18 +65,30 @@ interface Props {
   llmStatusReason?: string | null;
   mmConnected?: boolean;
   onSent?: (result: MmSendResult) => void;
+  onReplyFromFeed?: (target: ComposerReplyTarget, focusPostId: string) => void;
+  pendingReplyTarget?: ComposerReplyTarget | null;
+  onConsumePendingReplyTarget?: () => void;
   /** AD-005: единый DTO интерактива @упоминаний; пробрасывается в MessageFeed. */
   mentionContext?: MentionInteraction;
 }
 
 export default function CenterWorkspace(props: Props) {
+  if (props.mode === 'feed') {
+    return (
+      <main className="thread-pane center-workspace" data-testid="center-workspace">
+        <GlobalFeedView mmUrl={props.mmUrl} meUserId={props.meUserId} onOpenThread={props.onSelectThread ?? (() => {})}
+          onOpenChannel={props.onOpenChannel} onReplyToPost={props.onReplyFromFeed} onNotice={props.onNotice}
+          onUndoNotice={props.onUndoNotice} mentionContext={props.mentionContext} />
+      </main>
+    );
+  }
   if (props.mode === 'search') {
     return (
       <main className="thread-pane center-workspace center-workspace--search" data-testid="center-workspace">
         <SearchWorkspace
           query={props.searchQuery} llmAssist={props.searchLlm} fastMode={props.searchFastMode}
           llmAvailable={props.llmAvailable} llmStatusReason={props.llmStatusReason}
-          latencyMs={props.searchLatencyMs} hits={props.searchHits} llmAnswer={props.searchLlmAnswer}
+          latencyMs={props.searchLatencyMs} hits={props.searchHits} llmAnswer={props.searchLlmAnswer} llm={props.searchLlmInfo}
           visitedIds={props.visitedIds} loading={props.searchLoading} error={props.searchError}
           focusSignal={props.searchFocusSignal} inputRef={props.searchInputRef}
           onQueryChange={props.onSearchQueryChange} onLlmAssistChange={props.onSearchLlmChange}
@@ -85,14 +102,19 @@ export default function CenterWorkspace(props: Props) {
     return (
       <main className="thread-pane center-workspace" data-testid="center-workspace">
         <ChannelFeedPanel channel={props.selectedChannel} meUserId={props.meUserId} mmUrl={props.mmUrl} mmConnected={props.mmConnected}
-          mentionContext={props.mentionContext} onSelectThread={props.onSelectThread} onNotice={props.onNotice} onSent={props.onReload} />
+          aroundPostId={props.channelFocusPostId} focusPostId={props.channelFocusPostId} scrollNonce={props.scrollNonce}
+          mentionContext={props.mentionContext} onSelectThread={props.onSelectThread} onNotice={props.onNotice} onSent={props.onSent} />
       </main>
     );
   }
 
   return (
     <main className="thread-pane center-workspace" data-testid="center-workspace">
-      <ThreadOrContext {...props} />
+      <ThreadOrContext
+        {...props}
+        pendingReplyTarget={props.pendingReplyTarget}
+        onConsumePendingReplyTarget={props.onConsumePendingReplyTarget}
+      />
     </main>
   );
 }

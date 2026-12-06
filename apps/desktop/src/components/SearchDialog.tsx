@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, type SearchHit } from '../api';
+import { api } from '../api';
+import SearchResultCard from './SearchResultCard';
+import { groupHits, type SearchHitItem } from './SearchWorkspace';
 
 interface Props {
   open: boolean;
@@ -7,20 +9,12 @@ interface Props {
   onOpenThread: (threadId: string) => void;
 }
 
-function groupHits(hits: SearchHit[]) {
-  const map = new Map<string, { title: string; hits: SearchHit[] }>();
-  for (const hit of hits) {
-    const entry = map.get(hit.thread_id) ?? { title: hit.thread_title, hits: [] };
-    entry.hits.push(hit);
-    map.set(hit.thread_id, entry);
-  }
-  return [...map.entries()];
-}
+const NO_VISITED: Record<string, boolean> = {};
 
 // Cmd+K: мгновенный поиск с группировкой по тредам (debounce 120 мс).
 export default function SearchDialog({ open, onClose, onOpenThread }: Props) {
   const [query, setQuery] = useState('');
-  const [hits, setHits] = useState<SearchHit[]>([]);
+  const [hits, setHits] = useState<SearchHitItem[]>([]);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -42,7 +36,7 @@ export default function SearchDialog({ open, onClose, onOpenThread }: Props) {
     let alive = true;
     const timer = setTimeout(() => {
       api.search(query.trim())
-        .then((result) => { if (alive) { setHits(result.hits); setError(null); } })
+        .then((result) => { if (alive) { setHits(result.hits as SearchHitItem[]); setError(null); } })
         .catch((err) => { if (alive) setError(String(err)); });
     }, 120);
     return () => { alive = false; clearTimeout(timer); };
@@ -73,18 +67,14 @@ export default function SearchDialog({ open, onClose, onOpenThread }: Props) {
         {query.trim().length >= 2 && groups.length === 0 && <p className="empty">Ничего не найдено</p>}
         <div className="search-results">
           {groups.map(([threadId, group]) => (
-            <section className="search-group" data-testid="search-group" key={threadId}>
-              <h3>{group.title}</h3>
-              <ul>
-                {group.hits.map((hit) => (
-                  <li key={hit.message_id}>
-                    <button type="button" onClick={() => onOpenThread(threadId)}>
-                      {hit.snippet}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
+            <SearchResultCard
+              key={threadId}
+              threadId={threadId}
+              title={group.title}
+              hits={group.hits}
+              visitedIds={NO_VISITED}
+              onSelectHit={(hit) => onOpenThread(hit.thread_id)}
+            />
           ))}
         </div>
       </div>

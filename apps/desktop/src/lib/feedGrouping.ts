@@ -1,4 +1,5 @@
 import type { ThreadMessage } from '../api/types';
+import { resolveBotIdentity } from './botIdentity';
 import { resolveSelf, type SelfState } from './isSelf';
 import { extractReplyQuote, type ReplyQuote } from './replyQuote';
 
@@ -34,8 +35,10 @@ function localDayKey(ts: number): string {
   return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 }
 
-/** Канонический ключ автора: user_id имеет приоритет; author используется только без user_id. */
+/** Канонический ключ автора: бот — `bot:${name}|${icon}` (§6.1); иначе user_id, затем author. */
 export function authorKey(message: ThreadMessage): string {
+  const bot = resolveBotIdentity(message);
+  if (bot.isBot) return `bot:${bot.name}|${bot.iconUrl ?? ''}`;
   const userId = text(message.user_id);
   if (userId) return `u:${userId}`;
   const author = text(message.author);

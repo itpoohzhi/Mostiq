@@ -1,9 +1,13 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { ChannelSummary, MentionInteraction } from '../api/types';
+import type { MmSendResult } from '../api/realtimeTypes';
 import { resolvePostContext } from '../api/channelFeed';
 import { useChannelFeed } from '../hooks/useChannelFeed';
+import { useMarkViewed } from '../hooks/useMarkViewed';
+import { resolveBotIdentity } from '../lib/botIdentity';
 import { displayChannelLabel } from '../lib/displayLabel';
-import { ComposerShell } from './ComposerShell';
+import { CompactMarkdown } from './feed/CompactMarkdown';
+import { ComposerShell, type ComposerReplyTarget } from './ComposerShell';
 import MessageFeed from './MessageFeed';
 import { DotMenu } from './menu/DotMenu';
 
@@ -17,8 +21,19 @@ export interface ChannelFeedPanelProps {
   onOpenThread?: (threadId: string, focusPostId?: string) => void;
   aroundPostId?: string;
   focusPostId?: string;
+  scrollNonce?: number;
+  initialReplyTarget?: ComposerReplyTarget | null;
+  onConsumeInitialReplyTarget?: () => void;
   onNotice?: (message: string) => void;
-  onSent?: () => void;
+  onSent?: (result: MmSendResult) => void;
+  /** Имя собеседника для заголовка личной переписки. */
+  peerName?: string | null;
+}
+
+function focusComposerInput(): void {
+  const run = () => document.querySelector<HTMLTextAreaElement>('[data-testid="draft-composer-input"]')?.focus();
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+  else run();
 }
 
 export function ChannelFeedPanel({
@@ -31,15 +46,28 @@ export function ChannelFeedPanel({
   onOpenThread,
   aroundPostId,
   focusPostId,
+  scrollNonce,
+  initialReplyTarget = null,
+  onConsumeInitialReplyTarget,
   onNotice,
   onSent,
+  peerName = null,
 }: ChannelFeedPanelProps) {
   const feed = useChannelFeed(channel.id, aroundPostId);
+  const { viewChannel } = useMarkViewed();
+  useEffect(() => { void viewChannel(channel.id); }, [channel.id, viewChannel]); // один POST на визит канала/ЛС (дедуп в readState)
   const [draft, setDraft] = useState('');
   const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    if (!initialReplyTarget) return;
+    feed.setReplyTarget({ ...initialReplyTarget, excerpt: initialReplyTarget.excerpt ?? '' });
+    focusComposerInput();
+    onConsumeInitialReplyTarget?.();
+  }, [initialReplyTarget, channel.id, feed.setReplyTarget, onConsumeInitialReplyTarget]);
   const label = displayChannelLabel({
     resolved_display_name: channel.display_name,
     channel_name: channel.name,
+    peer_name: channel.type === 'D' ? (peerName ?? (channel as ChannelSummary & { peer_name?: string | null }).peer_name) : null,
     is_dm: channel.type === 'D',
     kind: channel.type,
   });
@@ -57,7 +85,7 @@ export function ChannelFeedPanel({
   return (
     <section className="channel-feed-panel" data-testid="channel-feed-panel" style={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: '1 1 auto' }}>
       <header className="thread-header channel-feed-header" data-testid="channel-feed-header" data-scrolled={scrolled ? 'true' : 'false'} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 var(--space-3)', height: 'var(--thread-head-h, 40px)', borderBottom: '1px solid var(--border-subtle)' }}>
-        <strong data-testid="channel-feed-title">{prefix} {label.replace(/^[#@]\s*/, '')}</strong>
+        <strong data-testid="channel-feed-title">{prefix} <CompactMarkdown text={label.replace(/^[#@]\s*/, '')} interactive onNotice={onNotice} /></strong>
         <DotMenu
           items={[{ id: 'channel-feed-reload', label: 'Обновить ленту канала', onSelect: feed.reload }]}
           label="Действия канала"
@@ -68,9 +96,11 @@ export function ChannelFeedPanel({
       {feed.error && <div role="alert" className="banner banner-error">{feed.error}</div>}
       <MessageFeed
         messages={feed.posts}
-        threadId={null}
+        key={channel.id}
+        threadId={channel.id}
         meUserId={meUserId}
         highlightMessageId={focusPostId}
+        scrollNonce={scrollNonce}
         onScrolledChange={setScrolled}
         hasMoreBefore={feed.hasMoreBefore}
         loadingMore={feed.loading}
@@ -82,11 +112,11 @@ export function ChannelFeedPanel({
         onReplyToPost={(post) => {
           feed.setReplyTarget({
             postId: post.id,
-            threadId: post.root_id || post.id,
-            author: post.author,
+            threadId: post.root_id || (post as { thread_id?: string }).thread_id || post.id,
+            author: resolveBotIdentity(post).isBot ? resolveBotIdentity(post).name : post.author,
             excerpt: post.text.slice(0, 80),
           });
-          document.querySelector<HTMLTextAreaElement>('[data-testid="draft-composer-input"]')?.focus();
+          focusComposerInput();
         }}
         onReload={feed.reload}
         onOpenThread={onOpenThread ?? onSelectThread}
@@ -102,11 +132,11 @@ export function ChannelFeedPanel({
         replyTarget={feed.replyTarget}
         onChange={setDraft}
         onClearReplyTarget={feed.clearReplyTarget}
-        onSent={() => {
+        onSent={(result) => {
           setDraft('');
           feed.clearReplyTarget();
           feed.reload();
-          onSent?.();
+          onSent?.(result);
         }}
       />
     </section>

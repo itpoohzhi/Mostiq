@@ -5,6 +5,7 @@ import { num } from './util.js';
 const MIN_IDLE_MS = 60_000;
 const FTS_OPT_INTERVAL_MS = 24 * 3600 * 1000;
 const WAL_CKPT_INTERVAL_MS = 6 * 3600 * 1000;
+const INCR_VACUUM_INTERVAL_MS = 3600 * 1000;
 const DEFAULT_PACING_MS = 120;
 const DEGRADED_PACING_MS = 250;
 const ABOVE_15_WINDOW_MS = 120_000;
@@ -65,9 +66,10 @@ export function runIdleMaintenance(db, options = {}) {
     return makeResult({ skipped_reason: 'not_idle' });
   }
 
-  // Никогда не запускаем полный VACUUM в фоновом runtime; проверяем, что auto_vacuum = NONE (0).
+  // Полный VACUUM в фоновом runtime запрещён (разовая усадка после repair делает fts-repair.js).
+  // Допустимы auto_vacuum = NONE (0) и INCREMENTAL (2, после усадки); FULL (1) пропускаем.
   const autoVacuum = num(db.prepare('PRAGMA auto_vacuum').get()?.auto_vacuum, 0);
-  if (autoVacuum !== 0) {
+  if (autoVacuum !== 0 && autoVacuum !== 2) {
     return makeResult({ skipped_reason: 'auto_vacuum_not_none' });
   }
 
@@ -90,13 +92,23 @@ export function runIdleMaintenance(db, options = {}) {
     walCheckpointed = true;
   }
 
-  const ran = fts.ftsMerged || fts.pragmaOptimized || walCheckpointed;
+  // Раз в час в idle возвращаем free-pages ФС (только при auto_vacuum=INCREMENTAL).
+  const lastIvRaw = getMeta(db, 'indexer_last_incr_vacuum_at');
+  let incrementalVacuumed = false;
+  if (autoVacuum === 2 && (lastIvRaw === null || (now - num(lastIvRaw, 0)) >= INCR_VACUUM_INTERVAL_MS)) {
+    db.exec('PRAGMA incremental_vacuum(2000);');
+    setMeta(db, 'indexer_last_incr_vacuum_at', String(now));
+    incrementalVacuumed = true;
+  }
+
+  const ran = fts.ftsMerged || fts.pragmaOptimized || walCheckpointed || incrementalVacuumed;
   const skippedReason = ran ? null : (optDisabled && ftsDue ? 'auto_disabled' : 'not_due');
   return makeResult({
     ran,
     fts_merged: fts.ftsMerged,
     pragma_optimized: fts.pragmaOptimized,
     wal_checkpointed: walCheckpointed,
+    incremental_vacuumed: incrementalVacuumed,
     opt_duration_ms: fts.optDurationMs,
     auto_disabled: fts.autoDisabled,
     skipped_reason: skippedReason,

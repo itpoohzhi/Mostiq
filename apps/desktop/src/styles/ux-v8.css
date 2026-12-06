@@ -30,12 +30,7 @@
 .custom-status-emoji { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; vertical-align: middle; line-height: 1; }
 .custom-status-emoji img { display: block; width: 1em; height: 1em; object-fit: contain; }
 
-/* Селекторы data-testid поддерживают текущую разметку без изменения TSX. */
-.thread-filter-tabs, [data-testid="thread-filter-tabs"] { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: var(--space-2); flex-shrink: 0; border-bottom: 1px solid var(--border-subtle); }
-.thread-filter-tab, [data-testid="thread-filter-tabs"] > button { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-2); border: 1px solid var(--border-subtle); border-radius: var(--radius-pill); background: transparent; color: var(--text-secondary); font: inherit; }
-.thread-filter-tab--active, [data-testid="thread-filter-tabs"] > button[aria-pressed="true"], [data-testid="thread-filter-tabs"] > button[aria-selected="true"] { background: var(--surface-active); color: var(--accent-text); border-color: var(--accent-bar); }
-.thread-filter-tab:hover:not(:disabled), [data-testid="thread-filter-tabs"] > button:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--border-default); }
-.thread-filter-tab:focus-visible, [data-testid="thread-filter-tabs"] > button:focus-visible, .topbar-status-summary:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.topbar-status-summary:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
 
 /* Базовое позиционирование поиска остаётся в rail-search.css. */
 .rail-search-wrap { min-width: 0; }
@@ -43,7 +38,7 @@
 .rail-search-icon { flex-shrink: 0; }
 .rail-search-input { min-width: 0; }
 .rail-search-clear { flex-shrink: 0; }
-.rail-search-meta { gap: var(--space-2); flex-wrap: wrap; }
+.rail-search-meta { gap: var(--space-2); flex-flow: row wrap; }
 
 /* Пустая левая часть продолжения не должна сдвигать меню и время. */
 .message-header .message-meta-right { margin-left: auto; flex-shrink: 0; }
@@ -54,3 +49,27 @@
 .message-header:has(> .message-ident:empty):has(> .message-meta-right:empty) { display: none; }
 .message .message-footer { display: flex; justify-content: flex-end; margin-left: auto; }
 .thread-header-place-btn:hover:not(:disabled) { background: var(--surface-hover); color: var(--accent-text); border-color: var(--border-default); }
+
+/* Стек аватарок участников треда в ленте канала (REQ-05). */
+.thread-participants-row { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.thread-participants-stack { display: inline-flex; align-items: center; }
+.thread-participants-stack__item { display: inline-flex; border-radius: 50%; box-shadow: 0 0 0 2px var(--surface-primary); }
+.thread-participants-stack__item + .thread-participants-stack__item { margin-left: -6px; }
+.thread-participants-btn { appearance: none; background: transparent; border: 0; padding: 0; margin: 0; color: var(--text-link); font-size: 12px; font-weight: 600; cursor: pointer; }
+.thread-participants-btn:hover { text-decoration: underline; }
+
+/* Переключение раскладки карточек сообщений: компактный Slack (слева) vs карточка с аватаром сверху (REQ-07). */
+:root[data-message-layout="compact_slack"] .message,
+:root[data-feed="bubbles"][data-message-layout="compact_slack"] .message { width: 100%; max-width: 100%; align-self: stretch; border-radius: 4px; box-shadow: none; padding: var(--space-1) var(--space-2); }
+:root[data-message-layout="compact_slack"] .message-header { gap: var(--space-1); border-bottom: none; padding-bottom: 0; margin-bottom: 0; }
+:root[data-message-layout="compact_slack"] .message-ident .avatar { width: 22px !important; height: 22px !important; flex: 0 0 22px !important; }
+:root[data-message-layout="compact_slack"] .message-body-wrap { padding-left: 28px; border-top: none; margin-top: 2px; padding-top: 0; }
+.msg-time--inline { font-size: 11px; margin-left: var(--space-1); flex-shrink: 0; }
+
+:root[data-message-layout="card_top"] .message,
+:root[data-feed="bubbles"][data-message-layout="card_top"] .message { border: 1px solid var(--bubble-border-other, var(--border-default)); border-radius: var(--bubble-radius, var(--radius-card)); box-shadow: var(--bubble-shadow, var(--shadow-card)); padding: max(var(--bubble-pad-y), 8px) max(var(--bubble-pad-x), 12px); background: var(--bubble-bg-other, var(--surface-primary)); }
+:root[data-message-layout="card_top"] .message[data-self="true"],
+:root[data-feed="bubbles"][data-message-layout="card_top"] .message[data-self="true"] { background: var(--bubble-bg-self, var(--surface-mine)); border-color: var(--bubble-border-self, var(--border-subtle)); }
+:root[data-message-layout="card_top"] .message-header { padding-bottom: var(--space-1); border-bottom: 1px solid var(--border-subtle); margin-bottom: var(--space-1); }
+:root[data-message-layout="card_top"] .message-ident .avatar { width: 32px !important; height: 32px !important; flex: 0 0 32px !important; }
+:root[data-message-layout="card_top"] .message-body-wrap--meta { border-top: none; margin-top: 0; padding-top: 0; }

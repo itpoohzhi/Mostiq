@@ -144,43 +144,6 @@ export function verifyStatusConsent(secret, fields = {}, now = Date.now()) {
   return timingSafeEqual(expected, Buffer.from(token, 'hex'));
 }
 
-// Смена своего статуса: allowlist -> нативный диалог -> секрет читается только после «Отправить» ->
-// подпись и PUT выполняются в Main; confirm_token и секрет рендерер не видит. secret — строка или геттер.
-export async function handleSetStatus({ status, client, confirmSendDialog, secret }) {
-  if (typeof status !== 'string' || !PRESENCE_STATUSES.includes(status)) {
-    return { ok: false, error_code: 'MM_STATUS_INVALID' };
-  }
-  const decision = await confirmSendDialog({
-    type: 'question',
-    buttons: ['Отмена', 'Сменить статус'],
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-    title: 'Статус в Mattermost',
-    message: `Сменить ваш статус в Mattermost на «${status}»?`,
-  });
-  if (!(decision === true || (decision && typeof decision === 'object' && decision.response === 1))) {
-    return { cancelled: true };
-  }
-  const key = String((typeof secret === 'function' ? secret() : secret) ?? '').trim();
-  if (!key) return { ok: false, error_code: 'MM_SEND_IPC_REQUIRED' };
-  const fields = { status, ts: Date.now(), nonce: randomBytes(16).toString('hex') };
-  const confirmToken = signStatusConsent(key, fields);
-  try {
-    await client.request('/api/presence/me', {
-      method: 'PUT',
-      headers: { [SEND_CONSENT_HEADER]: confirmToken },
-      body: { ...fields, confirmed: true, confirm_token: confirmToken },
-    });
-  } catch (err) {
-    return {
-      ok: false,
-      error_code: err?.code === 'MM_SEND_IPC_REQUIRED' ? 'MM_SEND_IPC_REQUIRED' : 'MM_STATUS_REQUEST_FAILED',
-    };
-  }
-  return { ok: true, status };
-}
-
 export function isCloudPath(target) {
   const value = String(target || '');
   return CLOUD_PATTERNS.some((re) => re.test(value));

@@ -25,15 +25,23 @@ function cssVars(text) {
   return vars;
 }
 
-function lumOf(vars, name) {
+// Разыменовывает ссылки вида var(--other) до конечного значения (глубина ≤ 8 — защита от циклов).
+function resolveCssVar(vars, name, depth = 0) {
+  assert.ok(depth <= 8, `${name}: слишком глубокая цепочка var(...) (возможен цикл)`);
   const rawValue = vars.get(name);
   assert.ok(rawValue, `переменная ${name} отсутствует в теме`);
+  const ref = rawValue.match(/^var\(\s*(--[a-z0-9-]+)\s*\)$/);
+  return ref ? resolveCssVar(vars, ref[1], depth + 1) : rawValue;
+}
+
+function lumOf(vars, name) {
+  const rawValue = resolveCssVar(vars, name);
   const color = parseCssColor(rawValue);
   assert.ok(color, `${name}: неразбираемый цвет "${rawValue}"`);
   const base = relativeLuminance(color);
   // Полупрозрачные значения композитим над базовой поверхностью темы (--bg-page).
   if (color.a < 1 && name !== '--bg-page') {
-    const pageColor = parseCssColor(vars.get('--bg-page'));
+    const pageColor = parseCssColor(resolveCssVar(vars, '--bg-page'));
     return compositeOver(color, relativeLuminance(pageColor));
   }
   return base;

@@ -39,10 +39,7 @@ function seedFixture(database) {
   insPost.run(1, 'p-1', 'th-normal', 'ch-normal', 'u-bob', 1000, 1000, 'Deploy checklist ready for review', 'deploy checklist ready for review', '');
   insPost.run(2, 'p-2', 'th-alert', 'ch-alert', 'u-bob', 1500, 1500, 'High latency alert on primary DB', 'high latency alert on primary db', '');
   insPost.run(3, 'p-3', 'th-muted', 'ch-muted-notify', 'u-bob', 2000, 2000, 'Build #99 finished', 'build #99 finished', '');
-  const insFts = database.prepare('INSERT INTO posts_fts(post_id,thread_id,message_lower) VALUES(?,?,?)');
-  insFts.run('p-1', 'th-normal', 'deploy checklist ready for review');
-  insFts.run('p-2', 'th-alert', 'high latency alert on primary db');
-  insFts.run('p-3', 'th-muted', 'build #99 finished');
+  // posts_fts заполняют триггеры v4 при INSERT INTO posts (ручная вставка дала бы дубль).
 }
 
 async function api(route, { method = 'GET', body } = {}) {

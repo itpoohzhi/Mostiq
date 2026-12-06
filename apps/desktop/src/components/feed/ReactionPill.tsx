@@ -23,7 +23,7 @@ export function ReactionPill({ reaction, pending = false, onToggle }: ReactionPi
       onClick={() => onToggle(reaction.emoji_name)}
     >
       <span className="reaction-pill__emoji" aria-hidden="true">
-        {resolved.kind === 'glyph' ? resolved.char : <EmojiGlyph name={reaction.emoji_name} compact />}
+        {resolved?.kind === 'glyph' ? resolved.char : <EmojiGlyph name={reaction.emoji_name} compact />}
       </span>
       <span className="reaction-pill__count">{reaction.count}</span>
     </button>

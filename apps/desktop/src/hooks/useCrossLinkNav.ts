@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, type ChannelSummary } from '../api';
 import { openSafeExternalDetailed } from '../components/menu/menuActions';
+import { useMarkViewed } from './useMarkViewed';
 
 interface Options {
   coreReady: boolean;
@@ -22,6 +23,7 @@ export function useCrossLinkNav({
   onNotice,
 }: Options) {
   const [channels, setChannels] = useState<ChannelSummary[]>([]);
+  const { viewChannel } = useMarkViewed();
 
   useEffect(() => {
     if (!coreReady) return;
@@ -54,11 +56,12 @@ export function useCrossLinkNav({
       if (ch) {
         onOpenChannelsNav();
         onSelectChannel(ch);
+        void viewChannel(ch.id); // открытие канала/ЛС = просмотр (дедуп с ChannelFeedPanel)
       } else {
         onOpenSearch(`#${idOrSlug.replace(/^[#~]/, '')}`);
       }
     });
-  }, [findChannel, onOpenChannelsNav, onSelectChannel, onOpenSearch]);
+  }, [findChannel, onOpenChannelsNav, onSelectChannel, onOpenSearch, viewChannel]);
 
   const openPostLink = useCallback((postId: string, externalUrl: string) => {
     void api.resolvePostContext(postId)

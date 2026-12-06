@@ -190,7 +190,8 @@ test('testLlmConfig не отправляет сохранённый/env ток�
   };
 
   // Канонически эквивалентный сохранённому URL (регистр + хвостовой /) — сохранённый токен разрешён.
-  const sameUrl = await testLlmConfig({ ...deps, fetchImpl }, {
+  // (env без ключей: по приоритету источников env выше локального файла, здесь проверяем именно сохранённый токен.)
+  const sameUrl = await testLlmConfig({ ...deps, env: {}, fetchImpl }, {
     base_url: 'HTTPS://GIGAGATEWAY.EYE.SALUTE.RU/litellm/v1///',
   });
   assert.equal(sameUrl.ok, true);

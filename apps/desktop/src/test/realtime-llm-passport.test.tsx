@@ -29,11 +29,11 @@ const BASE_PASSPORT: ExtendedPassport = {
 
 function installCoreBridge(llmAvailable: boolean, reason: string | null = null) {
   const listeners: ((ev: CoreEvent) => void)[] = [];
-  const models = [{ id: 'web-access/moonshotai/Kimi-K2.6' }, { id: 'qwen-32b' }];
+  const models = [{ id: 'GigaChat/GigaChat-4-708B-A41' }, { id: 'qwen-32b' }];
   const bridge: MmBridge = {
     async request<T>(path: string): Promise<T> {
       if (path.startsWith('/settings/llm/models')) return { ok: llmAvailable, models, default_model: models[0].id, llm_available: llmAvailable, llm_status_reason: reason } as T;
-      if (path.startsWith('/settings/llm') || path.startsWith('/llm/status')) return { settings: { base_url: 'https://gigagateway.eye.salute.ru/litellm/v1', model: 'legacy-404', passport_summary_posts: 35 }, has_token: true, llm_available: llmAvailable, llm_status_reason: reason, llm_checked_at: 1700000000000 } as T;
+      if (path.startsWith('/settings/llm') || path.startsWith('/llm/status')) return { settings: { base_url: 'https://foundation-models.api.cloud.ru/v1', model: 'legacy-404', passport_summary_posts: 35 }, has_token: true, llm_available: llmAvailable, llm_status_reason: reason, llm_checked_at: 1700000000000 } as T;
       if (path.startsWith('/settings/notifications')) return { silent_toasts: true, mention_override: true, mention_sound: true, alert_auto_detect: true } as T;
       if (path.startsWith('/mm/session')) return { mm_url: 'https://mm.sberdevices.ru', has_session: true, status: 'connected' } as T;
       return { channels: [] } as T;
@@ -51,6 +51,7 @@ afterEach(() => { cleanup(); delete window.mmApi; delete window.mostiq; vi.unstu
 
 describe('REQ-01..REQ-02: TopBar без ThemeQuickToggle и TopicRow', () => {
   it('TopBar без theme-quick-toggle; TopicRow с превью, иконками и 0 вложенных button', () => {
+    installCoreBridge(true);
     const bar = render(<TopBar status={null} meName="aazhiryakov" sidePanelOpen onConnectMm={vi.fn()} onToggleSidePanel={vi.fn()} />);
     expect(bar.container.querySelector('[data-testid="theme-quick-toggle"]')).toBeNull();
     expect(bar.container.querySelectorAll('button button')).toHaveLength(0);
@@ -61,7 +62,7 @@ describe('REQ-01..REQ-02: TopBar без ThemeQuickToggle и TopicRow', () => {
     expect(row.getByLabelText(/Звук отключён/)).toBeTruthy();
     expect((row.container.querySelector('[data-row-key="topic-th-1"]') as HTMLElement).style.height).toMatch(/^\d+px$/);
     expect(row.container.querySelectorAll('button button')).toHaveLength(0);
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(fetchSpy.mock.calls.every(([url, init]) => String(url).startsWith('/api/users/') && init?.method === 'GET')).toBe(true);
   });
 });
 
@@ -71,8 +72,8 @@ describe('REQ-03..REQ-04, REQ-07: аккордеоны, sticky вкладки и
     expect(readFileSync(resolve(SRC_DIR, 'side-panel.css'), 'utf8')).toMatch(/\.side-panel-tabs[\s\S]*position:\s*sticky;[\s\S]*top:\s*0;/);
     const onTab = vi.fn();
     render(<SidePanel activeTab="passport" onTabChange={onTab} passport={BASE_PASSPORT} enriching={false} onSavePassport={vi.fn()} onEnrichPassport={vi.fn()} threadId="th-1" theme="mattermost-denim" onThemeChange={vi.fn()} llmAvailable />);
-    fireEvent.click(screen.getByTestId('side-tab-settings'));
-    expect(onTab).toHaveBeenCalledWith('settings');
+    fireEvent.click(screen.getByTestId('side-tab-chat'));
+    expect(onTab).toHaveBeenCalledWith('chat');
     const settings = render(<SettingsPanel threadId="th-1" channelId="ch-1" channelName="sdk-dev" />);
     for (const id of ['appearance', 'mm-connection', 'channel', 'policy', 'anti-noise', 'llm']) {
       expect(settings.getByTestId(`${id}-accordion-toggle`).getAttribute('aria-expanded')).toBe('false');
@@ -84,10 +85,10 @@ describe('REQ-03..REQ-04, REQ-07: аккордеоны, sticky вкладки и
     fireEvent.click(llmToggle);
     expect(llmToggle.getAttribute('aria-expanded')).toBe('true');
     await waitFor(() => expect(settings.getByTestId('llm-availability-status').textContent).toContain('LLM доступен · моделей: 2'));
-    await waitFor(() => expect((settings.getByLabelText('LLM Модель') as HTMLInputElement).value).toBe('web-access/moonshotai/Kimi-K2.6'));
+    await waitFor(() => expect((settings.getByLabelText('LLM Модель') as HTMLInputElement).value).toBe('GigaChat/GigaChat-4-708B-A41'));
     expect(settings.getByTestId('llm-has-token').textContent).toContain('задан');
-    expect((settings.getByLabelText('LLM Base URL') as HTMLInputElement).value).toBe('https://gigagateway.eye.salute.ru/litellm/v1');
-    expect(Array.from(settings.container.querySelectorAll('#mostiq-llm-models option')).map((o) => o.getAttribute('value'))).toEqual(['web-access/moonshotai/Kimi-K2.6', 'qwen-32b']);
+    expect((settings.getByLabelText('LLM Base URL') as HTMLInputElement).value).toBe('https://foundation-models.api.cloud.ru/v1');
+    expect(Array.from(settings.container.querySelectorAll('#mostiq-llm-models option')).map((o) => o.getAttribute('value'))).toEqual(['GigaChat/GigaChat-4-708B-A41', 'qwen-32b']);
     expect(settings.container.querySelectorAll('button button')).toHaveLength(0);
   });
 });
@@ -114,7 +115,7 @@ describe('REQ-05: MmSendControls IPC-only (AD-001) и блокировка brows
     expect(screen.getByTestId('mm-send-ipc-hint').textContent).toContain(MM_SEND_IPC_REQUIRED);
     await expect(sendMmMessage({ thread_id: 'th-1', text: 'Привет' })).rejects.toMatchObject({ name: 'MmSendError', code: MM_SEND_IPC_REQUIRED });
     await expect(sendMmMessage({ thread_id: 'th-1', text: 'Привет' })).rejects.toBeInstanceOf(MmSendError);
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(fetchSpy.mock.calls.every(([url, init]) => String(url).startsWith('/api/users/') && init?.method === 'GET')).toBe(true);
   });
 });
 

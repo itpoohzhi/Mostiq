@@ -5,6 +5,7 @@ export interface MmConfirmSendPayload {
   thread_id?: string;
   channel_id?: string;
   root_id?: string;
+  reply_to_post_id?: string;
   text: string;
 }
 
@@ -13,6 +14,7 @@ export interface MmSendPreview {
   thread_id?: string;
   channel_id: string;
   root_id: string;
+  reply_to_post_id?: string;
   channel_name: string;
   recipient_label: string;
   text_preview: string;
@@ -50,7 +52,7 @@ export interface MmConfirmSendResult {
 
 export type MmSendResult = MmConfirmSendResult;
 
-export type LlmTokenSource = 'saved' | 'env' | 'gigagateway_key_file' | 'none';
+export type LlmTokenSource = 'saved' | 'keychain' | 'env' | 'gigagateway_key_file' | 'none';
 
 export interface LlmModelInfo {
   id: string;
@@ -92,6 +94,18 @@ export interface MmRealtimeStatus {
   reconnect_attempts?: number;
   last_event_at?: number | null;
   last_error?: string | null;
+}
+
+export interface IndexProgress {
+  active: boolean;
+  phase: 'idle' | 'running' | 'degraded' | 'stopped' | string;
+  indexed_posts: number;
+  total_posts: number;
+  done_channels: number;
+  total_channels: number;
+  percent: number;
+  cutoff_at: number;
+  current_channel: string;
 }
 
 export interface MostiqBridge {
@@ -143,6 +157,10 @@ declare module './types' {
     passport_summary_posts?: number;
   }
 
+  interface CoreStatus {
+    index_progress?: IndexProgress | null;
+  }
+
   interface CoreEvent {
     channel_id?: string;
     post_id?: string;
@@ -150,6 +168,9 @@ declare module './types' {
     llm_status_reason?: string | null;
     llm_checked_at?: number | null;
     available_models?: string[];
+    active?: boolean; phase?: string; indexed_posts?: number; total_posts?: number;
+    done_channels?: number; total_channels?: number; percent?: number; cutoff_at?: number;
+    current_channel?: string; index_progress?: IndexProgress | null;
   }
 }
 

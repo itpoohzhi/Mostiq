@@ -127,7 +127,13 @@ test('RO-снапшот с рассинхронным и битым ui_appearanc
     [UI_APPEARANCE_KEY, JSON.stringify(driftV2)],
   ]);
   const before = readDbState(roDb);
-  const expectedApp = { ...driftV2.appearance, overrides: {} };
+  const expectedApp = {
+    ...driftV2.appearance,
+    message_layout: 'compact_slack',
+    bot_collapse: true,
+    wallpaper_mode: 'gray',
+    overrides: {},
+  };
   assertGetPair(roDb, 'sber', expectedV2('sber-corporate', expectedApp, 5));
   assertNoWrites(roDb, before);
 

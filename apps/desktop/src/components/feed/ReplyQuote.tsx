@@ -22,7 +22,8 @@ const EXCERPT_LIMIT = 160;
 export const ReplyQuote = memo(function ReplyQuote({ quote, onJumpToMessage }: ReplyQuoteProps) {
   const excerpt = typeof quote.excerpt === 'string' ? quote.excerpt.trim().slice(0, EXCERPT_LIMIT) : '';
   const rawAuthor = typeof quote.author === 'string' ? quote.author.trim() : '';
-  const author = rawAuthor ? displayAuthorLabel(rawAuthor) : (quote.missing ? '' : 'Участник');
+  // UX v10 REQ-03: неизвестный автор (пусто, сырой ID, заглушка) — строка автора скрыта, без литералов-заглушек.
+  const author = rawAuthor ? displayAuthorLabel(rawAuthor) : '';
   const targetId = typeof quote.targetId === 'string' ? quote.targetId.trim() : '';
   const body = (
     <>

@@ -9,6 +9,7 @@ export interface RowMetaFooterProps {
   timeDateTime?: string | null;
   timeClassName?: string;
   unread?: number;
+  replyCount?: number;
 }
 
 /**
@@ -17,7 +18,7 @@ export interface RowMetaFooterProps {
  * Только <span>/<time>: ноль кнопок, чтобы не создавать вложенные <button>.
  */
 export const RowMetaFooter = memo(function RowMetaFooter({
-  rowId, placeLabel, placeTestId, pillNode, timeLabel, timeDateTime, timeClassName, unread = 0,
+  rowId, placeLabel, placeTestId, pillNode, timeLabel, timeDateTime, timeClassName, unread = 0, replyCount = 0,
 }: RowMetaFooterProps) {
   return (
     <span className="thread-meta-row rail-row__meta-footer">
@@ -29,6 +30,7 @@ export const RowMetaFooter = memo(function RowMetaFooter({
         {timeLabel && timeDateTime ? (
           <time className={timeClassName || 'tabular-nums'} dateTime={timeDateTime} title={timeDateTime}>{timeLabel}</time>
         ) : null}
+        {replyCount > 0 && <span aria-label={`Ответов: ${replyCount}`}>{replyCount}</span>}
         {unread > 0 ? <span className="badge tabular-nums" aria-label={`Непрочитано: ${unread}`}>{unread}</span> : null}
       </span>
     </span>

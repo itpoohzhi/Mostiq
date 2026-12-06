@@ -1,11 +1,12 @@
 // Real-time клиент Mattermost WebSocket: auth challenge, upsert/delete/viewed, backoff reconnect, catch-up sync.
-import { getMeta } from './db.js';
 import { readSecretFile } from './secret-store.js';
 import { assertSafeMmUrl, getMmSession, syncMmReadOnly } from './mm-session.js';
-import { upsertMmPost, deleteMmPost, markChannelViewed, normalizeMmPost } from './mm-post-upsert.js';
+import { upsertMmPost, deleteMmPost, normalizeMmPost } from './mm-post-upsert.js';
+import { REALTIME_READ_EVENTS, handleRealtimeReadEvent, readMeId } from './mm-realtime-unread.js';
 import { handleRealtimeReactionEvent } from './mm-realtime-reactions.js';
+import { extractWebhookMeta, resolvePostActor } from './reply-meta.js';
 import { userDisplayName } from './normalize.js';
-import { emitNotification } from './notifications.js';
+import { emitNotification, isTruthyFlag } from './notifications.js';
 import { str, parseJson, clampInt } from './util.js';
 
 const MM_TOKEN_FILE = 'mm-session-token';
@@ -201,7 +202,7 @@ export class MmRealtimeClient {
     if (event === 'posted') return this.#onPosted(msg.data);
     if (event === 'post_edited') return this.#onPostEdited(msg.data);
     if (event === 'post_deleted') return this.#onPostDeleted(msg.data);
-    if (event === 'channel_viewed') return this.#onChannelViewed(msg);
+    if (REALTIME_READ_EVENTS.has(event)) return void handleRealtimeReadEvent(this.#db, msg, { now: this.#now(), emit: this.#emit });
     if (event === 'reaction_added') return handleRealtimeReactionEvent(this.#db, { kind: 'add', data: msg.data, meId: this.#meId(), nowMs: this.#now(), emit: this.#emit });
     if (event === 'reaction_removed') return handleRealtimeReactionEvent(this.#db, { kind: 'remove', data: msg.data, meId: this.#meId(), nowMs: this.#now(), emit: this.#emit });
   }
@@ -220,29 +221,30 @@ export class MmRealtimeClient {
     if (this.#state.stopped || this.#state.syncing || typeof this.#syncFn !== 'function') return;
     this.#state.syncing = true;
     Promise.resolve(this.#syncFn(this.#db, this.#dataDir))
-      .then(() => { this.#state.lastSyncAt = this.#now(); })
+      .then((r) => { this.#state.lastSyncAt = this.#now(); this.#emit?.('mm.synced', { channels_synced: r?.channels_synced ?? 0, posts_synced: r?.posts_synced ?? 0 }); })
       .catch((err) => { this.#state.lastError = str(err?.message || err); })
       .finally(() => { this.#state.syncing = false; });
   }
 
   #meId() {
-    return this.#db ? str(getMeta(this.#db, 'me_user_id')) : '';
+    return readMeId(this.#db); // канонический readMeUserId: свои посты не бывают непрочитанными
   }
 
   #enrichNotificationInput(data, norm, res) {
     const ch = res.channel_id ? this.#db.prepare('SELECT team_id, type, name, display_name, resolved_display_name FROM channels WHERE id = ?').get(res.channel_id) : null;
     const th = res.thread_id ? this.#db.prepare('SELECT title FROM threads WHERE id = ?').get(res.thread_id) : null;
     const tp = res.thread_id ? this.#db.prepare('SELECT title FROM thread_passports WHERE thread_id = ?').get(res.thread_id) : null;
-    const usr = norm.user_id ? this.#db.prepare('SELECT id, username, first_name, last_name, nickname, display_name FROM users WHERE id = ?').get(norm.user_id) : null;
+    const usr = norm.user_id ? this.#db.prepare('SELECT id, username, first_name, last_name, nickname, display_name, is_bot FROM users WHERE id = ?').get(norm.user_id) : null;
     const props = parseJson(norm.props_json, {});
     return {
       threadId: res.thread_id, channelId: res.channel_id, postId: res.post_id, userId: norm.user_id,
       teamId: str(ch?.team_id || data.team_id), channelType: str(ch?.type || data.channel_type),
       channelName: str(ch?.resolved_display_name || ch?.display_name || ch?.name) || str(data.channel_display_name || data.channel_name).trim(),
-      threadTitle: str(tp?.title || th?.title),
-      authorName: userDisplayName(usr) || str(data.sender_name).replace(/^@/, '').trim(),
+      threadTitle: str(tp?.title || th?.title), root_id: norm.root_id,
+      authorName: resolvePostActor(norm, userDisplayName(usr) || str(data.sender_name).replace(/^@/, '').trim()),
       message: norm.message, attachments: Array.isArray(props.attachments) ? props.attachments : [],
       fileIds: parseJson(norm.file_ids_json, []), meId: this.#meId(),
+      isBot: isTruthyFlag(usr?.is_bot) || extractWebhookMeta(norm).is_bot, overrideIconUrl: str(props.override_icon_url),
       payload: { message: norm.message.slice(0, 400), create_at: norm.create_at },
     };
   }
@@ -255,8 +257,9 @@ export class MmRealtimeClient {
     const res = upsertMmPost(this.#db, data.post, { incrementUnread: true, meId, now });
     if (!res.inserted && !res.updated) return;
     if (this.#emit) {
-      this.#emit('posts.created', { post_id: res.post_id, thread_id: res.thread_id, channel_id: res.channel_id });
+      this.#emit('posts.created', { post_id: res.post_id, thread_id: res.thread_id, channel_id: res.channel_id, user_id: norm?.user_id || '' });
       this.#emit('thread_updated', { thread_id: res.thread_id, channel_id: res.channel_id });
+      this.#emit('channels.updated', { channel_id: res.channel_id }); // бейджи непрочитанных каналов (SSE-паритет)
     }
     if (res.inserted && norm && (!meId || norm.user_id !== meId)) {
       const onNotify = this.#emitNotificationCreated
@@ -281,16 +284,7 @@ export class MmRealtimeClient {
     const res = deleteMmPost(this.#db, data.post, { now });
     if (res.deleted && this.#emit) {
       this.#emit('thread_updated', { thread_id: res.thread_id, channel_id: res.channel_id, post_id: res.post_id, deleted: true });
-    }
-  }
-
-  #onChannelViewed(msg) {
-    if (!this.#db) return;
-    const channelId = str(msg.data?.channel_id || msg.broadcast?.channel_id).trim();
-    if (!channelId) return;
-    const res = markChannelViewed(this.#db, channelId, { now: this.#now() });
-    if (res.ok && res.updated_threads > 0 && this.#emit) {
-      this.#emit('channel_viewed', { channel_id: res.channel_id, updated_threads: res.updated_threads });
+      this.#emit('channels.updated', { channel_id: res.channel_id });
     }
   }
 }

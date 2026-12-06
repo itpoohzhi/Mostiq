@@ -16,7 +16,7 @@ export type InlineNode =
 
 const MAX_DEPTH = 4;
 const MAX_NODES = 4000;
-const EMOJI_RE = /:([a-z0-9][a-z0-9_+-]{0,62}[a-z0-9]):/gi;
+const EMOJI_RE = /(?<!\w):([a-z0-9_+-]+):(?!\w)/gi;
 const DELIM_RE = /(\*\*[^*\n]+?\*\*|~~[^~\n]+?~~|\*[^*\s][^*\n]*?\*|(?:^|[\s([{"'«])_([^_\s][^_\n]*?[^\s_])_(?=$|[\s.,!?;:)\]}"'»])|(?:^|[\s([{"'«])_([^_\s])_(?=$|[\s.,!?;:)\]}"'»]))/g;
 
 function splitEmojiNodes(text: string): InlineNode[] {

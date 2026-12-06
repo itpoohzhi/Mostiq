@@ -9,6 +9,10 @@ export interface EmojiGlyphProps {
 /** Безопасный рендер :shortcode: без network fetch — Unicode глиф или корпоративный бейдж. */
 export const EmojiGlyph = memo(function EmojiGlyph({ name, compact = false }: EmojiGlyphProps) {
   const resolved = resolveEmoji(name);
+  if (!resolved) {
+    const clean = String(name || '').trim().replace(/^:|:$/g, '');
+    return <span className="emoji-shortcode-raw">{`:${clean}:`}</span>;
+  }
   if (resolved.kind === 'glyph') {
     return (
       <span className="emoji-glyph" role="img" aria-label={resolved.label} title={resolved.label}>

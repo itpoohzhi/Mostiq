@@ -1,5 +1,5 @@
 import { type ReactNode } from 'react';
-import type { UiAppearance } from '../../api/types';
+import type { UiAppearance, WallpaperMode } from '../../api/types';
 import { OverrideEditor } from './OverrideEditor';
 
 export interface StyleKnobsProps {
@@ -67,6 +67,20 @@ const RADIUS_OPTIONS: readonly Choice<UiAppearance['bubble_radius']>[] = [
   { value: 'soft', label: 'Мягкие 8px' },
   { value: 'round', label: 'Круглые 12px' },
 ];
+const LAYOUT_OPTIONS: readonly Choice<NonNullable<UiAppearance['message_layout']>>[] = [
+  { value: 'compact_slack', label: 'Компактный (Slack)' },
+  { value: 'card_top', label: 'Карточка (аватар сверху)' },
+];
+
+const WALLPAPER_OPTIONS: readonly Choice<WallpaperMode>[] = [
+  { value: 'gray', label: 'Серый пастельный спектр' },
+  { value: 'theme', label: 'Пастель темы' },
+  { value: 'sage', label: 'Пастельно-шалфейный' },
+  { value: 'sand', label: 'Пастельно-песочный' },
+  { value: 'lavender', label: 'Пастельно-лавандовый' },
+  { value: 'sky', label: 'Пастельно-небесный' },
+  { value: 'off', label: 'Без рисунка' },
+];
 
 /** Appearance controls backed by the v2 UI settings contract. */
 export function StyleKnobs({
@@ -81,6 +95,51 @@ export function StyleKnobs({
       <ChoiceGroup field="density" label="Плотность" testId="density" value={appearance.density} options={DENSITY_OPTIONS} disabled={disabled} onChange={onChange} />
       {spacingSlot}
       <ChoiceGroup field="bubble_radius" label="Скругление пузырей" testId="radius" value={appearance.bubble_radius} options={RADIUS_OPTIONS} disabled={disabled} onChange={onChange} />
+      <fieldset className="style-knob" disabled={disabled}>
+        <legend className="style-knob__label">Раскладка сообщений</legend>
+        <div className="style-knob__options" role="group" aria-label="Раскладка сообщений">
+          {LAYOUT_OPTIONS.map((option) => {
+            const active = (appearance.message_layout ?? 'compact_slack') === option.value;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                className={active ? 'style-knob__option is-selected' : 'style-knob__option'}
+                aria-pressed={active}
+                data-testid={`knob-message-layout-${option.value}`}
+                onClick={() => onChange({ message_layout: option.value })}
+              >
+                {option.label}
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
+      <label className="style-knob">
+        <span className="style-knob__label">Обои ленты</span>
+        <select
+          className="style-knob__select"
+          value={appearance.wallpaper_mode ?? 'gray'}
+          disabled={disabled}
+          aria-label="Обои ленты"
+          data-testid="knob-wallpaper-mode"
+          onChange={(event) => onChange({ wallpaper_mode: event.target.value as WallpaperMode })}
+        >
+          {WALLPAPER_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>{option.label}</option>
+          ))}
+        </select>
+      </label>
+      <label className="style-knob__toggle">
+        <input
+          type="checkbox"
+          checked={appearance.bot_collapse ?? true}
+          disabled={disabled}
+          data-testid="knob-bot-collapse"
+          onChange={(event) => onChange({ bot_collapse: event.target.checked })}
+        />
+        Схлопывать подряд идущие сообщения бота
+      </label>
       <label className="style-knob__toggle">
         <input
           type="checkbox"

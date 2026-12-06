@@ -17,7 +17,8 @@ export const STATUS_OPTIONS: ReadonlyArray<{ value: PresenceStatus; label: strin
   { value: 'offline', label: 'Не в сети' },
 ];
 
-const labelOf = (status: PresenceStatus): string => STATUS_OPTIONS.find((o) => o.value === status)?.label ?? status;
+export const presenceStatusLabel = (status: PresenceStatus): string => STATUS_OPTIONS.find((o) => o.value === status)?.label ?? status;
+const labelOf = presenceStatusLabel;
 
 /** Выпадающий выбор статуса присутствия в TopBar (без <button> внутри header, как TeamSwitcher). */
 export function StatusMenu({ status, onSelectStatus, disabled = false }: StatusMenuProps) {

@@ -155,11 +155,13 @@ describe('W18: ThreadChatPanel (REQ-05)', () => {
     const onSelectThread = vi.fn();
     const baseSession = makeSession('thread', 'th-42');
 
+    let sent = false;
     installBridge((path, init) => {
       if (path === '/chat/sessions/thread/th-42' && !init?.method) {
-        return { session: baseSession, summary_text: '', messages: [] };
+        return { session: baseSession, summary_text: '', messages: sent ? [makeMsg(10, 1, 'user', 'Где сроки?'), makeMsg(11, 2, 'assistant', 'См. thread_id: th-99 и https://mm.example.com/pl/p99')] : [] };
       }
-      if (path === '/chat/sessions/thread/th-42/messages' && init?.method === 'POST') {
+      if (path === '/chat/sessions/thread/th-42/messages?async=1' && init?.method === 'POST') {
+        sent = true;
         const body = init.body as { text: string };
         return {
           session: baseSession,

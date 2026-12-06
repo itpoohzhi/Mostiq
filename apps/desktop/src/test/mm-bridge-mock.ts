@@ -36,8 +36,8 @@ export interface MockState {
 }
 
 const BASE_TS = Date.UTC(2025, 0, 15, 10, 0, 0);
-const DEFAULT_LLM_URL = 'https://gigagateway.eye.salute.ru/litellm/v1';
-const DEFAULT_LLM_MODEL = 'web-access/moonshotai/Kimi-K2.6';
+const DEFAULT_LLM_URL = 'https://foundation-models.api.cloud.ru/v1';
+const DEFAULT_LLM_MODEL = 'GigaChat/GigaChat-4-708B-A41';
 const VALID_THEMES = new Set(['mattermost', 'sber', 'mattermost-denim', 'mattermost-quartz', 'mattermost-onyx', 'sber-corporate', 'telegram-classic']);
 
 function initialMessages(): ThreadMessage[] {
@@ -90,7 +90,7 @@ export function createInitialState(): MockState {
     llmModels: [{ id: DEFAULT_LLM_MODEL }, { id: 'qwen-32b' }],
     llmSettings: {
       base_url: DEFAULT_LLM_URL, model: DEFAULT_LLM_MODEL, has_token: true, token_source: 'saved',
-      reasoning_effort: 'minimal', search_reasoning_effort: null, passport_summary_posts: 20,
+      reasoning_effort: 'off', search_reasoning_effort: null, passport_summary_posts: 20,
       auto_enrich_enabled: false, auto_enrich_interval_min: 15, search_assist_enabled: true,
     },
     me: { id: 'u-me', username: 'apvolkov', display_name: 'Александр Волков' },
@@ -208,7 +208,7 @@ function route(call: MockCall, state: MockState): unknown {
   if (call.path.startsWith('/mm/session')) return { mm_url: 'https://mm.example.test', has_session: true, status: 'connected' };
   if (call.path.startsWith('/me')) return state.me;
   if (call.path.startsWith('/users')) return { users: [] };
-  if (call.path.startsWith('/inbox')) return { threads: state.threads };
+  if (call.path.startsWith('/inbox')) return { threads: state.threads, generated_at: 1, counters: {} }; // форма реального Core: вкладки уже отфильтрованы на сервере
   if (call.path.startsWith('/search/visited')) return { ok: true, visited: [] };
   if (call.path.startsWith('/search')) return { hits: state.hits, llm_fast_mode: call.path.includes('llm=1'), llm_latency_ms: call.path.includes('llm=1') ? 42 : 3 };
   if (call.path.startsWith('/notifications')) return { notifications: state.notifications };

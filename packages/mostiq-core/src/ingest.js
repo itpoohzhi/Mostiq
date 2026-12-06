@@ -7,6 +7,7 @@ import { generateNotifications } from './notifications.js';
 import { resolveIndexPath } from './paths.js';
 import { extractPostMentions, recomputeThreadReplyState } from './reply-state-projector.js';
 import { upsertIngestChannels } from './ingest-channel-upsert.js';
+import { readRepairState } from './fts-repair.js';
 import { str, num, lower, jsonText, preview } from './util.js';
 
 export function upsertUser(db, u, now) {
@@ -40,8 +41,6 @@ export function upsertPost(db, p) {
       .run(p.id, p.thread_id, p.channel_id, p.user_id, p.create_at, p.update_at, p.message, p.message_lower,
         p.type, p.props_json, p.file_ids_json, p.raw_json);
   }
-  db.prepare('DELETE FROM posts_fts WHERE post_id = ?').run(p.id);
-  db.prepare('INSERT INTO posts_fts(post_id,thread_id,message_lower) VALUES(?,?,?)').run(p.id, p.thread_id, p.message_lower);
   db.prepare('INSERT INTO threads(id,channel_id,root_post_id) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING')
     .run(p.thread_id, p.channel_id, p.thread_id);
   return { inserted: !existing, thread_id: p.thread_id };
@@ -54,7 +53,9 @@ export function upsertThread(db, t, now) {
     ON CONFLICT(id) DO UPDATE SET channel_id=excluded.channel_id,
       author_id=COALESCE(NULLIF(excluded.author_id,''), threads.author_id),
       title=COALESCE(NULLIF(excluded.title,''), threads.title),
-      unread_count=excluded.unread_count, mentions_count=excluded.mentions_count,
+      unread_count=CASE WHEN MAX(threads.local_read_at, COALESCE((SELECT c.local_read_at FROM channels c WHERE c.id = threads.channel_id), 0)) >= MAX(threads.last_post_at, excluded.last_post_at)
+        AND MAX(threads.local_read_at, COALESCE((SELECT c.local_read_at FROM channels c WHERE c.id = threads.channel_id), 0)) > 0
+        THEN 0 ELSE excluded.unread_count END, mentions_count=excluded.mentions_count,
       is_following=excluded.is_following, raw_json=excluded.raw_json, updated_at=excluded.updated_at`)
     .run(t.id, t.channel_id, t.root_post_id, t.author_id, t.title, t.reply_count, t.participants_json,
       t.first_post_at, t.last_post_at, t.unread_count, t.mentions_count, t.is_following, t.raw_json, now);
@@ -244,16 +245,15 @@ export function ingestSnapshotFast(
     });
 
     if (buildFts) {
-      const ftsCount = num(db.prepare('SELECT COUNT(*) AS c FROM posts_fts').get()?.c);
-      withTransaction(db, () => {
-        if (ftsCount === 0) {
-          db.exec('INSERT INTO posts_fts(post_id,thread_id,message_lower) SELECT id, thread_id, message_lower FROM posts');
-        } else {
-          db.exec(`INSERT INTO posts_fts(post_id,thread_id,message_lower)
-            SELECT p.id, p.thread_id, p.message_lower FROM posts p
-            WHERE NOT EXISTS (SELECT 1 FROM posts_fts f WHERE f.post_id = p.id)`);
-        }
-      });
+      // Триггеры v4 ведут FTS сами; здесь догон пропущенных строк с rowid = posts.seq (пока идёт repair — не трогаем).
+      const repair = readRepairState(db);
+      if (!repair || repair.phase === 'done') {
+        withTransaction(db, () => {
+          db.exec(`INSERT INTO posts_fts(rowid,post_id,thread_id,message_lower)
+            SELECT p.seq, p.id, p.thread_id, p.message_lower FROM posts p
+            WHERE NOT EXISTS (SELECT 1 FROM posts_fts f WHERE f.rowid = p.seq)`);
+        });
+      }
       stats.fts_rows = num(db.prepare('SELECT COUNT(*) AS c FROM posts_fts').get()?.c);
     }
 

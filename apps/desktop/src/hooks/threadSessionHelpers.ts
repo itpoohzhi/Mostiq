@@ -1,7 +1,8 @@
 import type { ExtendedPassport, ThreadMessage, ThreadSummary } from '../api';
+import { normalizeThreadIdentity } from '../api/threadIdentity';
 import { resolveUnreadCount } from '../lib/unreadCount';
 
-export type NavMode = 'inbox' | 'channels' | 'search';
+export type NavMode = 'feed' | 'inbox' | 'channels' | 'search';
 export type ThreadsViewMode = 'crt' | 'all_threads';
 
 export interface CrtMeta {
@@ -11,6 +12,8 @@ export interface CrtMeta {
   total: number | null;
   hasMore: boolean;
   nextCursor: string | null;
+  /** Число тредов с непрочитанными ответами (unread_total или tab_counts.unreads). */
+  unreadTotal: number | null;
 }
 
 export const EMPTY_CRT: CrtMeta = {
@@ -20,7 +23,39 @@ export const EMPTY_CRT: CrtMeta = {
   total: null,
   hasMore: false,
   nextCursor: null,
+  unreadTotal: null,
 };
+
+export interface ThreadsPathArgs {
+  mode: ThreadsViewMode;
+  crtTab?: 'all' | 'unreads' | 'favorites';
+  teamId?: string | null;
+  cursor?: string | null;
+  offset?: number;
+  limit?: number;
+}
+
+/** REQ-08/AD-002: UI всегда просит tab=threads; режим all_threads → source=local (обход CRT).
+ *  UX-v19 REQ-06: crt_tab (Все/Непрочитанные/Избранные) работает в ОБОИХ режимах: source=local&crt_tab=… */
+export function buildThreadsInboxPath({ mode, crtTab = 'all', teamId, cursor, offset, limit }: ThreadsPathArgs): string {
+  const q = new URLSearchParams({ tab: 'threads' });
+  if (mode === 'all_threads') q.set('source', 'local');
+  if (teamId) q.set('team_id', teamId);
+  if (crtTab !== 'all') q.set('crt_tab', crtTab);
+  if (mode === 'crt' && cursor) q.set('cursor', cursor);
+  else if (offset != null) q.set('offset', String(offset));
+  if (limit != null) q.set('limit', String(limit));
+  return `/inbox?${q.toString()}`;
+}
+
+function finiteNumber(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+function parseUnreadTotal(rec: Record<string, unknown>): number | null {
+  const counts = rec.tab_counts && typeof rec.tab_counts === 'object' ? (rec.tab_counts as Record<string, unknown>) : {};
+  return finiteNumber(rec.unread_total) ?? finiteNumber(counts.unreads);
+}
 
 export function mergePassport(baseP: ExtendedPassport | null, data: ExtendedPassport | null): ExtendedPassport | null {
   if (!data) return baseP;
@@ -48,6 +83,7 @@ export function parseThreadsPage(raw: unknown, mode: ThreadsViewMode): { threads
   const rec = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const rows = (Array.isArray(raw) ? raw : Array.isArray(rec.threads) ? rec.threads : Array.isArray(rec.items) ? rec.items : Array.isArray(rec.inbox) ? rec.inbox : []) as Record<string, unknown>[];
   const threads: ThreadSummary[] = rows.map((v) => ({
+    ...normalizeThreadIdentity(v),
     id: String(v.id ?? v.thread_id ?? ''), title: String(v.title ?? v.thread_id ?? 'Без названия'),
     channel_id: v.channel_id ? String(v.channel_id) : null, channel_name: v.channel_name ? String(v.channel_name) : null,
     resolved_display_name: v.resolved_display_name ? String(v.resolved_display_name) : null, is_dm: v.channel_type === 'D' || Boolean(v.is_dm),
@@ -70,7 +106,7 @@ export function parseThreadsPage(raw: unknown, mode: ThreadsViewMode): { threads
     meta: {
       source: typeof rec.crt_source === 'string' ? rec.crt_source : (mode === 'all_threads' ? 'all_threads' : null),
       staleOrEmpty: Boolean(rec.stale_or_empty), fallbackLocal: Boolean(rec.crt_fallback_local),
-      total: typeof rec.total === 'number' && Number.isFinite(rec.total) ? rec.total : null,
+      total: finiteNumber(rec.total), unreadTotal: parseUnreadTotal(rec),
       hasMore: Boolean(rec.has_more), nextCursor: typeof rec.next_cursor === 'string' && rec.next_cursor ? rec.next_cursor : null,
     },
   };
@@ -78,6 +114,7 @@ export function parseThreadsPage(raw: unknown, mode: ThreadsViewMode): { threads
 
 export function formatCrtStatus(mode: ThreadsViewMode, meta: CrtMeta): string {
   if (mode === 'all_threads') return 'Режим: Все локальные треды (не MM CRT)';
+  if (meta.source === 'local') return 'Режим: Все локальные треды (не MM CRT)';
   if (meta.staleOrEmpty || meta.source === 'uninitialized') return 'MM CRT: не синхронизирован';
   if (meta.fallbackLocal || meta.source === 'local_fallback') return 'MM CRT: локальный fallback';
   if (meta.source === 'mm_crt' || meta.source === 'mm_crt_threads') return 'MM CRT: синхронизирован';

@@ -1,0 +1,27 @@
+.settings-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-submenu) + 1);
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  background: color-mix(in srgb, var(--text-primary) 40%, transparent);
+}
+.settings-modal {
+  width: min(760px, 100%);
+  max-height: 90dvh;
+  overflow: auto;
+  background: var(--surface-primary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  padding: var(--space-4);
+}
+.settings-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-3);
+}
+.settings-modal-header h2 { margin: 0; }

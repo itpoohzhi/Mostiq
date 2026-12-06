@@ -2,14 +2,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer, ensurePassport, updatePassport, applyLlmSuggestion, enrichThread } from '../src/index.js';
-import { GIGAGATEWAY_BASE_URL, readLlmConfig, updateLlmConfig } from '../src/llm-settings.js';
+import {
+  GIGAGATEWAY_DEFAULT_MODEL, GIGAGATEWAY_BASE_URL, readLlmConfig, updateLlmConfig,
+} from '../src/llm-settings.js';
 import { seededDb, api, T0 } from './helpers.js';
 
-test('GigaGateway: primary дефолты без 404 модели и сохранение токена при обновлении пресета', async (t) => {
+// Фиктивный токен: нелокальный LLM без токена сразу получает LLM_TOKEN_MISSING (без пробы /models).
+const TEST_ENV = { GIGAGATEWAY_API_KEY: 'test-gateway-key' };
+
+test('GigaGateway: primary дефолты DeepSeek, токен сохраняется при смене пресета', async (t) => {
   const ctx = seededDb();
   t.after(() => ctx.close());
   const cfg = readLlmConfig(ctx.db, {});
+  assert.equal(cfg.provider, 'gigagateway');
   assert.equal(cfg.base_url, 'https://gigagateway.eye.salute.ru/litellm/v1');
+  assert.equal(cfg.base_url, GIGAGATEWAY_BASE_URL);
+  assert.equal(cfg.model, 'web-access/deepseek/deepseek-v4.1-flash-1017');
+  assert.equal(cfg.model, GIGAGATEWAY_DEFAULT_MODEL);
+  assert.equal(cfg.reasoning_effort, 'off');
   assert.equal(GIGAGATEWAY_BASE_URL, 'https://gigagateway.eye.salute.ru/litellm/v1');
   assert.notEqual(cfg.model, 'web-access/deepseek/deepseek-v4.1-flash');
   const saved = await updateLlmConfig({ db: ctx.db, dataDir: ctx.dir, env: {} }, {
@@ -29,7 +39,7 @@ test('LlmHealthMonitor SSOT: проверка /models, SSE llm.status и /api/v1
   const { LlmHealthMonitor } = await import('../src/llm-status.js');
   const events = [];
   const mon = new LlmHealthMonitor({
-    db: ctx.db, dataDir: ctx.dir, env: {},
+    db: ctx.db, dataDir: ctx.dir, env: TEST_ENV,
     emit: (type, payload) => events.push({ type, payload }),
     fetchImpl: async () => new Response(JSON.stringify({ data: [{ id: 'web-access/moonshotai/Kimi-K2.6' }] }), { status: 200 }),
   });
@@ -37,7 +47,7 @@ test('LlmHealthMonitor SSOT: проверка /models, SSE llm.status и /api/v1
   assert.equal(okSnap.llm_available, true);
   assert.ok(events.some((e) => e.type === 'llm.status'));
   const failMon = new LlmHealthMonitor({
-    db: ctx.db, dataDir: ctx.dir, env: {},
+    db: ctx.db, dataDir: ctx.dir, env: TEST_ENV,
     fetchImpl: async () => { throw new Error('ECONNREFUSED'); },
   });
   const badSnap = await failMon.check();
@@ -58,7 +68,7 @@ test('GET /api/v1/settings/llm/models и pickDefaultModel fallback (saved -> Kim
   assert.equal(pickDefaultModel(['m1', 'web-access/moonshotai/Kimi-K2.6'], 'missing'), 'web-access/moonshotai/Kimi-K2.6');
   assert.equal(pickDefaultModel(['m1', 'm2'], 'missing'), 'm1');
   const srv = await startServer({
-    db: ctx.db, dataDir: ctx.dir, env: {},
+    db: ctx.db, dataDir: ctx.dir, env: TEST_ENV,
     llmModelsFetch: async () => new Response(JSON.stringify({ data: [{ id: 'web-access/moonshotai/Kimi-K2.6' }, { id: 'm2' }] }), { status: 200 }),
   });
   t.after(() => srv.close());
@@ -110,7 +120,7 @@ test('POST /threads/:id/passport/enrich пробрасывает summary_posts_l
   const ctx = seededDb();
   const { startServer } = await import('../src/server.js');
   const srv = await startServer({
-    db: ctx.db, dataDir: ctx.dir, port: 0, token: 't-dis',
+    db: ctx.db, dataDir: ctx.dir, port: 0, token: 't-dis', env: TEST_ENV,
     llmModelsFetch: async () => new Response(JSON.stringify({ data: [{ id: 'web-access/moonshotai/Kimi-K2.6' }] }), { status: 200 }),
     llmClient: { baseUrl: 'https://gigagateway.eye.salute.ru/litellm/v1', model: 'm1', async chat() { return { content: JSON.stringify({ overview: 'Описание', gist: 'Суть' }), model: 'm1' }; } },
   });

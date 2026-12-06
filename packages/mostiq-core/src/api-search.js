@@ -1,0 +1,114 @@
+// GET /api/v1/search: FTS (llm=0, мгновенно) и FTS + LLM-ассистент (llm=1) с гидратацией авторов и структурным llm_error.
+import { enrichSearchResult } from './inbox.js';
+import { search } from './search.js';
+import { redactMessage } from './search-assist.js';
+import { searchWithLlmRetrieval, FTS_LLM_FIELDS } from './search-llm-retrieval.js';
+import { missingUserIds, flattenHits } from './search-context.js';
+import { ensureMissingUsersInDb } from './mm-user-hydrate.js';
+import { createLlmClient } from './llm.js';
+import { readLlmToken, readLlmConfig } from './llm-settings.js';
+import { getAppSetting } from './notification-settings.js';
+import { str, clampInt } from './util.js';
+
+export const SEARCH_ROUTES = [
+  { method: 'GET', pattern: /^\/api\/v1\/search$/, name: 'search' },
+];
+
+const HYDRATE_BUDGET_MS = 1500;
+const DEFAULT_TIMEOUT_MS = 25_000;
+const MAX_TIMEOUT_MS = 30_000;
+
+const REASON_TEXT = {
+  LLM_DISABLED: 'LLM-ассистент отключён в настройках',
+  LLM_NO_BASE_URL: 'Не настроен адрес LLM-сервиса',
+  LLM_NO_MODEL: 'Не настроена модель LLM',
+  LLM_NO_TOKEN: 'Не задан токен LLM-сервиса',
+};
+
+// Бюджетная гидратация авторов: любая ошибка/таймаут не фатальны (fail-open при офлайн MM).
+async function hydrateAuthors(deps, groups) {
+  const info = { requested: 0, resolved: 0, timed_out: false };
+  let ids = [];
+  try { ids = missingUserIds(deps.db, groups); } catch { return info; }
+  info.requested = ids.length;
+  if (!ids.length) return info;
+  let timer;
+  const deadline = new Promise((resolve) => { timer = setTimeout(() => resolve('timeout'), HYDRATE_BUDGET_MS); });
+  try {
+    const added = await Promise.race([
+      ensureMissingUsersInDb(deps.db, deps.dataDir, ids, { fetchImpl: deps.fetchImpl, timeoutMs: HYDRATE_BUDGET_MS }),
+      deadline,
+    ]);
+    if (added === 'timeout') info.timed_out = true;
+    else info.resolved = Number(added) || 0;
+  } catch { /* fail-open: поиск продолжается без гидратации */ } finally {
+    clearTimeout(timer);
+  }
+  return info;
+}
+
+// Конфигурация LLM для поиска: ключ keychain зависит от base_url; enabled по умолчанию true (как у enrich/chat).
+async function resolveLlm(deps) {
+  const { db, env } = deps;
+  const cfg = readLlmConfig(db, env);
+  const saved = getAppSetting(db, 'llm_settings', {}) || {};
+  const timeoutMs = Math.min(Number(cfg.timeout_ms) || DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS);
+  const base = { cfg, timeoutMs, client: null, reason: null };
+  if (deps.hasCustomLlmClient && deps.llmClient) return { ...base, client: deps.llmClient };
+  const token = (await readLlmToken({ ...deps, baseUrl: cfg.base_url })) || str(env?.MM_LLM_API_KEY);
+  const reason = saved.enabled === false ? 'LLM_DISABLED'
+    : !cfg.base_url ? 'LLM_NO_BASE_URL'
+      : !cfg.model ? 'LLM_NO_MODEL'
+        : !token ? 'LLM_NO_TOKEN' : null;
+  if (reason) return { ...base, reason };
+  const client = createLlmClient({
+    baseUrl: cfg.base_url, model: cfg.model, apiKey: token, timeoutMs,
+    env: deps.env ?? process.env, fetchImpl: deps.fetchImpl ?? globalThis.fetch, lookupImpl: deps.lookupImpl,
+    reasoningEffort: cfg.effective_search_reasoning_effort,
+  });
+  return { ...base, client };
+}
+
+const offFields = FTS_LLM_FIELDS;
+
+export function registerSearchRoutes(deps) {
+  const { db } = deps;
+  return {
+    search: async ({ query, req }) => {
+      const useLlm = ['1', 'true', 'yes'].includes(str(query.get('llm')).toLowerCase());
+      const q = query.get('q') || '', channelId = query.get('channel_id') || null;
+      const opts = { limit: clampInt(query.get('limit') ?? 30, 1, 200, 30), channelId, signal: req?.signal };
+      let res = search(db, q, opts);
+      const hydration = await hydrateAuthors(deps, res.groups);
+      // Авторы появились в users — повторное (дешёвое, локальное) обогащение, чтобы имена попали в ответ.
+      if (hydration.resolved > 0) res = search(db, q, opts);
+      let llm = { ...offFields };
+      if (useLlm) {
+        const { cfg, timeoutMs, client, reason } = await resolveLlm(deps);
+        if (reason) {
+          llm = { ...offFields, llm_status: 'disabled', llm_error: { code: reason, message: REASON_TEXT[reason] } };
+        } else {
+          try {
+            const out = await searchWithLlmRetrieval({
+              db, query: q, searchResult: res, client, searchFn: search, channelId, timeoutMs,
+              hydrate: (groups) => hydrateAuthors(deps, groups),
+              fastMode: cfg.llm_fast_mode, reasoningEffort: cfg.effective_search_reasoning_effort, signal: req?.signal,
+            });
+            res = out;
+            llm = { llm_status: out.llm_status, llm_mode: out.llm_mode, llm_answer: out.llm_answer ?? null, llm_error: out.llm_error ?? null,
+              llm_latency_ms: out.llm_latency_ms ?? null, llm_model: out.llm_model ?? client?.model ?? cfg.model,
+              expanded_query: out.expanded_query ?? null, llm_fast_mode: out.llm_fast_mode, llm_queries: out.llm_queries ?? [],
+              llm_candidates_count: out.llm_candidates_count ?? 0, llm_selected_count: out.llm_selected_count ?? 0,
+              ...(out.llm_note ? { llm_note: out.llm_note } : {}),
+              ...(out.llm_dropped_unknown_ids ? { llm_dropped_unknown_ids: out.llm_dropped_unknown_ids } : {}) };
+          } catch (err) {
+            // 500 из-за LLM невозможен: любая неожиданная ошибка превращается в fallback + llm_error.
+            llm = { ...offFields, llm_status: 'fallback', llm_error: { code: 'LLM_NETWORK', message: redactMessage(err?.message) } };
+          }
+        }
+      }
+      const enriched = enrichSearchResult(db, res, { useLlm });
+      return { status: 200, body: { ...enriched, ...llm, hits: flattenHits(enriched.groups), hydration } };
+    },
+  };
+}

@@ -1,6 +1,7 @@
+import { Avatar } from './PeerAvatar';
 import { memo, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { type SidebarMode, type ThreadSummary } from '../../api';
-import { displayThreadTitle, isRawTechnicalId, formatPlaceBadge } from '../../lib/displayLabel';
+import { displayPeerName, displayThreadTitle, isRawTechnicalId, formatPlaceBadge } from '../../lib/displayLabel';
 import { formatThreadStatusLabel, type ThreadStatusTone } from '../../lib/statusLabels';
 import { resolveUnreadCount } from '../../lib/unreadCount';
 import { AlertTriangleIcon, BellOffIcon, CheckIcon, MessageSquareIcon, PinIcon } from '../icons';
@@ -97,9 +98,12 @@ export const ThreadRowItem = memo(function ThreadRowItem(props: ThreadRowProps) 
   const mode: SidebarMode = sidebarMode ?? docMode;
   const spec = SIDEBAR_ROW_SPEC[mode];
   const pill = formatReplyPill(thread);
-  const title = displayThreadTitle({ title: isRawTechnicalId(thread.title) ? thread.resolved_display_name : thread.title, preview: thread.preview, is_dm: thread.is_dm });
+  const isDm = Boolean(thread.is_dm || thread.channel_type === 'D');
+  const peerName = displayPeerName(thread.peer_name) || displayPeerName(thread.resolved_display_name);
+  const title = displayThreadTitle({ ...thread, is_dm: isDm, peer_name: peerName });
   const timestamp = formatTimestamp(thread.last_post_at ?? thread.last_ts);
-  const cleanPreview = thread.preview && !isRawTechnicalId(thread.preview) ? thread.preview : '';
+  const preview = isDm ? thread.preview : thread.first_preview || thread.preview;
+  const cleanPreview = preview && !isRawTechnicalId(preview) ? preview : '';
   const unread = resolveUnreadCount(thread);
   const hasRowOverride = !sidebarMode && typeof document !== 'undefined' && Boolean(document.documentElement?.style?.getPropertyValue('--sidebar-row-h'));
   const menuItems = useMemo(() => buildThreadMenuItems({
@@ -117,14 +121,14 @@ export const ThreadRowItem = memo(function ThreadRowItem(props: ThreadRowProps) 
   });
   const showPill = Boolean(pill && !(thread.is_dm && pill.icon === 'message' && pill.text === 'ЛС'));
   const placeLabel = formatPlaceBadge({ ...thread, kind: thread.channel_type });
-  const previewLabel = cleanPreview && thread.last_is_me && !cleanPreview.startsWith('Вы:') ? `Вы: ${cleanPreview}` : cleanPreview;
+  const previewLabel = cleanPreview && isDm && thread.last_is_me && !cleanPreview.startsWith('Вы:') ? `Вы: ${cleanPreview}` : cleanPreview;
   return (
     <div className={`rail-row rail-row-grid thread-item rail-row--${mode}${selected ? ' thread-item-active' : ''}`} data-row-key={thread.id} data-sidebar-mode={mode} data-has-focus={thread.focus_post_id ? 'true' : undefined} style={{ minHeight: hasRowOverride ? 'var(--sidebar-row-h)' : `${spec.height}px` }}>
       <button type="button" className="rail-row__open" aria-current={selected} onClick={() => onSelect(thread.id)}>
-        <RowTitlePreview title={title} preview={previewLabel} previewLines={spec.previewLines} />
+        <RowTitlePreview avatar={<Avatar userId={thread.peer_user_id || thread.author_id || undefined} displayName={isDm ? peerName : (displayPeerName(thread.author_name) || title)} fallbackName={isDm ? 'Личная переписка' : title} size={24} />} title={title} preview={previewLabel} previewLines={spec.previewLines} />
         <RowMetaFooter rowId={thread.id} placeLabel={placeLabel} placeTestId={`thread-row-place-${thread.id}`}
           pillNode={showPill && pill ? <span className={pill.cls} title={pill.title}><span className={`status-dot status-dot--${pill.tone}`} aria-hidden="true" /><PillIconView icon={pill.icon} /><span>{pill.text}</span></span> : null}
-          timeLabel={timestamp?.label} timeDateTime={timestamp?.dateTime} unread={unread} />
+          replyCount={thread.reply_count} timeLabel={timestamp?.label} timeDateTime={timestamp?.dateTime} unread={unread} />
       </button>
       <div className="rail-row__actions">
         <RowNotifyToggles rowKey={thread.id} notifyEnabled={rowNotify.notifyEnabled} soundEnabled={rowNotify.soundEnabled} onToggleNotify={rowNotify.toggleNotify} onToggleSound={rowNotify.toggleSound} />

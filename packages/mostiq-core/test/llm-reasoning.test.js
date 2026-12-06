@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_GLOBAL_REASONING_EFFORT,
+  REASONING_MODES,
+  isEffortUnsupportedError,
   normalizeReasoningEffort,
   normalizeStoredSearchEffort,
   resolveEffectiveReasoningEffort,
@@ -13,15 +15,21 @@ import {
   createDeadlineBudget,
 } from '../src/llm-reasoning.js';
 
-test('normalizeReasoningEffort: none->off, invalid->off, strict fallback respected', () => {
-  assert.equal(DEFAULT_GLOBAL_REASONING_EFFORT, 'minimal');
+test('REASONING_MODES: Cloud.ru off|low|medium|high + auto, legacy minimal нормализуется в low', () => {
+  assert.deepEqual([...REASONING_MODES], ['off', 'low', 'medium', 'high', 'auto']);
+  assert.equal(DEFAULT_GLOBAL_REASONING_EFFORT, 'off');
+});
+
+test('normalizeReasoningEffort: none->off, minimal->low, invalid->off, strict fallback respected', () => {
   assert.equal(normalizeReasoningEffort('none'), 'off');
   assert.equal(normalizeReasoningEffort(' OFF '), 'off');
-  assert.equal(normalizeReasoningEffort('minimal'), 'minimal');
+  assert.equal(normalizeReasoningEffort('minimal'), 'low');
   assert.equal(normalizeReasoningEffort('low'), 'low');
+  assert.equal(normalizeReasoningEffort('medium'), 'medium');
+  assert.equal(normalizeReasoningEffort('HIGH'), 'high');
   assert.equal(normalizeReasoningEffort('auto'), 'auto');
   assert.equal(normalizeReasoningEffort('garbage-value'), 'off');
-  assert.equal(normalizeReasoningEffort(undefined, { fallback: 'minimal' }), 'minimal');
+  assert.equal(normalizeReasoningEffort(undefined, { fallback: 'medium' }), 'medium');
   assert.equal(normalizeStoredSearchEffort(null), null);
   assert.equal(normalizeStoredSearchEffort(''), null);
   assert.equal(normalizeStoredSearchEffort('none'), 'off');
@@ -33,18 +41,26 @@ test('resolveEffectiveReasoningEffort: search=null inherits global; explicit ove
   assert.equal(resolveEffectiveReasoningEffort('auto', null), 'auto');
   assert.equal(resolveEffectiveReasoningEffort('auto', 'off'), 'off');
   assert.equal(toWireReasoningEffort('auto'), undefined);
-  assert.equal(toWireReasoningEffort('off'), 'none');
-  assert.equal(toWireReasoningEffort('minimal'), 'minimal');
-  assert.equal(toWireReasoningEffort('low'), 'low');
+  // Cloud.ru: 'off' уходит как 'off' (не 'none'), legacy 'minimal' -> 'low' (иначе HTTP 422).
+  assert.equal(toWireReasoningEffort('off'), 'off');
+  assert.equal(toWireReasoningEffort('none'), 'off');
+  assert.equal(toWireReasoningEffort('minimal'), 'low');
+  assert.equal(toWireReasoningEffort('low', 'https://foundation-models.api.cloud.ru/v1'), 'low');
+  assert.equal(toWireReasoningEffort('medium'), 'medium');
+  assert.equal(toWireReasoningEffort('high'), 'high');
   assert.equal(isFastReasoningMode('off'), true);
   assert.equal(isFastReasoningMode('minimal'), true);
-  assert.equal(isFastReasoningMode('low'), false);
+  assert.equal(isFastReasoningMode('medium'), false);
   assert.equal(isFastReasoningMode('auto'), false);
 });
 
-test('isEffortHttp400Error rejects non-effort 400 and non-400 statuses', () => {
+test('isEffortHttp400Error: 400 и 422 об reasoning/effort; прочие ошибки и статусы — нет', () => {
   assert.equal(isEffortHttp400Error(400, 'Unsupported parameter: reasoning_effort="none"'), true);
   assert.equal(isEffortHttp400Error(400, 'Invalid reasoning effort level'), true);
+  assert.equal(isEffortHttp400Error(422, '{"detail":[{"msg":"Input should be off, low, medium or high","loc":["body","reasoning_effort"],"type":"invalid"}]}'), true);
+  assert.equal(isEffortHttp400Error('422', 'unknown reasoning_effort value minimal'), true);
+  assert.equal(isEffortUnsupportedError, isEffortHttp400Error);
+  assert.equal(isEffortHttp400Error(422, 'Unprocessable: messages must not be empty'), false);
   assert.equal(isEffortHttp400Error(400, 'Unsupported parameter: response_format'), false);
   assert.equal(isEffortHttp400Error(400, 'Context length exceeded'), false);
   assert.equal(isEffortHttp400Error(401, 'Unsupported reasoning_effort'), false);

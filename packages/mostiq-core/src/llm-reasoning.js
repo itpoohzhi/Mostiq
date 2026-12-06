@@ -1,7 +1,8 @@
 // Единый SSOT режимов размышлений LLM, retry-кэша 400 и санитизации секретов.
 
-export const REASONING_MODES = Object.freeze(['off', 'minimal', 'low', 'auto']);
-export const DEFAULT_GLOBAL_REASONING_EFFORT = 'minimal';
+// Cloud.ru принимает off|low|medium|high; legacy 'minimal' даёт HTTP 422 и нормализуется в 'low'.
+export const REASONING_MODES = Object.freeze(['off', 'low', 'medium', 'high', 'auto']);
+export const DEFAULT_GLOBAL_REASONING_EFFORT = 'off';
 export const DEFAULT_SEARCH_ASSIST_TIMEOUT_MS = 8000;
 export const DEFAULT_ENRICH_TIMEOUT_MS = 60000;
 export const EFFORT_STRIP_TTL_MS = 10 * 60 * 1000;
@@ -11,7 +12,8 @@ export function normalizeReasoningEffort(raw, { fallback = 'off' } = {}) {
   const val = String(raw).trim().toLowerCase();
   if (!val) return fallback;
   if (val === 'none' || val === 'off') return 'off';
-  if (val === 'minimal' || val === 'low' || val === 'auto') return val;
+  if (val === 'minimal') return 'low';
+  if (val === 'low' || val === 'medium' || val === 'high' || val === 'auto') return val;
   return 'off';
 }
 
@@ -26,26 +28,28 @@ export function resolveEffectiveReasoningEffort(globalEffort, searchEffort = nul
   return normalizeReasoningEffort(globalEffort, { fallback: DEFAULT_GLOBAL_REASONING_EFFORT });
 }
 
-export function toWireReasoningEffort(mode) {
+// Cloud.ru получает 'off', LiteLLM/GigaGateway — 'none'; 'auto' не отправляется.
+export function toWireReasoningEffort(mode, baseUrl = '') {
   const norm = normalizeReasoningEffort(mode, { fallback: 'off' });
-  if (norm === 'auto') return undefined;
-  if (norm === 'off') return 'none';
-  return norm;
+  if (norm === 'off' && /gigagateway|\/litellm(\/|$)/i.test(String(baseUrl || ''))) return 'none';
+  return norm === 'auto' ? undefined : norm;
 }
 
 export function isFastReasoningMode(mode) {
   const norm = normalizeReasoningEffort(mode, { fallback: 'off' });
-  return norm === 'off' || norm === 'minimal';
+  return norm === 'off' || norm === 'low';
 }
 
-// Ретрай со снятием reasoning_effort допустим только при HTTP 400 об ошибке именно reasoning/effort.
+// Ретрай со снятием reasoning_effort допустим только при HTTP 400/422 об ошибке именно reasoning/effort.
 export function isEffortHttp400Error(status, bodyText = '') {
-  if (Number(status) !== 400) return false;
+  const code = Number(status);
+  if (code !== 400 && code !== 422) return false;
   const text = String(bodyText || '');
   const mentionsEffort = /reasoning[_ ]?effort|\beffort\b|reasoning/i.test(text);
-  const mentionsUnsupported = /unsupported|unknown\s+param|unrecognized|invalid|not\s+supported/i.test(text);
+  const mentionsUnsupported = /unsupported|unknown|unrecognized|invalid|not\s+supported|literal_error|input\s+should\s+be|not\s+allowed/i.test(text);
   return mentionsEffort && mentionsUnsupported;
 }
+export const isEffortUnsupportedError = isEffortHttp400Error;
 
 export function createEffortStripCache({ ttlMs = EFFORT_STRIP_TTL_MS, now = Date.now } = {}) {
   const store = new Map();

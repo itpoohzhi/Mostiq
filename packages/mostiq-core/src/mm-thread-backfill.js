@@ -14,10 +14,16 @@ function readEpoch(db) {
 function cleanPostProps(p) {
   const rawProps = p.props && typeof p.props === 'object' && !Array.isArray(p.props) ? p.props : {};
   const rootId = str(p.root_id);
+  const fromWebhook = rawProps.from_webhook === true || rawProps.from_webhook === 'true';
+  const isBot = rawProps.is_bot === true || rawProps.is_bot === 'true';
   return {
     ...(typeof rawProps.reply_to_post_id === 'string' && rawProps.reply_to_post_id ? { reply_to_post_id: rawProps.reply_to_post_id } : {}),
     ...(rootId ? { root_id: rootId } : {}),
     ...(Array.isArray(rawProps.attachments) ? { attachments: rawProps.attachments } : {}),
+    ...(fromWebhook ? { from_webhook: true } : {}),
+    ...(isBot ? { is_bot: true } : {}),
+    ...(typeof rawProps.override_username === 'string' && rawProps.override_username.trim() ? { override_username: rawProps.override_username.trim() } : {}),
+    ...(typeof rawProps.override_icon_url === 'string' && rawProps.override_icon_url.trim() ? { override_icon_url: rawProps.override_icon_url.trim() } : {}),
   };
 }
 
@@ -53,7 +59,6 @@ function ingestThreadPosts(db, posts, stmts, rootId, state) {
       state.nextSeq += 1;
       state.inserted += 1;
       added += 1;
-      try { stmts.insFts.run(p.id, tid, msgLower); } catch { /* fts optional */ }
     }
     if (tid === rootId) state.maxCreateAt = Math.max(state.maxCreateAt, num(p.create_at, 0));
     if (p.id === rootId && num(p.reply_count, 0) > 0) {
@@ -78,9 +83,7 @@ export async function backfillThreadFromMm(db, threadId, {
     insPost: db.prepare(`INSERT INTO posts(seq,id,thread_id,channel_id,user_id,create_at,update_at,message,message_lower,type,props_json,file_ids_json,is_burst,burst_id)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0,NULL)
       ON CONFLICT(id) DO UPDATE SET props_json=excluded.props_json, file_ids_json=excluded.file_ids_json,
-      message=excluded.message, message_lower=excluded.message_lower, update_at=MAX(posts.update_at, excluded.update_at)`),
-    insFts: db.prepare('INSERT OR IGNORE INTO posts_fts(post_id,thread_id,message_lower) VALUES(?,?,?)'),
-  };
+      message=excluded.message, message_lower=excluded.message_lower, update_at=MAX(posts.update_at, excluded.update_at)`),  };
   while (page < maxPages && state.totalFetched < maxPosts && (Date.now() - startedAt) < deadlineMs) {
     if (startEpoch !== readEpoch(db)) return { ok: false, stale: true, reason: 'STALE_SESSION_EPOCH', inserted: state.inserted };
     const qs = cursorPostId ? `?perPage=60&fromPost=${encodeURIComponent(cursorPostId)}` : '?perPage=60';

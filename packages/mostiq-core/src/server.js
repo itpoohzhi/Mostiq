@@ -4,7 +4,9 @@ import { timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createHandlers, matchRoute } from './api.js';
+import { createReadStateHandlers } from './api-read-state.js';
 import { createIndexerService } from './indexer.js';
+import { bootIndexer } from './indexer-boot.js';
 import { createLlmClient } from './llm.js';
 import { getLlmMonitor, getLlmStatusSnapshot } from './llm-status.js';
 import { MmRealtimeClient } from './mm-realtime.js';
@@ -18,25 +20,13 @@ const SSE_PATHS = new Set(['/events/stream', '/api/v1/events/stream']);
 const MAX_BODY_BYTES = 1024 * 1024;
 const LOOPBACK_HOSTS = ['127.0.0.1', 'localhost', '::1'];
 
+// Паритет с apps/desktop/src/api/client.ts (SSE_EVENT_TYPES): тот же набор и порядок; проверяет sse-event-types.test.ts.
 export const SSE_EVENT_TYPES = [
-  'hello',
-  'search.visited',
-  'passport.updated',
-  'passport.enriched',
-  'triage.updated',
-  'mute.created',
-  'mute.undone',
-  'settings.updated',
-  'notification.created',
-  'notification.action',
-  'posts.created',
-  'thread_updated',
-  'reaction.updated',
-  'channel_viewed',
-  'mm.realtime.status',
-  'llm.status',
-  'indexer.status',
-  'chat.updated',
+  'hello', 'search.visited', 'passport.updated', 'passport.enriched', 'triage.updated',
+  'mute.created', 'mute.undone', 'settings.updated', 'ui.settings.updated', 'ui.workspace.updated',
+  'notification.created', 'notification.action', 'posts.created', 'thread_updated', 'threads.updated', 'channels.updated',
+  'reaction.updated', 'channel_viewed', 'mm.realtime.status', 'mm.session.updated', 'mm.synced', 'core.ready',
+  'crt.updated', 'crt.refreshed', 'llm.status', 'indexer.status', 'index.progress', 'chat.updated',
 ];
 
 export function isAuthorized(req, token) {
@@ -140,6 +130,7 @@ function wrapHealthHandler(baseHealth, deps) {
       ...res,
       body: {
         ...res.body,
+        index_progress: deps.indexer?.getProgress?.() ?? null,
         mm_write_policy: hasIpcSecret ? 'confirmed_ipc_only' : 'ipc_required',
         mm_ws_status: ws ? ws.status : 'stopped',
         llm_available: Boolean(llm.llm_available),
@@ -186,6 +177,8 @@ export function createCoreServer({
   if (!str(token)) throw fail(400, 'TOKEN_REQUIRED', 'Нужен Bearer-токен');
   const clients = new Set();
   const emit = (type, payload) => {
+    // Шина → индексатор: mm.synced / реконнект WS / обновление сессии будят Worker (UX-v18 REQ-04).
+    try { indexer?.onBusEvent?.(type, payload); } catch { /* индексатор не должен ломать SSE */ }
     for (const client of clients) {
       try { writeEvent(client.res, type, payload); } catch { clients.delete(client); }
     }
@@ -209,7 +202,7 @@ export function createCoreServer({
     mmSendFetch, llmModelsFetch, fetchImpl, mmRealtime, indexer,
   };
   deps.llmMonitor = llmMonitor || getLlmMonitor(deps);
-  const handlers = createHandlers(deps);
+  const handlers = { ...createHandlers(deps), ...createReadStateHandlers(deps) }; // watermark-прочтение (UX-v19 REQ-05)
   handlers.health = wrapHealthHandler(handlers.health, deps);
   const server = http.createServer((req, res) => {
     handleRequest(req, res, { handlers, token, clients, deps }).catch((err) => {
@@ -236,11 +229,13 @@ export async function startServer({
     const hasCustomLlmClient = Boolean(llmClient);
     const client = llmClient || createLlmClient({ env });
     const resolvedFetch = fetchImpl || globalThis.fetch;
-    const indexer = createIndexerService({ db, dataDir: dir, fetchImpl: resolvedFetch, now });
+    const indexer = createIndexerService({ db, dataDir: dir, dbFile: db.location?.() ?? null, fetchImpl: resolvedFetch, now });
+    let closed = false;
     const core = createCoreServer({
       db, dataDir: dir, token: resolvedToken, llmClient: client, hasCustomLlmClient, env, now,
       consentVerifier, mmSendFetch, llmModelsFetch, fetchImpl: resolvedFetch, indexer,
     });
+    indexer.setEmitter?.(core.emit);
     const { server, emit, emitNotificationCreated, clients, deps } = core;
     const mmRealtime = new MmRealtimeClient({ db, dataDir: dir, WebSocketImpl, syncFn, emit, emitNotificationCreated, now });
     deps.mmRealtime = mmRealtime;
@@ -249,19 +244,29 @@ export async function startServer({
       server.listen(num(port, 0), '127.0.0.1', resolve);
     });
     const actualPort = server.address().port;
-    indexer.start();
     const skipAutoProbe = env.MM_DISABLE_STARTUP_LLM_PROBE === '1'
       || (Boolean(process.env.NODE_TEST_CONTEXT) && !llmModelsFetch && !fetchImpl);
     if (!skipAutoProbe) void deps.llmMonitor?.probe?.().catch(() => {});
-    void restoreMmSession(db, dir, { fetchImpl }).then(async (sess) => {
-      if (sess?.has_session) await (syncFn ? syncFn(db, dir, { fetchImpl }) : syncMmReadOnly(db, dir, { fetchImpl })).catch(() => {});
+    // Порядок старта (без setTimeout-гонки): restoreMmSession → indexer.start() → sync → realtime; Worker просыпается по wake.
+    void (async () => {
+      let sess = null;
+      const started = await bootIndexer({
+        restoreSession: async () => { sess = await restoreMmSession(db, dir, { fetchImpl }); },
+        start: () => indexer.start(), wake: (reason) => indexer.wake(reason), isClosed: () => closed,
+      });
+      if (!started || closed) return;
+      if (sess?.has_session) {
+        await (syncFn ? syncFn(db, dir, { fetchImpl }) : syncMmReadOnly(db, dir, { fetchImpl })).catch(() => {});
+        indexer.wake('mm.synced');
+      }
       await mmRealtime.start().catch(() => {});
-    }).catch(() => {});
+    })().catch(() => {});
     return {
       server, emit, emitNotificationCreated, clients, mmRealtime, llmMonitor: deps.llmMonitor, indexer,
       token: resolvedToken, dataDir: dir, port: actualPort,
       url: `http://127.0.0.1:${actualPort}`,
       async close() {
+        closed = true;
         mmRealtime.stop();
         deps.llmMonitor?.stop?.();
         await indexer.stop();

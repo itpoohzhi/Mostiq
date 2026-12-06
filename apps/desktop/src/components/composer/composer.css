@@ -4,7 +4,28 @@
   gap: var(--space-1);
   border-top: 1px solid var(--border-subtle);
   padding: var(--space-2) var(--space-3);
-  background: var(--surface-primary);
+  background-color: var(--surface-primary);
+}
+.composer-shell.ice-composer {
+  margin: var(--space-1) var(--space-2) var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--accent-primary) 28%, var(--border-default));
+  border-radius: 18px;
+  background-color: color-mix(in srgb, var(--surface-raised) 84%, var(--accent-soft-bg));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-primary) 14%, transparent), var(--shadow-raised);
+  gap: var(--space-1);
+}
+.composer-shell.ice-composer:focus-within {
+  border-color: color-mix(in srgb, var(--accent-primary) 58%, var(--border-focus));
+  box-shadow: var(--shadow-focus), var(--shadow-raised);
+}
+.composer-shell.ice-composer .draft-composer__input,
+.composer-shell.ice-composer .draft-composer__input:focus,
+.composer-shell.ice-composer .draft-composer__input:focus-visible {
+  background: transparent;
+  border: 0;
+  outline: none;
+  box-shadow: none;
 }
 .composer-reply-chip {
   display: inline-flex;
@@ -38,14 +59,19 @@
 .composer-toolbar {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 6px;
+  padding: 4px 2px;
+  min-height: 40px;
   flex-wrap: wrap;
 }
 .composer-tool-btn {
-  width: 28px;
-  height: 28px;
-  min-height: 28px;
-  padding: 0;
+  min-width: 36px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 6px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1;
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
@@ -67,6 +93,10 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
+}
+.composer-actions-right {
+  margin-left: auto;
+  gap: var(--space-2);
 }
 .composer-link-popover {
   display: flex;

@@ -1,12 +1,12 @@
+import { normalizeThreadIdentity } from './threadIdentity';
 import { apiFetch } from './client';
+import { normalizeAuthorFields } from './authorFields';
 import { resolveUnreadCount } from '../lib/unreadCount';
 import type {
   ChannelCategory, ChannelSummary, ExplainResult, MeInfo, Passport,
   TabKey, ThreadDetail, ThreadMessage, ThreadPassport, ThreadSummary,
 } from './types';
-
 const enc = encodeURIComponent;
-
 function list<T>(payload: unknown, keys: string[]): T[] {
   if (Array.isArray(payload)) return payload as T[];
   const record = (payload ?? {}) as Record<string, unknown>;
@@ -18,13 +18,13 @@ function list<T>(payload: unknown, keys: string[]): T[] {
 
 function unwrap<T>(payload: unknown, key: string): T {
   const record = (payload ?? {}) as Record<string, unknown>;
-  return record[key] && typeof record[key] === 'object'
-    ? record[key] as T
-    : payload as T;
+  return record[key] && typeof record[key] === 'object' ? record[key] as T : payload as T;
 }
 
 function normalizeSummary(value: Record<string, unknown>): ThreadSummary {
   return {
+    ...normalizeThreadIdentity(value),
+    passport_title: typeof value.passport_title === 'string' ? value.passport_title : null,
     id: String(value.id ?? value.thread_id ?? ''),
     title: String(value.title ?? value.thread_id ?? 'Без названия'),
     channel_id: value.channel_id ? String(value.channel_id) : null,
@@ -56,28 +56,29 @@ function normalizeSummary(value: Record<string, unknown>): ThreadSummary {
   };
 }
 
-function normalizeMessage(value: Record<string, unknown>): ThreadMessage {
+export function normalizeMessage(value: Record<string, unknown>): ThreadMessage {
   const props = value.props;
   return {
     id: String(value.id ?? ''),
     user_id: value.user_id ? String(value.user_id) : undefined,
     is_me: value.is_me === true ? true : value.is_me === false ? false : value.user_id === 'me' ? true : null,
     seq: value.seq == null ? undefined : Number(value.seq),
-    author: String(value.author ?? value.author_name ?? value.user_id ?? 'Участник'),
+    ...normalizeAuthorFields(value),
     text: String(value.text ?? value.message ?? ''),
     ts: Number(value.ts ?? value.create_at ?? 0),
     root_id: value.root_id == null ? undefined : String(value.root_id),
-    props: props && typeof props === 'object' && !Array.isArray(props)
-      ? props as Record<string, unknown>
-      : undefined,
-    file_ids: Array.isArray(value.file_ids)
-      ? value.file_ids.filter((id): id is string => typeof id === 'string')
-      : undefined,
+    reply_count: value.reply_count == null ? undefined : Number(value.reply_count),
+    thread_participants: Array.isArray(value.thread_participants) ? value.thread_participants as ThreadMessage['thread_participants'] : undefined,
+    props: props && typeof props === 'object' && !Array.isArray(props) ? props as Record<string, unknown> : undefined,
+    file_ids: Array.isArray(value.file_ids) ? value.file_ids.filter((id): id is string => typeof id === 'string') : undefined,
     reply_to_post_id: value.reply_to_post_id == null ? undefined : String(value.reply_to_post_id),
     reply_to_author: value.reply_to_author == null ? undefined : String(value.reply_to_author),
     reply_to_excerpt: value.reply_to_excerpt == null ? undefined : String(value.reply_to_excerpt),
     reply_to_missing: value.reply_to_missing == null ? undefined : Boolean(value.reply_to_missing),
     reactions: Array.isArray(value.reactions) ? value.reactions as ThreadMessage['reactions'] : undefined,
+    webhook: value.webhook && typeof value.webhook === 'object' && !Array.isArray(value.webhook) ? value.webhook as ThreadMessage['webhook'] : undefined,
+    collapsed_count: value.collapsed_count == null ? undefined : Number(value.collapsed_count),
+    collapsed_items: Array.isArray(value.collapsed_items) ? value.collapsed_items as ThreadMessage['collapsed_items'] : undefined,
   };
 }
 
@@ -119,10 +120,12 @@ export interface InboxPage {
 }
 
 export async function fetchInbox(
-  tab: TabKey = 'needs_reply',
-  options: { offset?: number; limit?: number; teamId?: string; signal?: AbortSignal } = {},
+  tab: TabKey = 'mentions',
+  options: { offset?: number; limit?: number; teamId?: string; source?: 'local' | 'crt'; crtTab?: 'all' | 'unreads' | 'favorites'; signal?: AbortSignal } = {},
 ): Promise<InboxPage> {
   const params = new URLSearchParams({ tab });
+  if (options.source) params.set('source', options.source);
+  if (options.crtTab) params.set('crt_tab', options.crtTab);
   const offset = Math.max(0, Math.floor(options.offset ?? 0));
   if (offset > 0) params.set('offset', String(offset));
   if (options.limit != null && options.limit > 0) params.set('limit', String(Math.floor(options.limit)));
@@ -140,15 +143,13 @@ export async function fetchInbox(
   if ('counters' in record || 'generated_at' in record) return { threads, ...paging };
 
   const hasCustomTabs = threads.some((t) => t.muted || t.pinned || Boolean(t.mentions_count));
-  if (!hasCustomTabs && tab !== 'muted' && tab !== 'pinned' && tab !== 'mentions') {
+  if (!hasCustomTabs && tab !== 'pinned' && tab !== 'mentions') {
     return { threads, ...paging };
   }
   const filtered = threads.filter((thread) => {
-    if (tab === 'muted') return thread.muted;
     if (thread.muted) return false;
     if (tab === 'pinned') return thread.pinned || thread.triage_status === 'pinned';
     if (tab === 'mentions') return thread.triage_status === 'mention' || Boolean(thread.mentions_count);
-    if (tab === 'needs_reply') return ['needs_reply', 'new', 'inbox'].includes(thread.triage_status ?? '');
     return true;
   });
   return { threads: filtered, ...paging };
@@ -215,39 +216,19 @@ export async function fetchThread(
 }
 
 export async function fetchPassport(id: string): Promise<Passport> {
-  const raw = await apiFetch<unknown>(`/threads/${enc(id)}/passport`);
-  return normalizePassport(
-    unwrap<Record<string, unknown>>(raw, 'passport'),
-  ) as Passport;
+  return normalizePassport(unwrap<Record<string, unknown>>(await apiFetch<unknown>(`/threads/${enc(id)}/passport`), 'passport')) as Passport;
 }
 
-export async function updatePassport(
-  id: string,
-  patch: Partial<ThreadPassport>,
-): Promise<ThreadPassport> {
-  const raw = await apiFetch<unknown>(`/threads/${enc(id)}/passport`, {
-    method: 'PATCH',
-    body: patch,
-  });
-  return unwrap<ThreadPassport>(raw, 'passport');
+export async function updatePassport(id: string, patch: Partial<ThreadPassport>): Promise<ThreadPassport> {
+  return unwrap<ThreadPassport>(await apiFetch<unknown>(`/threads/${enc(id)}/passport`, { method: 'PATCH', body: patch }), 'passport');
 }
 
 export async function enrichThreadPassport(id: string): Promise<ThreadPassport> {
-  const raw = await apiFetch<unknown>(`/threads/${enc(id)}/passport/enrich`, {
-    method: 'POST',
-    body: {},
-  });
-  return unwrap<ThreadPassport>(raw, 'passport');
+  return unwrap<ThreadPassport>(await apiFetch<unknown>(`/threads/${enc(id)}/passport/enrich`, { method: 'POST', body: {} }), 'passport');
 }
 
-export function setTriage(
-  id: string,
-  action: string,
-): Promise<{ ok: boolean }> {
-  return apiFetch(`/threads/${enc(id)}/triage`, {
-    method: 'POST',
-    body: { action },
-  });
+export function setTriage(id: string, action: string): Promise<{ ok: boolean }> {
+  return apiFetch(`/threads/${enc(id)}/triage`, { method: 'POST', body: { action } });
 }
 
 export async function explainThread(id: string): Promise<ExplainResult> {
@@ -294,3 +275,10 @@ export async function fetchChannelThreads(channelId: string): Promise<{ threads:
   return { threads: list<Record<string, unknown>>(raw, ['items', 'threads']).map(normalizeSummary) };
 }
 export * from './mmRealtime';
+
+export const markChannelViewed = (channelId: string) =>
+  apiFetch<{ ok?: boolean }>(`/channels/${enc(channelId)}/view`, { method: 'POST', body: {} });
+export const fetchPresenceMe = () => apiFetch<import('./chatTypes').MyPresenceResponse>('/presence/me');
+export const setCustomStatus = ({ clear, ...payload }: { emoji?: string; text?: string; clear?: boolean }) =>
+  apiFetch<import('./chatTypes').MyPresenceResponse>('/presence/me/custom', { method: clear ? 'DELETE' : 'PUT', body: payload });
+export { sendChatMessageAsync } from './batch2';

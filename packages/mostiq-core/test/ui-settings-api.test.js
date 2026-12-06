@@ -66,7 +66,8 @@ test('GET schema=2 возвращает полный v2 DTO на readOnly snapsh
     theme: DEFAULT_PRESET_ID,
     appearance: {
       sidebar_mode: 'compact', feed_style: 'bubbles', density: 'cozy',
-      bubble_radius: 'soft', bubble_tails: false, contrast: 'normal', overrides: {},
+      bubble_radius: 'soft', bubble_tails: false, contrast: 'normal',
+      message_layout: 'compact_slack', bot_collapse: true, wallpaper_mode: 'gray', overrides: {},
     },
   });
   assert.deepEqual(res.body.capabilities, {

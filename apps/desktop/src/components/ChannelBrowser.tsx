@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { api, type ChannelCategory, type ChannelSummary, type ThreadSummary } from '../api';
+import { markChannelViewed, api, type ChannelCategory, type ChannelSummary, type ThreadSummary } from '../api';
 import { useDraftIndex } from '../hooks/useDraftIndex';
 import { useRailFilter } from '../hooks/useRailFilter';
 import { getActiveTeamIdSnapshot, subscribeActiveTeam } from '../lib/activeTeam';
 import { filterChannelTree, filterThreadsList } from '../lib/railFilter';
 import { clearThreadUnreadInList } from '../lib/threadView';
+import { forgetChannelView, markChannelViewedOnce } from '../api/readState';
+import { useReadStateEvents } from '../hooks/useMarkViewed';
 import { formatChannelName } from './nav/ChannelRows';
 import { ChannelBrowserStates } from './nav/ChannelBrowserStates';
 import { ChannelCrumbHeader } from './nav/ChannelCrumbHeader';
@@ -23,6 +25,8 @@ export interface ChannelBrowserProps {
   renderChannelMenu?: (channel: ChannelSummary) => ReactNode; renderTopicMenu?: (topic: ThreadSummary) => ReactNode;
   onNotice?: (message: string) => void; onShowTechDetails?: (channel: ChannelSummary) => void;
   openDmRequest?: { channelId: string; nonce: number } | null;
+  /** Внешний счётчик перезагрузки (useThreadSession.reloadKey): бейджи обновляются без «бумеранга». */
+  reloadKey?: number;
 }
 
 const COLLAPSE_STORAGE_KEY = 'mostiq_collapsed_categories_v1';
@@ -66,7 +70,7 @@ function useChannelBrowserData(activeChannel: ChannelSummary | null, activeTeamI
   return { channels, channelsLoaded, categories, topics, topicsReady, clearTopicUnread, loading, error };
 }
 
-export default function ChannelBrowser({ selectedThreadId, onSelectThread, onSelectChannel, mmUrl, renderChannelMenu, renderTopicMenu, onReload, onNotice, onShowTechDetails, openDmRequest }: ChannelBrowserProps) {
+export default function ChannelBrowser({ selectedThreadId, onSelectThread, onSelectChannel, mmUrl, renderChannelMenu, renderTopicMenu, onReload, onNotice, onShowTechDetails, openDmRequest, reloadKey = 0 }: ChannelBrowserProps) {
   const activeTeamId = useSyncExternalStore(subscribeActiveTeam, getActiveTeamIdSnapshot, () => '');
   const [activeChannel, setActiveChannel] = useState<ChannelSummary | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -75,6 +79,8 @@ export default function ChannelBrowser({ selectedThreadId, onSelectThread, onSel
   const filter = useRailFilter();
   const { channels, channelsLoaded, categories, topics, topicsReady, clearTopicUnread, loading, error } = useChannelBrowserData(activeChannel, activeTeamId, reloadNonce);
   const handleRowReload = useCallback(() => { setReloadNonce((n) => n + 1); onReload?.(); }, [onReload]);
+  useReadStateEvents(useCallback(() => setReloadNonce((n) => n + 1), [])); // SSE channels/threads.updated → свежие бейджи
+  useEffect(() => { if (reloadKey > 0) setReloadNonce((n) => n + 1); }, [reloadKey]);
   const channelSyncState = deriveChannelSyncState({ activeTeamId, channels, channelsLoaded, error });
   const sync = useTeamChannelSync({ activeTeamId, state: channelSyncState, onReloadChannels: handleRowReload });
   const bannerSyncState = deriveChannelSyncState({ activeTeamId, channels, channelsLoaded, error, truncated: sync.truncated, teamSynced: sync.teamSynced });
@@ -116,8 +122,8 @@ export default function ChannelBrowser({ selectedThreadId, onSelectThread, onSel
   }, [collapsedMap, filteredTree.derivedExpandedIds]);
   const filteredTopics = useMemo(() => filterThreadsList(topics, filter.query), [topics, filter.query]);
 
-  const selectChannel = (ch: ChannelSummary) => { filter.clear(); setActiveChannel(ch); onSelectChannel?.(ch); };
-  const goBack = () => { filter.clear(); setActiveChannel(null); };
+  const selectChannel = (ch: ChannelSummary) => { filter.clear(); setActiveChannel(ch); onSelectChannel?.(ch); void markChannelViewedOnce(ch.id).then(handleRowReload).catch(() => undefined); };
+  const goBack = () => { if (activeChannel) { forgetChannelView(activeChannel.id); void markChannelViewed(activeChannel.id).then(handleRowReload).catch(() => undefined); } filter.clear(); setActiveChannel(null); };
   const selectTopic = (id: string) => { clearTopicUnread(id); onSelectThread(id); };
 
   return (

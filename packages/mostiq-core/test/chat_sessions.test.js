@@ -25,7 +25,7 @@ test('per-thread и per-DM изоляция сессий, keyset-чтение и
   const ctx = testDb();
   t.after(ctx.close);
 
-  assert.throws(() => getOrCreateChatSession(ctx.db, { scopeKind: 'channel', scopeId: 'c1' }), (e) => e.status === 400 && e.code === 'INVALID_CHAT_SCOPE_KIND');
+  assert.throws(() => getOrCreateChatSession(ctx.db, { scopeKind: 'invalid', scopeId: 'c1' }), (e) => e.status === 400 && e.code === 'INVALID_CHAT_SCOPE_KIND');
 
   const sThread = getOrCreateChatSession(ctx.db, { scopeKind: 'thread', scopeId: 'p1', channelId: 'c_dev', now: T0 });
   const sThreadSame = getOrCreateChatSession(ctx.db, { scopeKind: 'thread', scopeId: 'p1', channelId: 'c_dev', now: T0 + 1 });
@@ -158,10 +158,10 @@ test('search_local_posts находит «где я давал сроки» и �
   assert.equal(unsafeUrl.result.items[0].ref, 'p_deadlines123456789012345/p_deadlines123456789012345');
 });
 
-test('redactSecrets, wrapUntrustedContent, allowlist ровно 2 tools и <= 16 KiB лимит', (t) => {
+test('redactSecrets, wrapUntrustedContent, allowlist ровно 3 tools и <= 16 KiB лимит', (t) => {
   const ctx = testDb();
   t.after(ctx.close);
-  assert.deepEqual(CHAT_TOOLS, ['search_local_posts', 'get_local_thread']);
+  assert.deepEqual(CHAT_TOOLS, ['search_local_posts', 'get_local_thread', 'get_local_channel_posts']);
 
   const dirty = 'Authorization: Bearer sec.tok.99 sk-secret123456 MMAUTHTOKEN=mm_987 key=my_secret_key Cookie: sid=abc; x=1 https://bob:pw@mm.ru/a';
   const clean = redactSecrets(dirty);

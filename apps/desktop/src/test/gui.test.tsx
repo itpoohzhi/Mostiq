@@ -36,8 +36,8 @@ describe('T-GUI: Workspace geometry, center search & side-panel passport persist
     fireEvent.change(searchInput, { target: { value: 'релиз' } });
     await waitFor(() => expect(within(center as HTMLElement).getAllByTestId('search-group')).toHaveLength(2));
 
-    fireEvent.click(within(sidePanel).getByRole('tab', { name: 'Настройки' }));
-    expect(screen.getByTestId('settings-panel')).toBeTruthy();
+    fireEvent.click(within(sidePanel).getByRole('tab', { name: 'Чат с моделью' }));
+    expect(screen.getByTestId('thread-chat-panel')).toBeTruthy();
 
     fireEvent.click(within(sidePanel).getByRole('tab', { name: 'Паспорт' }));
     expect(screen.getByTestId('passport-panel')).toBeTruthy();

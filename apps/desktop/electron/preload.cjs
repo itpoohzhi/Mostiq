@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 const CH = Object.freeze({
   request: 'mm:request',
+  requestBinary: 'mm:request-binary',
   status: 'mm:status',
   toast: 'mm:toast',
   event: 'mm:event',
@@ -15,6 +16,9 @@ const CH = Object.freeze({
   mmConfirmSend: 'mm:confirm-send',
   mmReaction: 'mm:reaction',
   setMyStatus: 'mostiq:set-status',
+  setCustomStatus: 'mostiq:set-custom-status',
+  toggleFavorite: 'mostiq:toggle-favorite',
+  moveChannelCategory: 'mostiq:move-channel-category',
 });
 
 function normalizeInit(init) {
@@ -33,20 +37,23 @@ function subscribe(callback) {
   return () => ipcRenderer.removeListener(CH.event, listener);
 }
 
-// AD-001: в Main уходит ТОЛЬКО { thread_id, text }; доверенные метки канала/получателя
+// AD-001: в Main уходят только идентификаторы цели и текст; доверенные метки канала/получателя
 // вычисляет ядро по SQLite (POST /mm/send/prepare), секреты рендереру недоступны.
 function sendPayload(payload) {
   const source = payload && typeof payload === 'object' ? payload : {};
   const threadId = String(source.thread_id || '').slice(0, 128);
+  const replyToPostId = String(source.reply_to_post_id || '').slice(0, 128);
+  const text = String(source.text || '').slice(0, 16000);
   if (threadId) {
-    return { thread_id: threadId, text: String(source.text || '').slice(0, 16000) };
+    return { thread_id: threadId, ...(replyToPostId ? { reply_to_post_id: replyToPostId } : {}), text };
   }
   const channelId = String(source.channel_id || '').slice(0, 128);
   const rootId = String(source.root_id || '').slice(0, 128);
   return {
     ...(channelId ? { channel_id: channelId } : {}),
     ...(rootId ? { root_id: rootId } : {}),
-    text: String(source.text || '').slice(0, 16000),
+    ...(replyToPostId ? { reply_to_post_id: replyToPostId } : {}),
+    text,
   };
 }
 
@@ -63,6 +70,24 @@ function safeToast(payload) {
   return {
     title: String((payload && payload.title) || 'Mostiq').slice(0, 120),
     body: String((payload && payload.body) || '').slice(0, 400),
+  };
+}
+
+function customStatusPayload(p) {
+  const s = p && typeof p === 'object' ? p : {};
+  return {
+    text: String(s.text ?? '').slice(0, 100), emoji: String(s.emoji ?? '').slice(0, 64),
+    ...(s.duration ? { duration: String(s.duration).slice(0, 32) } : {}),
+    ...(s.expires_at ? { expires_at: s.expires_at } : {}), clear: Boolean(s.clear),
+  };
+}
+function sidebarPayload(p) {
+  const s = p && typeof p === 'object' ? p : {};
+  return {
+    channelId: String(s.channelId ?? s.channel_id ?? '').slice(0, 64), teamId: String(s.teamId ?? s.team_id ?? '').slice(0, 64),
+    ...(s.favorite !== undefined ? { favorite: Boolean(s.favorite) } : {}),
+    ...(s.categoryId !== undefined || s.category_id !== undefined ? { categoryId: String(s.categoryId ?? s.category_id ?? '').slice(0, 64) } : {}),
+    ...(s.displayName !== undefined || s.display_name !== undefined ? { displayName: String(s.displayName ?? s.display_name ?? '').slice(0, 64) } : {}),
   };
 }
 
@@ -93,9 +118,13 @@ contextBridge.exposeInMainWorld('mostiq', {
   mmReaction(payload) {
     return ipcRenderer.invoke(CH.mmReaction, reactionPayload(payload));
   },
-  setMyStatus(status) {
-    return ipcRenderer.invoke(CH.setMyStatus, { status });
+  setMyStatus(status, options) {
+    const dndEnd = options && typeof options === 'object' ? Number(options.dnd_end_time) : 0;
+    return ipcRenderer.invoke(CH.setMyStatus, { status, ...(Number.isFinite(dndEnd) && dndEnd > 0 ? { dnd_end_time: Math.trunc(dndEnd) } : {}) });
   },
+  setCustomStatus(payload) { return ipcRenderer.invoke(CH.setCustomStatus, customStatusPayload(payload)); },
+  toggleFavorite(payload) { return ipcRenderer.invoke(CH.toggleFavorite, sidebarPayload({ ...payload, favorite: Boolean(payload?.favorite) })); },
+  moveChannelCategory(payload) { return ipcRenderer.invoke(CH.moveChannelCategory, sidebarPayload(payload)); },
   onCoreEvent: subscribe,
 });
 
@@ -110,6 +139,9 @@ contextBridge.exposeInMainWorld('desktopApi', {
 contextBridge.exposeInMainWorld('mmApi', {
   request(path, init) {
     return ipcRenderer.invoke(CH.request, { path: String(path || ''), ...normalizeInit(init) });
+  },
+  requestBinary(path) {
+    return ipcRenderer.invoke(CH.requestBinary, { path: String(path || '') });
   },
   status() {
     return ipcRenderer.invoke(CH.status);

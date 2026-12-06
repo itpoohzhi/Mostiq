@@ -16,7 +16,9 @@
   "scripts": {
     "test": "npm run test:core",
     "test:core": "node --test packages/mostiq-core/test/*.test.js",
-    "test:core:watch": "node --test --watch packages/mostiq-core/test/*.test.js"
+    "test:core:watch": "node --test --watch packages/mostiq-core/test/*.test.js",
+    "check:invariants": "node scripts/check-invariants.mjs",
+    "ui:smoke": "node apps/desktop/electron/test/ui-smoke.mjs"
   },
   "dependencies": {},
   "devDependencies": {}

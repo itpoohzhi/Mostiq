@@ -147,5 +147,19 @@ export function createPresenceService({ db, dataDir, fetchImpl = globalThis.fetc
     return { ok: true, status, ...(custom === undefined ? {} : { custom_status: custom }) };
   }
 
-  return { getPresence, setMyStatus, clearCache: () => { cacheEpoch += 1; cache.clear(); inflight.clear(); userEpoch.clear(); } };
+  async function getMyStatus() {
+    const meId = str(readMeUserId(db));
+    if (!meId || !dataDir || !getMmSession(db, dataDir).has_session) return { user_id: meId, status: 'offline', custom_status: null };
+    return (await getPresence([meId]))[0];
+  }
+  async function setMyCustomStatus({ customStatus } = {}) {
+    const meId = str(readMeUserId(db));
+    if (!meId) throw fail(401, 'MM_USER_UNKNOWN', 'Неизвестен текущий пользователь Mattermost');
+    const payload = customStatus === null ? null : buildCustomStatusPayload(customStatus, { now: clock });
+    if (customStatus !== null && !payload) throw fail(400, 'INVALID_CUSTOM_STATUS', 'Нужен непустой customStatus');
+    try { await mmRequest(connection(), payload === null ? 'DELETE' : 'PUT', '/api/v4/users/me/status/custom', payload ?? undefined); }
+    finally { userEpoch.set(meId, (userEpoch.get(meId) || 0) + 1); cache.delete(meId); inflight.delete(meId); }
+    return { ok: true, user_id: meId, custom_status: payload };
+  }
+  return { getPresence, getMyStatus, setMyStatus, setMyCustomStatus, clearCache: () => { cacheEpoch += 1; cache.clear(); inflight.clear(); userEpoch.clear(); } };
 }

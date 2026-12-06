@@ -1,4 +1,5 @@
 import type { CoreEvent, CoreStatus, MmBridge, RequestOptions } from './types';
+import type { IndexProgress } from './realtimeTypes';
 
 async function httpRequest<T>(path: string, init?: RequestOptions): Promise<T> {
   const response = await fetch(`/api/v1${path}`, {
@@ -15,12 +16,13 @@ async function httpRequest<T>(path: string, init?: RequestOptions): Promise<T> {
   return (text ? JSON.parse(text) : null) as T;
 }
 
-const SSE_EVENT_TYPES = [
+// Паритет с packages/mostiq-core/src/server.js (SSE_EVENT_TYPES): тот же набор и порядок; проверяет sse-event-types.test.ts.
+export const SSE_EVENT_TYPES = [
   'hello', 'search.visited', 'passport.updated', 'passport.enriched', 'triage.updated',
   'mute.created', 'mute.undone', 'settings.updated', 'ui.settings.updated', 'ui.workspace.updated',
-  'notification.created', 'notification.action', 'posts.created', 'thread_updated', 'threads.updated',
+  'notification.created', 'notification.action', 'posts.created', 'thread_updated', 'threads.updated', 'channels.updated',
   'reaction.updated', 'channel_viewed', 'mm.realtime.status', 'mm.session.updated', 'mm.synced', 'core.ready',
-  'crt.updated', 'llm.status', 'indexer.status', 'chat.updated',
+  'crt.updated', 'crt.refreshed', 'llm.status', 'indexer.status', 'index.progress', 'chat.updated',
 ] as const;
 
 const sseListeners = new Set<(event: CoreEvent) => void>();
@@ -65,6 +67,7 @@ function httpBridge(): MmBridge {
         ok?: boolean;
         port?: number;
         data_dir?: string;
+        index_progress?: IndexProgress | null;
       }>('/health');
 
       return {
@@ -73,6 +76,7 @@ function httpBridge(): MmBridge {
         pid: null,
         dataDir: String(health.data_dir ?? ''),
         restarts: 0,
+        index_progress: health.index_progress ?? null,
       };
     },
     onEvent: subscribeSharedSse,

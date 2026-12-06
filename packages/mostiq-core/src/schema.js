@@ -2,6 +2,8 @@
 // SCHEMA_SQL — базовый DDL (v1); колонки и таблицы v2 добавляет migrations.js (идемпотентно).
 import { migrateV1ToV2 } from './migrations.js';
 import { applySchemaV3 } from './schema-v3.js';
+import { applySchemaV4 } from './schema-v4.js';
+import { applyLocalReadAt } from './schema-local-read-at.js';
 
 export const SCHEMA_VERSION = '3';
 
@@ -19,6 +21,7 @@ CREATE TABLE IF NOT EXISTS users (
   nickname TEXT NOT NULL DEFAULT '',
   display_name TEXT NOT NULL DEFAULT '',
   is_me INTEGER NOT NULL DEFAULT 0,
+  is_bot INTEGER NOT NULL DEFAULT 0,
   raw_json TEXT NOT NULL DEFAULT '{}',
   updated_at INTEGER NOT NULL DEFAULT 0
 );
@@ -93,6 +96,8 @@ CREATE TABLE IF NOT EXISTS posts (
 );
 CREATE INDEX IF NOT EXISTS posts_thread_time ON posts(thread_id, create_at, seq);
 CREATE INDEX IF NOT EXISTS posts_time ON posts(create_at DESC);
+CREATE INDEX IF NOT EXISTS posts_time_id_idx ON posts(create_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS posts_user_time_id_idx ON posts(user_id, create_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS posts_burst ON posts(burst_id);
 
 CREATE VIRTUAL TABLE IF NOT EXISTS posts_fts USING fts5(
@@ -182,5 +187,7 @@ export function migrate(db) {
   if (!threadColumns.has('explicit_unfollow')) {
     db.exec('ALTER TABLE threads ADD COLUMN explicit_unfollow INTEGER NOT NULL DEFAULT 0');
   }
+  applySchemaV4(db); // posts_fts 1:1 на триггерах (UX-v18 REQ-04)
+  applyLocalReadAt(db); // local_read_at + разовый backfill (UX-v19 REQ-05)
   return SCHEMA_VERSION;
 }
