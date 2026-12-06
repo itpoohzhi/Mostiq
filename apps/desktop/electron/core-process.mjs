@@ -1,6 +1,14 @@
 // Супервизор локального Core: запуск, мониторинг, рестарт с backoff. Без Electron.
 import { spawn as nodeSpawn } from 'node:child_process';
 
+export function stripProxyEnv(rawEnv) {
+  const env = { ...rawEnv };
+  if (rawEnv.MOSTIQ_KEEP_PROXY !== '1') {
+    for (const key of ['HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy', 'ALL_PROXY', 'all_proxy', 'NODE_USE_ENV_PROXY']) delete env[key];
+  }
+  return env;
+}
+
 export function createCoreSupervisor(options = {}) {
   const {
     entry,
@@ -39,7 +47,7 @@ export function createCoreSupervisor(options = {}) {
     if (stopping || child) return status();
     state = 'starting';
     child = spawnImpl(execPath, [entry], {
-      env: { ...env, ELECTRON_RUN_AS_NODE: '1' },
+      env: { ...stripProxyEnv(env), ELECTRON_RUN_AS_NODE: '1' },
       cwd,
       stdio: ['ignore', 'pipe', 'pipe'],
     });

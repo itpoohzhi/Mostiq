@@ -14,6 +14,7 @@ export type { ChannelSettings };
 const noopThemeChange = () => {};
 const GIGAGATEWAY_PRESET = LLM_PRESETS.find((p) => p.url.includes('gigagateway')) ?? LLM_PRESETS[0];
 interface Props {
+  initialSection?: 'custom-menus' | null;
   threadId: string | null; channelId: string | null; channelName: string;
   onChannelUpdated?: (settings: ChannelSettings) => void;
   theme?: UiThemeInput; themeStatusText?: string | null; onThemeChange?: (next: UiTheme) => void;
@@ -164,13 +165,13 @@ export default function SettingsPanel(props: Props) {
   return (
     <section className="settings-panel" data-testid="settings-panel" data-llm-available={llmAvailable}>
       <SettingsAccordion title="Внешний вид" testId="appearance-accordion"><AppearanceSection theme={normalizeTheme(uiSettings?.theme ?? theme ?? DEFAULT_UI_THEME)} appearance={activeAppearance} onAppearanceChange={uiSettings?.updateAppearance ?? props.onUpdateAppearance} onSetOverride={activeSetOverride} overridesEnabled={overridesEnabled} statusText={uiSettings?.statusText ?? themeStatusText ?? null} degradedLegacyCore={activeDegraded} onResetToPreset={uiSettings?.resetToPreset ?? props.onResetToPreset} onChange={onPreset} overridesSlot={activeAppearance && activeSetOverride ? <OverrideEditor overrides={activeAppearance.overrides} onSetOverride={activeSetOverride} overridesEnabled={overridesEnabled} disabled={activeDegraded} saving={activeSaving} errorText={activeErr} /> : null} /></SettingsAccordion>
+      <SettingsAccordion title="Меню ссылок" testId="custom-menus-accordion" defaultOpen={props.initialSection === 'custom-menus'}><CustomMenusSection /></SettingsAccordion>
       {error && <p role="alert" className="error">{error}</p>}
       <SettingsAccordion title="Mattermost (Read-Only + OTP)" testId="mm-connection-accordion"><MmConnectionSection session={mmSession} syncMsg={mmSyncMsg} onUrlChange={(mm_url) => setMmSession((p) => ({ ...p, mm_url }))} onLogin={onLogin} onSync={onSync} onLogout={onLogout} /></SettingsAccordion>
       <SettingsAccordion title="Канал" testId="channel-accordion"><ChannelSection channel={safeChannel} onToggle={updateChannel} onDetectAlerts={detectAlerts} /></SettingsAccordion>
       <SettingsAccordion title="Политика уведомлений" testId="policy-accordion"><PolicySection policy={policy} onChange={updatePolicy} /></SettingsAccordion>
       <SettingsAccordion title="Anti-Noise & Replay" testId="anti-noise-accordion"><AntiNoiseSection threadId={threadId} channelName={channelName} run={run} /></SettingsAccordion>
       <SettingsAccordion title="LLM (GigaChat / Cloud.ru)" testId="llm-accordion"><LlmSection llm={llm} tokenDraft={tokenDraft} availableModels={availableModels} testResult={testResult} onChange={(patch) => setLlm((p) => ({ ...p, ...patch }))} onTokenChange={setTokenDraft} onSave={saveLlm} onTest={testLlm} /></SettingsAccordion>
-      <SettingsAccordion title="Меню ссылок" testId="custom-menus-accordion"><CustomMenusSection /></SettingsAccordion>
       <IndexerAndHomeSettings llmAvailable={llmAvailable} onNotice={setTestResult} />
     </section>
   );

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { UpdateState } from '../api/customMenuTypes';
 import './update-banner.css';
 
@@ -7,6 +7,30 @@ export default function UpdateBanner() {
   const [token, setToken] = useState('');
   const [pending, setPending] = useState(false);
   const bridge = window.mostiqDesktop;
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const locked = pending || state.status === 'downloading';
+  const silentBackground = !state.manual && ['up_to_date', 'needs_token', 'error'].includes(state.status);
+  const visible = Boolean(bridge) && !['idle', 'busy'].includes(state.status) && !silentBackground;
+  useEffect(() => {
+    if (!visible) return;
+    const previous = document.activeElement as HTMLElement | null;
+    dialogRef.current?.focus();
+    return () => previous?.focus();
+  }, [visible]);
+  useEffect(() => {
+    if (!visible) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (!locked) setState({ status: 'idle' }); }
+      if (event.key !== 'Tab') return;
+      const controls = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)') ?? []);
+      const first = controls[0], last = controls.at(-1);
+      if (!first) { event.preventDefault(); return; }
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === dialogRef.current)) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && (document.activeElement === last || document.activeElement === dialogRef.current)) { event.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
+  }, [visible, locked]);
   useEffect(() => {
     if (!bridge) return;
     const off = [bridge.onUpdateStatus(setState), bridge.onUpdateReady(setState),
@@ -19,18 +43,28 @@ export default function UpdateBanner() {
     try { setState(await action()); } catch { setState({ status: 'error', manual: true, errorMessage: 'Не удалось проверить или загрузить обновление' }); }
     finally { setPending(false); }
   };
-  const silentOffline = state.status === 'error' && state.manual !== true && state.errorCode === 'network_offline';
-  if (!bridge || state.status === 'idle' || state.status === 'busy' || (state.status === 'up_to_date' && !state.manual) || silentOffline) return null;
-  return <footer className="update-banner" data-testid="update-banner" aria-label="Обновление приложения">
-    <span role="status" aria-live="polite">{state.status === 'available' ? `Доступна версия ${state.version}`
-      : state.status === 'downloading' ? `Загрузка ${state.version}: ${state.percent ?? 0}%`
-      : state.status === 'ready' ? `Версия ${state.version} готова`
-      : state.status === 'needs_token' ? (state.errorMessage || 'Для обновлений нужен токен GitLab')
-      : state.status === 'up_to_date' ? 'Установлена последняя версия'
-      : (state.errorMessage || 'Не удалось проверить или загрузить обновление')}</span>
-    <div className="update-banner-actions">
-      {state.status === 'available' && <button disabled={pending} onClick={() => void run(() => bridge.downloadUpdate())}>Скачать</button>}
-      {state.status === 'ready' && <button data-testid="update-banner-install" disabled={pending} onClick={() => {
+  if (!bridge || !visible) return null;
+  const close = () => { if (!locked) setState({ status: 'idle' }); };
+  const title = state.status === 'available' ? 'Доступно обновление'
+    : state.status === 'downloading' ? 'Загрузка обновления'
+    : state.status === 'ready' ? 'Обновление готово'
+    : state.status === 'needs_token' ? 'Нужен токен GitLab'
+    : state.status === 'error' ? 'Ошибка обновления' : 'Обновление Giga MostIQ';
+  return <div className="update-modal-backdrop" data-testid="update-banner" onClick={close}>
+    <div ref={dialogRef} tabIndex={-1} className="update-modal" role="dialog" aria-modal="true" aria-label="Обновление Giga MostIQ" onClick={(event) => event.stopPropagation()}>
+    <header className="update-modal-header"><h2>{title}</h2><button aria-label="Закрыть обновление" disabled={locked} onClick={close}>×</button></header>
+    <p role="status" aria-live="polite">{state.status === 'available' ? `Доступна версия ${state.version}. Обновить сейчас?`
+      : state.status === 'downloading' ? `Загрузка версии ${state.version}: ${state.percent ?? 0}%`
+      : state.status === 'ready' ? `Версия ${state.version} загружена и проверена.`
+      : state.status === 'needs_token' ? (state.errorMessage || 'Для доступа к релизам нужен токен GitLab')
+      : state.status === 'up_to_date' ? 'У вас установлена последняя версия'
+      : (state.errorMessage || 'Не удалось проверить или загрузить обновление')}
+    </p>
+    {state.status === 'downloading' && <progress aria-label="Загрузка обновления" value={state.percent ?? 0} max={100} />}
+    <div className="update-modal-actions">
+      {state.status === 'up_to_date' && <button data-testid="update-modal-ok" onClick={close}>ОК</button>}
+      {state.status === 'available' && <button className="update-modal-primary" data-testid="update-modal-download" disabled={pending} onClick={() => void run(() => bridge.downloadUpdate())}>Обновить</button>}
+      {state.status === 'ready' && <button className="update-modal-primary" data-testid="update-banner-install" disabled={pending} onClick={() => {
         setPending(true);
         void bridge.installUpdate().then((result) => {
           if (!result.ok) setState({ status: 'error', manual: true, errorMessage: 'Не удалось запустить установку обновления' });
@@ -45,7 +79,8 @@ export default function UpdateBanner() {
         <button data-testid="update-banner-glab-import" disabled={pending} onClick={() => void run(() => bridge.setGitlabToken({ fromGlab: true }))}>Импортировать из glab</button>
       </>}
       {state.status === 'error' && <button disabled={pending} onClick={() => void run(() => bridge.checkUpdate({ manual: true }))}>Повторить</button>}
-      <button aria-label="Скрыть обновление" disabled={pending} onClick={() => setState({ status: 'idle' })}>×</button>
+      {['available', 'ready', 'needs_token', 'error'].includes(state.status) && <button disabled={locked} onClick={close}>{['available', 'ready'].includes(state.status) ? 'Позже' : 'Закрыть'}</button>}
     </div>
-  </footer>;
+    </div>
+  </div>;
 }

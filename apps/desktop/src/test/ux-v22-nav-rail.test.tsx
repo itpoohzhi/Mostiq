@@ -52,20 +52,20 @@ describe('UX-v22 REQ-03 & REQ-04: ToDo и детерминированная л�
     expect(screen.queryByTestId('nav-tab-todo-badge')).toBeNull();
   });
 
-  it('REQ-04: Лента и Поиск скрывают левую панель; Каналы идемпотентны при повторном клике', async () => {
+  it('REQ-04: Лента и Поиск сохраняют список; Каналы идемпотентны при повторном клике', async () => {
     render((installMockBridge(), <App />));
     await screen.findByTestId('slim-thread-header');
     expect(screen.getByTestId('pane-splitter-left')).toBeTruthy();
 
     fireEvent.click(screen.getByTestId('nav-tab-feed'));
-    expect(screen.queryByTestId('pane-splitter-left')).toBeNull();
-    expect(document.querySelector('.thread-list')).toBeNull();
+    expect(screen.getByTestId('pane-splitter-left')).toBeTruthy();
+    expect(document.querySelector('.thread-list')).toBeTruthy();
     expect(screen.queryByTestId('channel-browser')).toBeNull();
 
     fireEvent.click(screen.getByTestId('nav-tab-search'));
     await screen.findByTestId('search-workspace');
-    expect(screen.queryByTestId('pane-splitter-left')).toBeNull();
-    expect(document.querySelector('.thread-list')).toBeNull();
+    expect(screen.getByTestId('pane-splitter-left')).toBeTruthy();
+    expect(document.querySelector('.thread-list')).toBeTruthy();
 
     const channelsBtn = screen.getByTestId('toggle-channels-btn');
     fireEvent.click(channelsBtn);
@@ -76,6 +76,53 @@ describe('UX-v22 REQ-03 & REQ-04: ToDo и детерминированная л�
     fireEvent.click(channelsBtn);
     expect(screen.getByTestId('channel-browser')).toBeTruthy();
     expect(channelsBtn.getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('REQ-04: Каналы → Лента/Поиск сохраняют каналы, выбор открывает канал в центре', async () => {
+    installMockBridge();
+    render(<App />);
+    await screen.findByTestId('slim-thread-header');
+    fireEvent.click(screen.getByTestId('toggle-channels-btn'));
+    await screen.findByTestId('channel-item-ch-1');
+    for (const tab of ['feed', 'search']) {
+      fireEvent.click(screen.getByTestId(`nav-tab-${tab}`));
+      expect(screen.getByTestId('pane-splitter-left')).toBeTruthy();
+      expect(screen.getByTestId('channel-browser')).toBeTruthy();
+      fireEvent.click(await screen.findByTestId('channel-item-ch-1'));
+      await screen.findByTestId('channel-feed-panel');
+      expect(screen.getByTestId('toggle-channels-btn').getAttribute('aria-selected')).toBe('true');
+      expect(screen.queryByTestId('search-workspace')).toBeNull();
+      fireEvent.click(screen.getByTestId('channels-back-btn'));
+    }
+  });
+
+  it('REQ-04: @Упоминания → Поиск сохраняет треды, выбор открывает тред в центре', async () => {
+    installMockBridge();
+    render(<App />);
+    await screen.findByTestId('slim-thread-header');
+    fireEvent.click(screen.getByTestId('nav-tab-mentions'));
+    fireEvent.click(screen.getByTestId('nav-tab-search'));
+    await screen.findByTestId('search-workspace');
+    expect(screen.getByTestId('pane-splitter-left')).toBeTruthy();
+    const list = document.querySelector('.thread-list') as HTMLElement;
+    expect(list).toBeTruthy();
+    fireEvent.click(within(list).getByText('Релиз SDK 2.0'));
+    await screen.findByTestId('slim-thread-header');
+    expect(screen.queryByTestId('search-workspace')).toBeNull();
+    expect(screen.getByTestId('nav-tab-mentions').getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('REQ-04: ToDo остаётся в левой панели Ленты и Поиска', async () => {
+    installMockBridge();
+    render(<App />);
+    await screen.findByTestId('slim-thread-header');
+    fireEvent.click(screen.getByTestId('nav-tab-todo'));
+    await screen.findByTestId('todo-list');
+    for (const tab of ['feed', 'search']) {
+      fireEvent.click(screen.getByTestId(`nav-tab-${tab}`));
+      expect(screen.getByTestId('pane-splitter-left')).toBeTruthy();
+      expect(screen.getByTestId('todo-list')).toBeTruthy();
+    }
   });
 
   it('REQ-04: быстрые переключения не допускают гонок, показывают скелетон и не утекают CRT emptyReason', async () => {
@@ -133,7 +180,7 @@ describe('UX-v22 REQ-03 & REQ-04: ToDo и детерминированная л�
     fireEvent.click(screen.getByTestId('toggle-channels-btn'));
     await screen.findByTestId('channel-browser');
     fireEvent.click(screen.getByTestId('nav-tab-feed'));
-    expect(screen.queryByTestId('channel-browser')).toBeNull();
+    expect(screen.getByTestId('channel-browser')).toBeTruthy();
     expect(activeRequested).toBe(true);
   });
 

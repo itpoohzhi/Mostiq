@@ -34,6 +34,7 @@ export interface UpdateState {
 }
 
 export interface MostiqDesktopBridge {
+  onOpenCustomMenus?(fn: () => void): () => void;
   checkUpdate(options?: { manual?: boolean }): Promise<UpdateState>;
   downloadUpdate(): Promise<UpdateState>;
   installUpdate(): Promise<{ ok: boolean; fallbackFinder?: boolean }>;

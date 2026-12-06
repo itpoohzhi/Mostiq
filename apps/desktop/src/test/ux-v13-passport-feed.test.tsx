@@ -144,7 +144,7 @@ describe('UX-v13 Wave 3 (REQ-01..REQ-10)', () => {
     await waitFor(() => expect(screen.getByTestId('msg-dot-menu-p1')).toBeTruthy());
   });
 
-  it('REQ-03 (UX-v22 REQ-04): переключение в Ленту в App скрывает устаревший левый столбец', async () => {
+  it('REQ-03 (UX-v22.1): переключение в Ленту в App сохраняет левый столбец', async () => {
     const mock = installMockBridge();
     const origReq = window.mmApi!.request;
     window.mmApi!.request = async <T,>(path: string, init?: { method?: string; body?: unknown }): Promise<T> => {
@@ -156,8 +156,8 @@ describe('UX-v13 Wave 3 (REQ-01..REQ-10)', () => {
     await waitFor(() => expect(container.querySelector('.rail-pane')).toBeTruthy());
     fireEvent.click(screen.getByTestId('nav-tab-feed'));
     await waitFor(() => expect(screen.getByLabelText('Общая лента')).toBeTruthy());
-    expect(container.querySelector('.rail-pane')).toBeNull();
-    expect(screen.getByTestId('workspace-shell').style.gridTemplateColumns).toContain('minmax(0, 1fr)');
+    expect(container.querySelector('.rail-pane')).toBeTruthy();
+    expect(screen.getByTestId('pane-splitter-left')).toBeTruthy();
     expect(mock.state.threads.length).toBeGreaterThan(0);
   });
 
