@@ -4,7 +4,7 @@ import { seededDb, T0 } from './helpers.js';
 import { upsertMmPost, normalizeMmPost } from '../src/mm-post-upsert.js';
 import { buildNotificationDto, dropUnclosedMarkers } from '../src/notification-dto.js';
 import { emitNotification } from '../src/notifications.js';
-import { buildReplyMetaIndex, resolvePostActor } from '../src/reply-meta.js';
+import { buildReplyMetaIndex, extractWebhookMeta, resolvePostActor } from '../src/reply-meta.js';
 import { mapPost, buildInbox } from '../src/inbox.js';
 import { sendChatMessage } from '../src/chat-service.js';
 import { startAsyncChatTurn, getActiveTurn } from '../src/chat-async-runner.js';
@@ -19,7 +19,8 @@ test('UX-v15: фактический актор сохраняется в пос
   assert.equal(JSON.parse(norm.props_json).from_bot, true);
   assert.equal(resolvePostActor(norm, 'Owner'), 'Deploy bot');
   assert.equal(resolvePostActor({ ...raw, props: { ...raw.props, override_username: 'Override' } }, 'Owner'), 'Override');
-  assert.equal(resolvePostActor({ props: { from_bot: true } }, 'Owner'), 'Бот');
+  assert.equal(resolvePostActor({ props: { from_bot: true } }, ''), 'Бот');
+  assert.equal(resolvePostActor({ props: { from_bot: true } }, 'CI Bot'), 'CI Bot');
   upsertMmPost(ctx.db, raw);
   assert.equal(mapPost({ ...norm, author: 'Owner' }).author, 'Deploy bot');
   const meta = buildReplyMetaIndex([norm, { id: 'reply', props: { reply_to_post_id: raw.id } }],
@@ -32,6 +33,43 @@ test('UX-v15: фактический актор сохраняется в пос
   assert.equal(item.author_name, 'Deploy bot'); assert.equal(item.is_bot, true);
   const dm = emitNotification(ctx.db, { threadId: 'p6', channelId: 'c_dm', postId: 'p6', userId: 'u_anna' }, { now: T0 + 4_000_000 }).event;
   assert.equal(dm.peer_name, 'Анна Иванова'); assert.equal(dm.channel_name, dm.peer_name);
+});
+
+test('F-001: человек не может подменить имя через поля вебхука', (t) => {
+  const ctx = seededDb(); t.after(ctx.close);
+  const humanPost = { id: 'human-override', channel_id: 'c_dev', user_id: 'u_anna', create_at: T0 + 2_000_000,
+    message: 'Обычное сообщение', props: { override_username: 'CEO', attachments: [{ author_name: 'CEO' }] } };
+  assert.equal(resolvePostActor(humanPost, 'Анна Иванова'), 'Анна Иванова');
+  assert.equal(extractWebhookMeta(humanPost).override_username, null);
+  assert.equal(extractWebhookMeta(humanPost).is_bot, false);
+  const mapped = mapPost({ ...normalizeMmPost(humanPost), author_name: 'Анна Иванова' });
+  assert.equal(mapped.author, 'Анна Иванова');
+  const dto = buildNotificationDto({ ...humanPost, author_name: mapped.author });
+  assert.equal(dto.author_name, 'Анна Иванова');
+  assert.doesNotMatch(dto.title, /CEO/);
+  upsertMmPost(ctx.db, humanPost);
+  const event = emitNotification(ctx.db, { threadId: humanPost.id, channelId: humanPost.channel_id,
+    postId: humanPost.id, userId: humanPost.user_id }, { now: T0 + 3_000_000 }).event;
+  assert.equal(event.author_name, 'Анна Иванова');
+  assert.doesNotMatch(event.title, /CEO/);
+});
+
+test('F-017: бот без явного имени сохраняет display_name', (t) => {
+  const ctx = seededDb(); t.after(ctx.close);
+  const user = { id: 'u_bob', is_bot: 1, display_name: 'CI Bot' };
+  ctx.db.prepare('UPDATE users SET is_bot = ?, display_name = ? WHERE id = ?').run(user.is_bot, user.display_name, user.id);
+  for (const [i, props] of [{ is_bot: true }, { from_bot: true }].entries()) {
+    const post = { id: `ci-bot-${i}`, channel_id: 'c_dev', user_id: user.id, user,
+      create_at: T0 + 2_000_000 + i, message: 'Deployment', props };
+    assert.equal(extractWebhookMeta(post).override_username, null);
+    assert.equal(resolvePostActor(post, user.display_name), 'CI Bot');
+    assert.equal(mapPost({ ...normalizeMmPost(post), author_name: user.display_name }).author, 'CI Bot');
+    upsertMmPost(ctx.db, post);
+    const event = emitNotification(ctx.db, { threadId: post.id, channelId: post.channel_id,
+      postId: post.id, userId: user.id }, { now: T0 + 3_000_000 + i }).event;
+    assert.equal(event.author_name, 'CI Bot');
+    assert.equal(event.is_bot, true);
+  }
 });
 
 test('UX-v15: бот без безопасной иконки никогда не загружает аватар владельца', async () => {
