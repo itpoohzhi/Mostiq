@@ -8,6 +8,8 @@ import { isIP } from 'node:net';
 import tls from 'node:tls';
 import { fail, str, num } from './util.js';
 
+export const GITLAB_HOST = 'gl.eye.sbdv.ru';
+// Политика разрешает /v1/embeddings и /v1/models на проверенном LLM base URL.
 export const GIGAGATEWAY_HOST = 'gigagateway.eye.salute.ru';
 
 function loadTrustedCaPool({ includeRuCa = false } = {}) {
@@ -188,7 +190,7 @@ function pinnedFetch(url, pinnedIp, init, signal, onActivity) {
     return callback(null, pinnedIp, family);
   };
   return new Promise((resolve, reject) => {
-    const ca = url.protocol === 'https:' ? loadTrustedCaPool({ includeRuCa: isGigaGatewayUrl(url.toString()) }) : null;
+    const ca = url.protocol === 'https:' ? loadTrustedCaPool({ includeRuCa: isGigaGatewayUrl(url.toString()) || url.hostname === GITLAB_HOST }) : null;
     const agent = url.protocol === 'https:'
       ? new https.Agent({ keepAlive: false, ...(ca ? { ca } : {}) })
       : new http.Agent({ keepAlive: false });

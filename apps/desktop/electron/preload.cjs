@@ -164,3 +164,23 @@ contextBridge.exposeInMainWorld('mmApi', {
   },
   onEvent: subscribe,
 });
+
+const updateSubscription = (channel, listener) => {
+  if (typeof listener !== 'function') throw new TypeError('Требуется обработчик');
+  const handler = (_event, payload) => listener(payload);
+  ipcRenderer.on(channel, handler);
+  return () => ipcRenderer.removeListener(channel, handler);
+};
+contextBridge.exposeInMainWorld('mostiqDesktop', Object.freeze({
+  checkUpdate: () => ipcRenderer.invoke('update:check'),
+  downloadUpdate: () => ipcRenderer.invoke('update:download'),
+  installUpdate: () => ipcRenderer.invoke('update:install'),
+  setGitlabToken: (payload) => {
+    if (!payload || typeof payload !== 'object' ||
+      !(typeof payload.token === 'string' || payload.fromGlab === true)) return Promise.reject(new TypeError('Некорректный токен'));
+    return ipcRenderer.invoke('update:set-token', payload.fromGlab === true ? { fromGlab: true } : { token: payload.token });
+  },
+  onUpdateStatus: (listener) => updateSubscription('update:status', listener),
+  onUpdateProgress: (listener) => updateSubscription('update:progress', listener),
+  onUpdateReady: (listener) => updateSubscription('update:ready', listener),
+}));

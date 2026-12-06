@@ -9,6 +9,7 @@ import {
   createBeforeRequestHandler,
   isAllowedNavigation,
 } from './security.mjs';
+import { resolveAppPaths } from './paths.mjs';
 import { buildContextMenuTemplate, sanitizeSelectionText } from './context-menu.mjs';
 import { resolveAppIconPath } from './app-icon-path.mjs';
 
@@ -16,14 +17,14 @@ import { resolveAppIconPath } from './app-icon-path.mjs';
 export { resolveAppIconPath };
 export const DISPLAY_WINDOW_TITLE = 'GIGA MostIQ — МостИк';
 
-export function hardenSession(ses = session.defaultSession, { allowedPorts = [DEFAULT_CORE_PORT] } = {}) {
+export function hardenSession(ses = session.defaultSession, { allowedPorts = [DEFAULT_CORE_PORT], distDir } = {}) {
   ses.setSpellCheckerEnabled(false);
   ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
   ses.setPermissionCheckHandler(() => false);
   // Из рендерера физически невозможен выход за пределы разрешённых loopback-портов.
   ses.webRequest.onBeforeRequest(
     { urls: REQUEST_FILTER_URLS },
-    createBeforeRequestHandler({ allowedPorts }),
+    createBeforeRequestHandler({ allowedPorts, distDir }),
   );
 }
 
@@ -67,7 +68,7 @@ function attachContextMenu(win) {
   });
 }
 
-export function createMainWindow({ appRoot, preloadPath, devServerUrl = '', onClosed }) {
+export function createMainWindow({ appRoot, preloadPath, devServerUrl = '', appPaths = resolveAppPaths({ isPackaged: false, electronDir: path.join(appRoot, 'electron') }), onClosed }) {
   const headlessSmoke = process.env.MOSTIQ_HEADLESS_SMOKE === '1';
   const win = new BrowserWindow({
     title: DISPLAY_WINDOW_TITLE,
@@ -94,7 +95,7 @@ export function createMainWindow({ appRoot, preloadPath, devServerUrl = '', onCl
   enableEditShortcuts(win.webContents);
   attachContextMenu(win);
   if (devServerUrl) win.loadURL(devServerUrl);
-  else win.loadFile(path.join(appRoot, 'dist', 'index.html'));
+  else win.loadFile(appPaths.distIndexHtml);
   if (!headlessSmoke) win.once('ready-to-show', () => win.show());
   win.on('closed', () => {
     if (typeof onClosed === 'function') onClosed();
