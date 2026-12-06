@@ -1,6 +1,6 @@
 {
   "name": "@mostiq/desktop",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "description": "Mostiq desktop client (Electron 39 + React 19 + Vite 6 + TS)",

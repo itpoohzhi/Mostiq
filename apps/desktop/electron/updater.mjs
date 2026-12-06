@@ -10,6 +10,10 @@ import { pathToFileURL } from 'node:url';
 import { validateUpdateApp, installUpdate } from './updater-install.mjs';
 const exec = promisify(execFile);
 const host = 'gl.eye.sbdv.ru';
+export const GLAB_TOKEN_ARGS = ['config', 'get', 'token', '--host', host];
+export function resolveGlabBinary(existsSync = fs.existsSync) {
+  return ['/opt/homebrew/bin/glab', '/usr/local/bin/glab'].find((candidate) => existsSync(candidate)) || 'glab';
+}
 export function compareVersions(a, b) {
   const parse = (v) => {
     const match = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(v);
@@ -32,7 +36,7 @@ export function safeUpdateUrl(raw) {
     || !url.pathname.startsWith('/api/v4/projects/689/packages/generic/mostiq-macos/')) throw new Error('Запрещён адрес обновления');
   return url;
 }
-export function createUpdater({ app, shell, coreDir, dataDir, emit = () => {} }) {
+export function createUpdater({ app, shell, coreDir, dataDir, emit = () => {}, execImpl = exec, glabBinary }) {
   const dir = path.join(app.getPath('userData'), 'updates');
   const healthPath = path.join(dir, 'launch-health');
   let available = null, ready = null, busy = false;
@@ -128,8 +132,10 @@ export function createUpdater({ app, shell, coreDir, dataDir, emit = () => {} })
   return { check, download,
     async setToken(payload) {
       let token = payload.token;
-      if (payload.fromGlab === true) token = (await exec('glab', ['auth', 'token', '--hostname', host],
-        { shell: false, maxBuffer: 16384 })).stdout.trim();
+      if (payload.fromGlab === true) {
+        const res = await execImpl(glabBinary || resolveGlabBinary(), GLAB_TOKEN_ARGS, { shell: false, maxBuffer: 16384 });
+        token = String(res?.stdout ?? '').trim();
+      }
       if (typeof token !== 'string' || !token.trim() || token.length > 4096 || /[\r\n]/.test(token)) throw new Error('Некорректный токен');
       (await secrets()).writeSecretFile(dataDir, 'gitlab_token', token);
       return check(true);

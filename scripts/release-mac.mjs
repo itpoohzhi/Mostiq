@@ -16,7 +16,8 @@ if (createHash('sha256').update(fs.readFileSync(path.join(out, latest.file))).di
 if (!process.argv.includes('--publish') || process.argv.includes('--dry-run')) {
   console.log(`Dry run: v${latest.version}: ${files.join(', ')}`);
 } else {
-  const token = process.env.GITLAB_TOKEN || execFileSync('glab', ['auth', 'token', '--hostname', 'gl.eye.sbdv.ru'],
+  const glab = ['/opt/homebrew/bin/glab', '/usr/local/bin/glab'].find((p) => fs.existsSync(p)) || 'glab';
+  const token = process.env.GITLAB_TOKEN || execFileSync(glab, ['config', 'get', 'token', '--host', 'gl.eye.sbdv.ru'],
     { shell: false, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
   if (!token || /[\r\n]/.test(token)) throw new Error('Требуется GitLab token');
   const caPath = path.join(os.homedir(), '.config/sber-vpn/ru-trusted-ca.pem');
@@ -37,12 +38,13 @@ if (!process.argv.includes('--publish') || process.argv.includes('--dry-run')) {
     const status = await request('PUT', base + encodeURIComponent(file), fs.readFileSync(path.join(out, file)));
     if (status < 200 || status >= 300) throw new Error(`Загрузка отклонена (${status})`);
   }
-  const release = { name: `Giga MostIQ ${latest.version}`, tag_name: `v${latest.version}`,
+  const release = { name: `Giga MostIQ ${latest.version}`, tag_name: `v${latest.version}`, ref: 'main',
     description: 'Десктопный клиент Mostiq для macOS', assets: { links: files.map((name) => ({ name,
       url: `https://gl.eye.sbdv.ru/api/v4/projects/689/${base}${encodeURIComponent(name)}` })) } };
   let status = await request('POST', 'releases', Buffer.from(JSON.stringify(release)), 'application/json');
   if (status === 409) {
     delete release.tag_name;
+    delete release.ref;
     status = await request('PUT', `releases/v${latest.version}`, Buffer.from(JSON.stringify(release)), 'application/json');
   }
   if (status < 200 || status >= 300) throw new Error(`Релиз отклонён (${status})`);

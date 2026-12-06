@@ -5,9 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { resolveAppPaths } from '../paths.mjs';
 import { buildAppMenu } from '../menu.mjs';
-import { compareVersions, verifySha256, safeUpdateUrl } from '../updater.mjs';
+import { compareVersions, verifySha256, safeUpdateUrl, GLAB_TOKEN_ARGS, resolveGlabBinary, createUpdater } from '../updater.mjs';
 import { buildInstallCommand } from '../updater-install.mjs';
 import { createCoreClient } from '../ipc.mjs';
 import { createBeforeRequestHandler } from '../security.mjs';
@@ -175,4 +176,72 @@ test('updater rollback script matches exact target path with regex metacharacter
     encoding: 'utf8',
   }).trim().split('\n').filter(Boolean);
   assert.deepEqual(matched, ['101', '102']);
+});
+
+test('GLAB_TOKEN_ARGS and resolveGlabBinary prefer macOS Homebrew/usr-local paths', () => {
+  assert.deepEqual(GLAB_TOKEN_ARGS, ['config', 'get', 'token', '--host', 'gl.eye.sbdv.ru']);
+  assert.equal(resolveGlabBinary((p) => p === '/opt/homebrew/bin/glab' || p === '/usr/local/bin/glab'), '/opt/homebrew/bin/glab');
+  assert.equal(resolveGlabBinary((p) => p === '/usr/local/bin/glab'), '/usr/local/bin/glab');
+  assert.equal(resolveGlabBinary(() => false), 'glab');
+});
+
+test('setToken({ fromGlab: true }) stores token silently via GLAB_TOKEN_ARGS and rejects invalid outputs', async (t) => {
+  const https = (await import('node:https')).default;
+  const { PassThrough } = await import('node:stream');
+  const { EventEmitter } = await import('node:events');
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mostiq-glab-test-'));
+  const oldMostiq = process.env.MOSTIQ_GITLAB_TOKEN;
+  const oldGitlab = process.env.GITLAB_TOKEN;
+  delete process.env.MOSTIQ_GITLAB_TOKEN;
+  delete process.env.GITLAB_TOKEN;
+  t.after(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    if (oldMostiq === undefined) delete process.env.MOSTIQ_GITLAB_TOKEN; else process.env.MOSTIQ_GITLAB_TOKEN = oldMostiq;
+    if (oldGitlab === undefined) delete process.env.GITLAB_TOKEN; else process.env.GITLAB_TOKEN = oldGitlab;
+  });
+  const printed = [];
+  for (const method of ['log', 'info', 'warn', 'error']) {
+    t.mock.method(console, method, (...args) => printed.push(args.join(' ')));
+  }
+  const secretValue = 'fixture-glab-secret-value';
+  t.mock.method(https, 'get', (_url, options, callback) => {
+    assert.equal(options.headers['PRIVATE-TOKEN'], secretValue);
+    const req = new EventEmitter(); req.setTimeout = () => req; req.destroy = () => {};
+    queueMicrotask(() => {
+      const res = new PassThrough(); res.statusCode = 200; res.headers = {};
+      callback(res); res.end('[]');
+    });
+    return req;
+  });
+  const calls = [];
+  let stdout = `  ${secretValue}\n`;
+  const updater = createUpdater({
+    app: { getVersion: () => '0.2.1', getPath: () => tmpDir },
+    coreDir: path.join(repoRoot, 'packages/mostiq-core'),
+    dataDir: tmpDir,
+    glabBinary: '/opt/homebrew/bin/glab',
+    execImpl: async (bin, args, opts) => { calls.push({ bin, args, opts }); return { stdout }; },
+  });
+  const result = await updater.setToken({ fromGlab: true });
+  assert.deepEqual(result, { status: 'up_to_date', manual: true });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].bin, '/opt/homebrew/bin/glab');
+  assert.deepEqual(calls[0].args, GLAB_TOKEN_ARGS);
+  assert.equal(calls[0].opts.shell, false);
+  assert.equal(fs.readFileSync(path.join(tmpDir, 'gitlab_token'), 'utf8').trim(), secretValue);
+  assert.equal(printed.some((line) => line.includes(secretValue)), false);
+
+  for (const bad of ['   \n', 'first-line\nsecond-line\n']) {
+    stdout = bad;
+    await assert.rejects(() => updater.setToken({ fromGlab: true }), /Некорректный токен/);
+  }
+});
+
+test('updater and release script do not use glab auth token', () => {
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
+  for (const rel of ['apps/desktop/electron/updater.mjs', 'scripts/release-mac.mjs']) {
+    const src = fs.readFileSync(path.join(repoRoot, rel), 'utf8');
+    assert.equal(/['"]auth['"]\s*,\s*['"]token['"]/.test(src), false, `${rel} must not use auth token`);
+  }
 });
