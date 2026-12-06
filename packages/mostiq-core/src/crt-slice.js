@@ -1,4 +1,5 @@
 // CRT: чтение страницы снапшота с едиными полями ЛС/автора + дедупликация (REQ-01 UX-v11). Только SELECT.
+import { pinsJoin, PIN_SELECT } from './pins-store.js';
 import { readMeUserId } from './identity.js';
 import { dedupeInboxRows } from './inbox-grouping.js';
 import { dmLastPost, threadIdentityFields } from './thread-identity.js';
@@ -30,14 +31,14 @@ function enrichRow(db, row, meId, channels) {
   const ident = threadIdentityFields(db, { t, channel, meId, passport, first, last: dmLast || threadLast, channelLabel: row.resolved_display_name });
   const { root_user_id: _u, passport_title: _p, thread_title: _t, ...rest } = row;
   // Для ЛС имя канала — ФИО собеседника, а не сырой uid1__uid2.
-  return { ...rest, ...ident, channel_name: ident.is_dm ? (ident.peer_name || ident.resolved_display_name) : row.channel_name };
+  return { ...rest, ui_pinned: Boolean(row.ui_pinned), ...ident, channel_name: ident.is_dm ? (ident.peer_name || ident.resolved_display_name) : row.channel_name };
 }
 
 // Один DM-канал = одна строка на весь снапшот (минимальный pos): pos/курсор совпадают с дедуплицированной выдачей.
 export function readSnapshotSlice(db, snapshotId, afterPos, pageLimit) {
   const limit = clampInt(pageLimit, 1, 200, 200);
   const rows = db.prepare(`
-    SELECT s.pos, c.*,
+    SELECT s.pos, c.*, ${PIN_SELECT},
       c.thread_id AS id,
       COALESCE(NULLIF(p.title, ''), NULLIF(t.title, ''), NULLIF(SUBSTR(TRIM(rp.message), 1, 120), ''), c.thread_id) AS title,
       p.title AS passport_title, COALESCE(p.title_locked, 0) AS title_locked, t.title AS thread_title, COALESCE(NULLIF(rp.user_id, ''), NULLIF(t.author_id, '')) AS root_user_id,
@@ -55,7 +56,7 @@ export function readSnapshotSlice(db, snapshotId, afterPos, pageLimit) {
       COALESCE(NULLIF(t.last_post_at, 0), NULLIF(c.last_post_at, 0), s.activity_at) AS last_post_at,
       COALESCE(NULLIF(t.last_post_at, 0), NULLIF(c.last_post_at, 0), s.activity_at) AS last_ts
     FROM crt_page_snapshot s
-    JOIN mm_crt_threads c ON c.thread_id = s.thread_id
+    JOIN mm_crt_threads c ON c.thread_id = s.thread_id${pinsJoin(db, 'thread', 'c.thread_id')}
     LEFT JOIN threads t ON t.id = c.thread_id
     LEFT JOIN channels ch ON ch.id = c.channel_id
     LEFT JOIN thread_passports p ON p.thread_id = c.thread_id

@@ -95,7 +95,8 @@ describe('UX-v21 ToDo UI и меню', () => {
       path.startsWith('/todo') ? todoBridge.request<T>(path, init) : request<T>(path, init)
     );
     render(<App />);
-    await waitFor(() => expect(screen.getByTestId('nav-tab-todo-badge').textContent).toBe('1'));
+    await waitFor(() => expect(screen.getByTestId('nav-tab-todo').textContent).toBe('ToDo'));
+    expect(screen.queryByTestId('nav-tab-todo-badge')).toBeNull();
     fireEvent.click(screen.getByTestId('nav-tab-todo'));
     await screen.findByTestId('todo-item');
     expect(screen.queryByLabelText('Фильтр тредов')).toBeNull();
@@ -110,14 +111,16 @@ describe('UX-v21 ToDo UI и меню', () => {
     expect(screen.getByTestId('todo-list')).toBeTruthy();
     expect(mock.calls.some((c) => /[?&]tab=todo(?:&|$)/.test(c.path))).toBe(false);
     fireEvent.click(screen.getByTestId('todo-item-toggle'));
-    await waitFor(() => expect(screen.queryByTestId('nav-tab-todo-badge')).toBeNull());
+    await waitFor(() => expect(apiRequests.some((r) => r.method === 'PATCH' && r.path === '/todo/todo-1')).toBe(true));
+    expect(screen.getByTestId('nav-tab-todo').textContent).toBe('ToDo');
+    expect(screen.queryByTestId('nav-tab-todo-badge')).toBeNull();
   });
 
-  it('NavTabs: вкладка ToDo с бейджем и normalizeUiTab(pinned) -> todo', () => {
+  it('NavTabs: вкладка ToDo без бейджа и normalizeUiTab(pinned) -> todo', () => {
     expect(normalizeUiTab('pinned')).toBe('todo');
-    render(<NavTabs value="todo" todoCount={3} onChange={vi.fn()} />);
-    expect(screen.getByTestId('nav-tab-todo').textContent).toContain('ToDo');
-    expect(screen.getByTestId('nav-tab-todo-badge').textContent).toBe('3');
+    render(<NavTabs value="todo" onChange={vi.fn()} />);
+    expect(screen.getByTestId('nav-tab-todo').textContent).toBe('ToDo');
+    expect(screen.queryByTestId('nav-tab-todo-badge')).toBeNull();
   });
 
   it('postMenuItems и threadMenuItems: пункт ToDo активен и вызывает /api/v1/todo', async () => {

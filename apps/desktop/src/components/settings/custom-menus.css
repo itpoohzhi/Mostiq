@@ -1,0 +1,91 @@
+.custom-menus {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.custom-menus__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.custom-menus__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.custom-menus__card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--surface-secondary);
+}
+
+.custom-menus__card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.custom-menus__card-head input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.custom-menus__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-shrink: 0;
+}
+
+.custom-menus__items {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.custom-menus__item-row {
+  display: grid;
+  grid-template-columns: minmax(110px, 1fr) minmax(150px, 1.5fr) auto;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.custom-menus__item-row input {
+  min-width: 0;
+}
+
+.custom-menus__card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.custom-menus__status {
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--badge-done-bg);
+  color: var(--badge-done-fg);
+  font-size: 12px;
+}
+
+.custom-menus__alert {
+  margin: 0;
+  padding: var(--space-2);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--status-danger);
+  background: var(--badge-danger-bg);
+  color: var(--badge-danger-fg);
+  font-size: 12px;
+}

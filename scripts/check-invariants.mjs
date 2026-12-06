@@ -31,6 +31,7 @@ const GUARDED_CSS = [
   'apps/desktop/src/styles/search.css',
   'apps/desktop/src/styles/wallpaper-palettes.css',
   'apps/desktop/src/styles/topbar-index.css',
+  'apps/desktop/src/components/settings/custom-menus.css',
 ];
 // Композиция поиска: карточка результата — единственный владелец разметки и стилей.
 const SEARCH_IMPORT_CONTRACT = [
@@ -222,6 +223,31 @@ function checkUx19Ratchet(failures) {
   }
 }
 
+function checkUx22Ratchet(failures) {
+  for (const rule of ['R-PIN-01', 'R-MENU-RU-01', 'R-CUSTOM-MENU-01', 'R-NAV-RAIL-01', 'R-UPDATER-01']) {
+    if (!readRel('AGENTS.md').includes(rule)) failures.push(`Missing ratchet ${rule}`);
+  }
+  const menuSrc = readRel('apps/desktop/electron/menu.mjs');
+  for (const forbidden of ['editMenu', 'windowMenu', 'services', 'appMenu', 'Hide ', 'Show All', 'Quit ']) {
+    if (menuSrc.includes(forbidden)) failures.push(`R-MENU-RU-01: forbidden English menu token "${forbidden}" in menu.mjs`);
+  }
+  for (const required of ['Giga MostIQ', 'Правка', 'Окно', 'Проверить обновления…']) {
+    if (!menuSrc.includes(required)) failures.push(`R-MENU-RU-01: missing Russian menu label "${required}" in menu.mjs`);
+  }
+  const customMenusTsx = stripComments(readRel('apps/desktop/src/components/settings/CustomMenusSection.tsx'));
+  if (HEX_RGB_RE.test(customMenusTsx)) failures.push('R-CUSTOM-MENU-01: raw color literal in CustomMenusSection.tsx');
+  const updaterSrc = stripComments(readRel('apps/desktop/electron/updater.mjs'));
+  if (/exec(?:Impl)?\(['"]ditto['"]/.test(updaterSrc) || !updaterSrc.includes('/usr/bin/ditto')) {
+    failures.push('R-UPDATER-01: updater.mjs must use /usr/bin/ditto');
+  }
+  const installSrc = stripComments(readRel('apps/desktop/electron/updater-install.mjs'));
+  for (const bin of ['ditto', 'codesign', 'xattr']) {
+    if (new RegExp(`exec\\(['"]${bin}['"]`).test(installSrc) || !installSrc.includes(`/usr/bin/${bin}`)) {
+      failures.push(`R-UPDATER-01: updater-install.mjs must use /usr/bin/${bin}`);
+    }
+  }
+}
+
 function runWithTests() {
   const steps = [
     ['node', ['--test', 'packages/mostiq-core/test/inbox-focus-ro.test.js', 'apps/desktop/electron/test/toast-layout-v19.test.mjs']],
@@ -248,6 +274,7 @@ checkAntiButtonAndTopbar(failures);
 checkUx20Ratchet(failures);
 checkGuardedCss(failures);
 checkUx19Ratchet(failures);
+checkUx22Ratchet(failures);
 checkBrandRatchet(failures);
 checkSearchComposition(failures);
 checkCoreReadOnly(failures);

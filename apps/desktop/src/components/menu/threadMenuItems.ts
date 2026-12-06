@@ -1,5 +1,6 @@
 // Пункты меню чата/треда: только реально существующие локальные действия ядра.
 // Ни одного write-пункта Mattermost (правки, удаления, реакций, пересылки, серверных пинов и read-отметок) — даже disabled.
+import { pinEntity, unpinEntity } from '../../api/pins';
 import type { MenuActionItem, MenuSeparatorItem } from './MenuSurface';
 import { formatLlmReason } from '../../lib/statusLabels';
 import { apiFetch } from '../../api/client';
@@ -19,7 +20,7 @@ export interface ThreadMenuContext {
   threadId: string;
   mmUrl?: string; postId?: string;
   channelId?: string; userId?: string;
-  pinned?: boolean; status?: string;
+  pinned?: boolean; uiPinned?: boolean; status?: string;
   lastIsMe?: boolean; needsReplyReason?: string | null; postsCount?: number;
   channelNotifyEnabled?: boolean;
   enriching?: boolean;
@@ -155,6 +156,11 @@ export function buildThreadMenuItems(ctx: ThreadMenuContext): ThreadMenuEntry[] 
   const permalink = buildSafePermalink(mmUrl, ctx.postId || threadId);
   return [
     ...buildTriageItems(ctx),
+    { id: 'thread-ui-pin-toggle', testId: 'thread-menu-pin', label: ctx.uiPinned ? 'Открепить' : 'Закрепить', onSelect: () => {
+      void (ctx.uiPinned ? unpinEntity : pinEntity)('thread', threadId)
+        .then(() => { onReload?.(); onNotice?.(ctx.uiPinned ? 'Тред откреплён' : 'Тред закреплён'); })
+        .catch(() => onNotice?.('Не удалось изменить закрепление треда'));
+    } },
     { kind: 'separator', id: 'sep-mute' },
     buildMuteSubmenu(ctx),
     buildChannelNotifySubmenu(ctx),

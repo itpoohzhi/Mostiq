@@ -1,9 +1,12 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { isUiPinned } from '../../api/pinTypes';
+import { pinEntity, unpinEntity } from '../../api/pins';
+import { sortChannelsAlphabetically } from './channelSort';
 import { apiFetch } from '../../api/client';
 import type { ChannelCategory, ChannelSummary, ThreadSummary } from '../../api';
 import { displayChannelLabel } from '../../lib/displayLabel';
-import { AlertTriangleIcon, HashIcon, MessageSquareIcon } from '../icons';
+import { PinIcon, AlertTriangleIcon, HashIcon, MessageSquareIcon } from '../icons';
 import { DotMenu, type MenuItem } from '../menu/DotMenu';
 import { copyToClipboardSafe, openSafeExternal, safeMmOrigin } from '../menu/menuActions';
 import { RowNotifyToggles } from './RowNotifyToggles';
@@ -51,7 +54,7 @@ export function buildChannelBrowserRows(channels: ChannelSummary[], activeChanne
   const rows: BrowserRow[] = [];
   for (const grp of groups) {
     rows.push({ kind: 'group-header', key: `group-${grp.title}`, title: grp.title });
-    for (const channel of grp.list) rows.push({ kind: 'channel', key: `ch-${channel.id}`, channel, isDm: grp.isDm });
+    for (const channel of sortChannelsAlphabetically(grp.list)) rows.push({ kind: 'channel', key: `ch-${channel.id}`, channel, isDm: grp.isDm });
   }
   return rows;
 }
@@ -195,7 +198,12 @@ export function buildChannelMenuItems(
     },
   ];
   return [
-    { id: 'channel-favorite-toggle', checked: isFav, label: isFav ? 'Убрать из избранного' : 'В избранное', onSelect: () => { void toggleChannelFavorite(channel, !isFav, extra?.onReload, onNotice); } },
+    { id: 'channel-pin-toggle', testId: 'channel-menu-pin', label: isUiPinned(channel) ? 'Открепить' : 'Закрепить', onSelect: () => {
+      void (isUiPinned(channel) ? unpinEntity : pinEntity)('channel', channel.id)
+        .then(() => { extra?.onReload?.(); onNotice?.(isUiPinned(channel) ? 'Канал откреплён' : 'Канал закреплён'); })
+        .catch(() => onNotice?.('Не удалось изменить закрепление канала'));
+    } },
+    { id: 'channel-favorite-toggle' , checked: isFav, label: isFav ? 'Убрать из избранного' : 'В избранное', onSelect: () => { void toggleChannelFavorite(channel, !isFav, extra?.onReload, onNotice); } },
     ...(isDm ? [{ id: 'channel-move-category', label: 'Переместить в...', children: moveItems }] : []),
     { id: 'channel-notify-toggle', checked: notifyEnabled, label: notifyEnabled ? 'Уведомления канала: выключить' : 'Уведомления канала: включить', onSelect: () => onToggle(!notifyEnabled) },
     { kind: 'separator', id: 'sep-channel-links' },
@@ -246,6 +254,7 @@ export const ChannelRowItem = memo(function ChannelRowItem({
     <div className="rail-row rail-row-grid channel-item" data-row-key={rowKey}>
       <button type="button" data-testid={`channel-item-${channel.id}`} className="rail-row__open channel-item__open" title={label} aria-label={label} onClick={() => onSelect(channel)}>
         <span className="channel-item__icon" aria-hidden="true">{isDm ? <MessageSquareIcon size={14} aria-hidden /> : <HashIcon size={14} aria-hidden />}</span>
+        {isUiPinned(channel) && <span className="row-pin-indicator" data-testid="channel-pin-badge" title="Закреплено"><PinIcon size={12} aria-hidden /></span>}
         <span className="channel-item__name thread-title">{name}</span>
         {channel.is_alert ? <span className="alert-badge" title="Alert-канал" aria-hidden="true"><AlertTriangleIcon size={12} aria-hidden /></span> : null}
         <span className="channel-count tabular-nums">{channel.threads_count}</span>

@@ -1,6 +1,10 @@
+import { PinIcon } from '../icons';
 // W2-05 (AD-005, REQ-02/03): строка топика фиксированной высоты SIDEBAR_ROW_SPEC,
 // клампленный first_preview (без заглушки «топик»), мини-иконки уведомлений и звука.
 // UX v5 REQ-01 & UX v6 REQ-01/02/04: дата/время и счётчик непрочитанных (без reply_count fallback), безопасный Markdown.
+import { isUiPinned } from '../../api/pinTypes';
+import { DotMenu } from '../menu/DotMenu';
+import { buildThreadMenuItems } from '../menu/threadMenuItems';
 import { memo, type ReactNode } from 'react';
 import { type SidebarMode, type ThreadSummary } from '../../api';
 import { displayPeerName, displayThreadTitle, isRawTechnicalId } from '../../lib/displayLabel';
@@ -19,6 +23,8 @@ export interface TopicRowProps {
   onSelect: (id: string) => void;
   rightActionSlot?: ReactNode;
   sidebarMode?: SidebarMode;
+  onReload?: () => void;
+  onNotice?: (message: string) => void;
 }
 
 function flagOn(value?: number | boolean | null): boolean {
@@ -38,7 +44,7 @@ function topicDate(topic: ThreadSummary): string | null {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-export const TopicRowItem = memo(function TopicRowItem({ topic, selected, onSelect, rightActionSlot, sidebarMode }: TopicRowProps) {
+export const TopicRowItem = memo(function TopicRowItem({ topic, selected, onSelect, rightActionSlot, sidebarMode, onReload, onNotice }: TopicRowProps) {
   const mode: SidebarMode = sidebarMode ?? 'normal';
   const spec = SIDEBAR_ROW_SPEC[mode];
   const title = displayThreadTitle({ title: isRawTechnicalId(topic.title) ? topic.resolved_display_name : topic.title, preview: topic.preview, is_dm: topic.is_dm, peer_name: topic.peer_name, title_locked: topic.title_locked, passport_title: topic.passport_title, first_preview: topic.first_preview });
@@ -59,7 +65,8 @@ export const TopicRowItem = memo(function TopicRowItem({ topic, selected, onSele
       </button>
       <div className="rail-row__actions">
         <RowNotifyToggles rowKey={`topic-${topic.id}`} notifyEnabled={rowNotify.notifyEnabled} soundEnabled={rowNotify.soundEnabled} onToggleNotify={rowNotify.toggleNotify} onToggleSound={rowNotify.toggleSound} />
-        {rightActionSlot ?? null}
+        {isUiPinned(topic) && <span className="row-pin-indicator" data-testid="thread-pin-badge" title="Закреплено"><PinIcon size={12} aria-hidden /></span>}
+        {rightActionSlot ?? <DotMenu items={buildThreadMenuItems({ threadId: topic.id, channelId: topic.channel_id ?? undefined, pinned: topic.pinned, uiPinned: isUiPinned(topic), onReload, onNotice })} label="Действия с тредом" rowKey={`topic-${topic.id}`} /> }
       </div>
     </div>
   );

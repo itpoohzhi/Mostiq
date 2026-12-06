@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, fetchLlmModels, subscribeEvents, type UiAppearance } from '../api';
 import { LLM_PRESETS } from './settings/LlmTokenModal';
 import AppearanceSection from './settings/AppearanceSection';
+import CustomMenusSection from './settings/CustomMenusSection';
 import IndexerAndHomeSettings from './settings/IndexerAndHomeSettings';
 import OverrideEditor from './settings/OverrideEditor';
 import SettingsAccordion from './settings/SettingsAccordion';
@@ -169,6 +170,7 @@ export default function SettingsPanel(props: Props) {
       <SettingsAccordion title="Политика уведомлений" testId="policy-accordion"><PolicySection policy={policy} onChange={updatePolicy} /></SettingsAccordion>
       <SettingsAccordion title="Anti-Noise & Replay" testId="anti-noise-accordion"><AntiNoiseSection threadId={threadId} channelName={channelName} run={run} /></SettingsAccordion>
       <SettingsAccordion title="LLM (GigaChat / Cloud.ru)" testId="llm-accordion"><LlmSection llm={llm} tokenDraft={tokenDraft} availableModels={availableModels} testResult={testResult} onChange={(patch) => setLlm((p) => ({ ...p, ...patch }))} onTokenChange={setTokenDraft} onSave={saveLlm} onTest={testLlm} /></SettingsAccordion>
+      <SettingsAccordion title="Меню ссылок" testId="custom-menus-accordion"><CustomMenusSection /></SettingsAccordion>
       <IndexerAndHomeSettings llmAvailable={llmAvailable} onNotice={setTestResult} />
     </section>
   );

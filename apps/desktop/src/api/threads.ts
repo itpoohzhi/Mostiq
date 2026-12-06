@@ -1,3 +1,4 @@
+import { normalizePinnedFields } from './pinTypes';
 import { normalizeThreadIdentity } from './threadIdentity';
 import { apiFetch } from './client';
 import { normalizeAuthorFields } from './authorFields';
@@ -23,7 +24,7 @@ function unwrap<T>(payload: unknown, key: string): T {
 
 function normalizeSummary(value: Record<string, unknown>): ThreadSummary {
   return {
-    ...normalizeThreadIdentity(value),
+    ...normalizePinnedFields(value), ...normalizeThreadIdentity(value),
     passport_title: typeof value.passport_title === 'string' ? value.passport_title : null,
     id: String(value.id ?? value.thread_id ?? ''),
     title: String(value.title ?? value.thread_id ?? 'Без названия'),

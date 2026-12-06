@@ -1,3 +1,4 @@
+import { pinsJoin, PIN_SELECT, PIN_ORDER } from './pins-store.js';
 // Построение списка каналов и дерева категорий за O(channels) без N+1 (с RO fallback для старых БД).
 import { ensureChannelNotifyColumns } from './notification-settings.js';
 import { readMeUserId } from './identity.js';
@@ -89,28 +90,28 @@ export function listChannelsWithTree(db, { limit = 500, teamId = '' } = {}) {
 
   const rows = useStatsTable
     ? db.prepare(`SELECT c.id, ${teamCol}, c.type, c.name, c.display_name, ${resolvedCol}, ${muteCol},
-          ${notifySelect}
+          ${notifySelect} ${PIN_SELECT},
           COALESCE(s.threads_count, 0) AS threads_count,
           COALESCE(s.unread_threads, 0) AS unread_threads,
           COALESCE(s.unread_count, 0) AS unread_count,
           COALESCE(s.last_post_at, 0) AS last_post_at
-        FROM channels c
+        FROM channels c${pinsJoin(db, 'channel', 'c.id')}
         LEFT JOIN channel_stats s ON s.channel_id = c.id
         ${whereClause}
-        ORDER BY last_post_at DESC, c.id ASC LIMIT ?`).all(...sqlArgs)
+        ORDER BY ${PIN_ORDER}, last_post_at DESC, c.id ASC LIMIT ?`).all(...sqlArgs)
     : db.prepare(`SELECT c.id, ${teamCol}, c.type, c.name, c.display_name, ${resolvedCol}, ${muteCol},
-          ${notifySelect}
+          ${notifySelect} ${PIN_SELECT},
           COUNT(t.id) AS threads_count,
           COALESCE(SUM(CASE WHEN t.unread_count > 0 THEN 1 ELSE 0 END), 0) AS unread_threads,
           COALESCE(SUM(t.unread_count), 0) AS unread_count,
           COALESCE(MAX(t.last_post_at), 0) AS last_post_at
-        FROM channels c LEFT JOIN threads t ON t.channel_id = c.id
+        FROM channels c${pinsJoin(db, 'channel', 'c.id')} LEFT JOIN threads t ON t.channel_id = c.id
         ${whereClause}
-        GROUP BY c.id ORDER BY last_post_at DESC, c.id ASC LIMIT ?`).all(...sqlArgs);
+        GROUP BY c.id ORDER BY ${PIN_ORDER}, last_post_at DESC, c.id ASC LIMIT ?`).all(...sqlArgs);
 
   const meId = hasTable(db, 'app_settings') ? str(readMeUserId(db)) : '';
   const allMapped = rows.map((r) => ({
-    id: r.id,
+    id: r.id, ui_pinned: Boolean(r.ui_pinned), ui_pinned_at: r.ui_pinned_at ?? null,
     team_id: str(r.team_id),
     type: str(r.type),
     name: str(r.name),
