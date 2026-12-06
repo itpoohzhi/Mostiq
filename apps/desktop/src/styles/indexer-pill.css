@@ -1,0 +1,28 @@
+/* Компактная проекция индексатора без интерактивного chrome. */
+.indexer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px var(--space-2);
+  border: 1px solid var(--topbar-btn-border);
+  border-radius: var(--radius-pill);
+  background: var(--topbar-btn-bg);
+  color: var(--topbar-fg);
+  font-size: var(--caption-size);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.indexer-pill__bar {
+  width: 44px;
+  height: 5px;
+  border-radius: var(--radius-pill);
+  background: var(--topbar-toggle-bg);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.indexer-pill__fill {
+  display: block;
+  height: 100%;
+  background: var(--accent-primary);
+  transition: width var(--duration-fast) ease;
+}

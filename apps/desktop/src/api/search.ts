@@ -11,10 +11,23 @@ function list<T>(payload: unknown, keys: string[]): T[] {
   return [];
 }
 
+/** Структурная причина отказа LLM-ассистента (REQ-03): code — LLM_NO_TOKEN, LLM_AUTH, LLM_TIMEOUT… */
+export interface SearchLlmError { code: string; message: string }
+
+/** Аддитивные поля хита ядра UX-v18 (все опциональны ради старых ответов). */
+export interface SearchHitExtra {
+  is_root?: boolean;
+  match_kind?: 'phrase' | 'all_terms' | 'expanded' | string;
+  author_initial?: string | null;
+}
+
 export interface SearchMessagesResult {
-  hits: SearchHit[];
+  hits: Array<SearchHit & SearchHitExtra>;
   llm_answer: string | null;
   llm_status?: string;
+  llm_error?: SearchLlmError | null;
+  expanded_query?: string | null;
+  llm_model?: string | null;
   llm_fast_mode?: boolean;
   llm_latency_ms?: number;
   partial_results?: boolean;
@@ -22,6 +35,12 @@ export interface SearchMessagesResult {
 }
 
 type Rec = Record<string, unknown>;
+
+function pickLlmError(value: unknown): SearchLlmError | null {
+  const rec = (value ?? null) as Rec | null;
+  if (!rec || typeof rec.code !== 'string') return null;
+  return { code: rec.code, message: typeof rec.message === 'string' ? rec.message : '' };
+}
 
 const nullableStr = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 const optBool = (v: unknown): boolean | undefined => (v == null ? undefined : Boolean(v));
@@ -41,9 +60,12 @@ function pickRanges(value: unknown): Array<[number, number]> | undefined {
 }
 
 /** Преобразует совпадение группы ответа ядра в SearchHit с контекстом канала и автора. */
-export function mapSearchMatchToHit(group: Rec, match: Rec, index: number): SearchHit {
+export function mapSearchMatchToHit(group: Rec, match: Rec, index: number): SearchHit & SearchHitExtra {
   const matches = Array.isArray(group.matches) ? group.matches : [];
   return {
+    is_root: typeof match.is_root === 'boolean' ? match.is_root : undefined,
+    match_kind: nullableStr(match.match_kind) ?? undefined,
+    author_initial: nullableStr(match.author_initial),
     thread_id: String(group.thread_id ?? ''),
     thread_title: String(group.title ?? group.thread_id ?? ''),
     message_id: String(match.post_id ?? match.id ?? index),
@@ -94,11 +116,15 @@ export async function searchMessages(
   const llm_latency_ms = typeof record.llm_latency_ms === 'number' ? record.llm_latency_ms : undefined;
   const partial_results = typeof record.partial_results === 'boolean' ? record.partial_results : undefined;
   const search_aborted_reason = typeof record.search_aborted_reason === 'string' ? record.search_aborted_reason : undefined;
-  const extra = { llm_answer, llm_status, llm_fast_mode, llm_latency_ms, partial_results, search_aborted_reason };
-  const direct = list<SearchHit>(raw, ['hits', 'results', 'items']);
+  const llm_error = pickLlmError(record.llm_error);
+  const expanded_query = typeof record.expanded_query === 'string' && record.expanded_query ? record.expanded_query : null;
+  const llm_model = typeof record.llm_model === 'string' && record.llm_model ? record.llm_model : null;
+  const extra = { llm_answer, llm_status, llm_error, expanded_query, llm_model, llm_fast_mode, llm_latency_ms, partial_results, search_aborted_reason };
+  // groups несут контекст канала/автора — они приоритетнее плоского hits ядра UX-v18.
+  const direct = Array.isArray(record.groups) && record.groups.length ? [] : list<SearchHit>(raw, ['hits', 'results', 'items']);
   if (direct.length && (direct[0].message_id || direct[0].snippet)) return { hits: direct, ...extra };
 
-  const hits: SearchHit[] = [];
+  const hits: Array<SearchHit & SearchHitExtra> = [];
 
   if (Array.isArray(record.groups)) {
     for (const group of record.groups as Array<Record<string, unknown>>) {

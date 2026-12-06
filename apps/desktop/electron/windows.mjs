@@ -14,6 +14,7 @@ import { resolveAppIconPath } from './app-icon-path.mjs';
 
 // Реэкспорт для обратной совместимости: main.mjs и тесты берут путь к иконке отсюда.
 export { resolveAppIconPath };
+export const DISPLAY_WINDOW_TITLE = 'GIGA MostIQ — МостИк';
 
 export function hardenSession(ses = session.defaultSession, { allowedPorts = [DEFAULT_CORE_PORT] } = {}) {
   ses.setSpellCheckerEnabled(false);
@@ -69,6 +70,7 @@ function attachContextMenu(win) {
 export function createMainWindow({ appRoot, preloadPath, devServerUrl = '', onClosed }) {
   const headlessSmoke = process.env.MOSTIQ_HEADLESS_SMOKE === '1';
   const win = new BrowserWindow({
+    title: DISPLAY_WINDOW_TITLE,
     width: 1280,
     height: 860,
     show: false,
@@ -83,6 +85,10 @@ export function createMainWindow({ appRoot, preloadPath, devServerUrl = '', onCl
       nodeIntegration: false,
       backgroundThrottling: !headlessSmoke,
     },
+  });
+  win.on('page-title-updated', (event) => {
+    event.preventDefault();
+    win.setTitle(DISPLAY_WINDOW_TITLE);
   });
   guardContents(win.webContents, { devServerUrl, appRoot });
   enableEditShortcuts(win.webContents);

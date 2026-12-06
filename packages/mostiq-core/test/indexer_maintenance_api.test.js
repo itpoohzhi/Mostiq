@@ -32,7 +32,8 @@ test('runIdleMaintenance: FTS5 merge 64 + PRAGMA optimize + PASSIVE checkpoint �
   const db = openMemoryDatabase();
   t.after(() => db.close());
   assert.equal(db.prepare('PRAGMA auto_vacuum').get().auto_vacuum, 0);
-  db.prepare("INSERT INTO posts_fts(post_id, thread_id, message_lower) VALUES('p1', 't1', 'hello world')").run();
+  // FTS-строку создаёт триггер v4 при вставке поста.
+  db.prepare("INSERT INTO posts(id, thread_id, message, message_lower) VALUES('p1', 't1', 'hello world', 'hello world')").run();
 
   const t0 = 1_000_000;
   const first = runIdleMaintenance(db, { idleDurationMs: 60_000, now: t0 });

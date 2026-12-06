@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import { api, apiFetch, fetchMe, getBridge, type CoreStatus, type ExtendedPassport, type NotificationItem, type TabKey, type ThreadDetail, type ThreadSummary } from '../api';
 import { refreshCrtProjection } from '../api/batch2';
-import type { SearchHitItem } from '../components/SearchWorkspace';
+import { useSearchState } from './useSearchState';
 import { getActiveTeamIdSnapshot, subscribeActiveTeam } from '../lib/activeTeam';
 import { parseNavigateChannelEvent, parseNavigateEvent } from '../lib/navTarget';
 import { clearThreadUnreadInList, markThreadViewedRequest } from '../lib/threadView';
@@ -145,45 +145,6 @@ function useInboxAndThread(tab: TabKey, threadsMode: ThreadsViewMode, crtTab: 'a
   }, [selectedId, reloadKey, threadReloadKey, autoEnrichEnabled, target.messageId, target.nonce]);
 
   return { threads, threadsRef, setThreads, crtMeta, setCrtMeta, threadsLoadingMore, loadMoreThreads, selectedId, setSelectedId, selectedIdRef, detail, setDetail, passport, setPassport, target, setTarget };
-}
-
-function useSearchState(onOpenSearch: (() => void) | undefined, onNavigateHit: (threadId: string, messageId: string) => void) {
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchLlm, setSearchLlm] = useState(false);
-  const [searchFocusSignal, setSearchFocusSignal] = useState(0);
-  const [visitedIds, setVisitedIds] = useState<Record<string, boolean>>({});
-  const [res, setRes] = useState<{ hits: SearchHitItem[]; answer: string | null; loading: boolean; error: string | null; fastMode: boolean; latencyMs: number | null }>({ hits: [], answer: null, loading: false, error: null, fastMode: false, latencyMs: null });
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
-  const onOpenRef = useRef(onOpenSearch); onOpenRef.current = onOpenSearch;
-  const openSearch = useCallback(() => { onOpenRef.current?.(); setSearchFocusSignal((n) => n + 1); searchInputRef.current?.focus(); }, []);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openSearch(); } };
-    window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey);
-  }, [openSearch]);
-  useEffect(() => {
-    const trimmed = searchQuery.trim();
-    if (trimmed.length < 2) { setRes((p) => ({ ...p, hits: [], answer: null, loading: false, error: null })); return; }
-    let alive = true;
-    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    setRes((p) => ({ ...p, loading: true, error: null }));
-    const timer = setTimeout(() => {
-      const apiMap = api as unknown as ApiDynamic;
-      const req = apiMap.search ? apiMap.search(trimmed, { llm: searchLlm, signal: controller?.signal }) : api.search(trimmed, { llm: searchLlm, signal: controller?.signal });
-      req.then((raw) => {
-        if (!alive) return;
-        const data = raw as { hits?: SearchHitItem[]; llm_answer?: string; answer?: string; llm_fast_mode?: boolean; llm_latency_ms?: number };
-        setRes({ hits: data.hits ?? [], answer: data.llm_answer ?? data.answer ?? null, loading: false, error: null, fastMode: Boolean(data.llm_fast_mode), latencyMs: typeof data.llm_latency_ms === 'number' ? data.llm_latency_ms : null });
-      }).catch((err) => { if (!alive || (err instanceof DOMException && err.name === 'AbortError')) return; setRes((p) => ({ ...p, loading: false, error: String(err) })); });
-    }, 120);
-    return () => { alive = false; clearTimeout(timer); controller?.abort(); };
-  }, [searchQuery, searchLlm]);
-  const handleSelectHit = useCallback((hit: SearchHitItem) => {
-    setVisitedIds((prev) => ({ ...prev, [hit.message_id]: true })); onNavigateHit(hit.thread_id, hit.message_id);
-    const apiMap = api as unknown as ApiDynamic, payload = { query: searchQuery.trim(), message_id: hit.message_id, thread_id: hit.thread_id };
-    const bridge = getBridge() as unknown as { request?: (m: string, p: string, b?: unknown) => Promise<unknown> };
-    void (typeof apiMap.markSearchVisited === 'function' ? apiMap.markSearchVisited(payload) : bridge.request?.('POST', '/search/visited', payload))?.catch(() => {});
-  }, [onNavigateHit, searchQuery]);
-  return { searchQuery, setSearchQuery, searchLlm, setSearchLlm, searchHits: res.hits, searchLlmAnswer: res.answer, searchFastMode: res.fastMode, searchLatencyMs: res.latencyMs, visitedIds, searchLoading: res.loading, searchError: res.error, searchFocusSignal, searchInputRef, openSearch, handleSelectHit };
 }
 
 function useSessionActions(data: ReturnType<typeof useInboxAndThread>, setNotifications: Setter<NotificationItem[]>, setNotice: Setter<string | null>, setError: Setter<string | null>, setReloadKey: Setter<number>, setThreadsMode: Setter<ThreadsViewMode>) {

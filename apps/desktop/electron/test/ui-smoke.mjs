@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Read-only Playwright _electron.launch() UI-smoke для @mostiq/desktop.
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
@@ -103,10 +103,12 @@ async function run() {
     assert.equal(topbarButtons, 0, `Ожидалось 0 <button> в header.topbar, получено: ${topbarButtons}`);
 
     const brandInfo = await page.evaluate(() => ({
-      hasLogo: (() => { const img = document.querySelector('header.topbar .brand img.topbar-logo'); return Boolean(img && img.complete && img.naturalWidth > 0); })(),
+      logoCount: document.querySelectorAll('header.topbar .brand img').length,
       full: document.querySelector('header.topbar .brand')?.textContent?.trim() ?? '',
     }));
-    assert.ok(brandInfo.hasLogo, 'В шапке отсутствует логотип img.topbar-logo');
+    assert.equal(brandInfo.logoCount, 0, 'TopBar должен содержать только текстовый бренд');
+    assert.equal(await page.title(), 'GIGA MostIQ — МостИк');
+    assert.equal(brandInfo.full, 'GIGA MostIQ МостИк');
     assert.ok(brandInfo.full.includes('GIGA MostIQ'), `Бренд должен содержать GIGA MostIQ, получено: ${brandInfo.full}`);
     assert.ok(!/ultra/i.test(brandInfo.full), `Бренд не должен содержать Ultra, получено: ${brandInfo.full}`);
     assert.ok(brandInfo.full.includes('МостИк'), `Бренд должен содержать МостИк, получено: ${brandInfo.full}`);
@@ -156,6 +158,15 @@ async function run() {
     assert.ok(geometry.quick > 0 && geometry.quickVisible, `Быстрые подсказки (.ice-quick-prompts / .ice-chip) не видны: ${JSON.stringify(geometry)}`);
     assert.equal(geometry.topbarButtons, 0, `После переключения вкладки в header.topbar появились <button>: ${geometry.topbarButtons}`);
 
+    const pluginDir = join(here, 'smoke');
+    if (existsSync(pluginDir)) {
+      const ctx = { app, repoRoot, desktopDir, tempRoot, dataDir, userDataDir, port, pageErrors };
+      for (const name of readdirSync(pluginDir).filter((file) => file.endsWith('.smoke.mjs')).sort()) {
+        const plugin = await import(pathToFileURL(join(pluginDir, name)).href);
+        assert.equal(typeof plugin.default, 'function', `${name}: ожидается export default async (page, ctx)`);
+        await plugin.default(page, ctx);
+      }
+    }
     assert.deepEqual(pageErrors, [], `Обнаружены неперехваченные pageerror: ${pageErrors.join('; ')}`);
     console.log(`ui-smoke: PASS (port=${port}, topbarButtons=${topbarButtons}, sideTabs=${JSON.stringify(sideTabs)})`);
   } finally {

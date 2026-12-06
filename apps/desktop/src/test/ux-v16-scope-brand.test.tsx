@@ -68,15 +68,15 @@ describe('UX-v16: восстановленный бренд TopBar и 4 scope ч
     delete window.mmApi;
   });
 
-  it('TopBar: логотип img.topbar-logo, GIGA MostIQ МостИк и 0 <button> в header.topbar', async () => {
+  it('TopBar: текст GIGA MostIQ МостИк без картинки и 0 <button> в header.topbar', async () => {
     installBridge();
     const { container } = render(<TopBar status={READY} meName="alice" llmAvailable={false} />);
     expect(DISPLAY_BRAND_NAME).toBe('GIGA MostIQ');
     expect(DISPLAY_BRAND_SUB).toBe('МостИк');
     expect(DISPLAY_WINDOW_TITLE).toBe('GIGA MostIQ — МостИк');
     expect(container.querySelectorAll('header.topbar button')).toHaveLength(0);
-    expect(container.querySelector('header.topbar .brand img.topbar-logo')).toBeTruthy();
-    expect(container.querySelector('header.topbar .brand')?.textContent).toContain('GIGA MostIQ МостИк');
+    expect(container.querySelectorAll('.brand img')).toHaveLength(0);
+    expect(container.querySelector('header.topbar .brand')?.textContent).toBe('GIGA MostIQ МостИк');
     expect(screen.queryByTestId('presence-badge')).toBeNull();
     expect(screen.getByTestId('status-menu-summary').getAttribute('title')).toContain('Статус загружается');
     await waitFor(() => expect(screen.getByTestId('presence-badge').getAttribute('data-status')).toBe('online'));

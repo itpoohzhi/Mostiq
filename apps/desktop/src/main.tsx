@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import { DISPLAY_WINDOW_TITLE } from './lib/displayBrand';
 import './tokens.css';
 import './styles/themes/denim.css';
 import './styles/themes/quartz.css';
@@ -22,9 +23,9 @@ import './styles/agent-chat.css';
 import { initFirstFrameTheme } from './theme';
 import './styles/bubble-density.css';
 import './components/nav/rowMeta.css';
-import './styles/topbar-index.css';
 
 initFirstFrameTheme();
+document.title = DISPLAY_WINDOW_TITLE;
 
 const container = document.getElementById('root');
 if (!container) throw new Error('Не найден корневой контейнер #root');

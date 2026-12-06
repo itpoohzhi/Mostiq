@@ -72,7 +72,6 @@ test('assistSearchWithExpansion expands query, ranks results and falls back clea
   db.prepare("INSERT INTO channels(id,type,name,resolved_display_name) VALUES('c1','O','eng','Eng')").run();
   db.prepare("INSERT INTO threads(id,channel_id,root_post_id,author_id,title,reply_count,participants_json,first_post_at,last_post_at,unread_count,mentions_count,is_following) VALUES('t1','c1','p1','u1','База данных',1,'[]',1,1,0,0,1)").run();
   db.prepare("INSERT INTO posts(seq,id,thread_id,channel_id,user_id,create_at,update_at,message,message_lower,type,props_json,file_ids_json,is_burst,burst_id) VALUES(1,'p1','t1','c1','u1',1,1,'clickhouse доступ','clickhouse доступ','','{}','[]',0,NULL)").run();
-  db.prepare("INSERT INTO posts_fts(post_id,thread_id,message_lower) VALUES('p1','t1','clickhouse доступ')").run();
 
   const localRes = search(db, 'кликхаус', { limit: 10 });
   assert.equal(localRes.groups.length, 0);
@@ -158,7 +157,6 @@ test('inbox tabs filter needs_reply, mentions, pinned, active and triage actions
   db.prepare("INSERT INTO threads(id,channel_id,root_post_id,author_id,title,reply_count,participants_json,first_post_at,last_post_at,unread_count,mentions_count,is_following) VALUES('t_dm','cdm','p1','u2','DM от Боба',2,'[]',1,20,0,0,0),('t_ment','cpub','p3','u2','Вопрос @alice',1,'[]',1,15,0,0,0),('t_bot','cpub','p4','u2','Alert bot',1,'[]',1,30,0,0,0)").run();
   db.prepare("INSERT INTO posts(seq,id,thread_id,channel_id,user_id,create_at,update_at,message,message_lower,type,props_json,file_ids_json,is_burst,burst_id) VALUES(1,'p1','t_dm','cdm','u2',1,1,'hi','hi','','{}','[]',0,NULL),(2,'p2','t_dm','cdm','u2',20,20,'ответь плиз','ответь плиз','','{}','[]',0,NULL),(3,'p3','cpub','cpub','u2',15,15,'@alice глянь','@alice глянь','','{}','[]',0,NULL),(4,'p4','cpub','cpub','u2',30,30,'Alert alarm','alert alarm','','{}','[]',0,NULL)").run();
   db.prepare("UPDATE posts SET thread_id='t_ment' WHERE id='p3'; UPDATE posts SET thread_id='t_bot' WHERE id='p4';").run();
-  db.prepare("INSERT INTO posts_fts(post_id,thread_id,message_lower) VALUES('p3','t_ment','@alice глянь'),('p4','t_bot','alert alarm')").run();
 
   const nr = buildInbox(db, { tab: 'needs_reply' });
   assert.deepEqual(nr.items.map((i) => i.thread_id), ['t_dm', 't_ment']);
@@ -193,7 +191,6 @@ test('needs_reply: only DM, mention or reply to me (ignores channel is_following
           (4,'p3r','t_my','cpub','u3',30,30,'отвечаю тебе','отвечаю тебе','','{}','[]',0,NULL),
           (5,'p4','t_crowd','cpub','u2',10,10,'обсуждаем релиз','обсуждаем релиз','','{}','[]',0,NULL),
           (6,'p4r','t_crowd','cpub','u3',40,40,'согласен с бобом','согласен с бобом','','{}','[]',0,NULL)`).run();
-  db.prepare("INSERT INTO posts_fts(post_id,thread_id,message_lower) VALUES('p2','t_ping','@alice глянь')").run();
 
   const nr = buildInbox(db, { tab: 'needs_reply', now: 100 });
   assert.deepEqual(nr.items.map((i) => i.thread_id), ['t_ping', 't_dm']);

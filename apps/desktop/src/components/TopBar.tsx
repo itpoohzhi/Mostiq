@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react';
 import type { CoreStatus } from '../api';
 import { apiFetch } from '../api/client';
 import type { CustomStatusDto, PresenceStatus } from '../api/types-presence';
-import logoUrl from '../assets/giga-mostiq-logo.png';
 import { useIndexProgress } from '../hooks/useIndexProgress';
 import { DISPLAY_BRAND_NAME, DISPLAY_BRAND_SUB } from '../lib/displayBrand';
 import { formatCoreStatusLabel } from '../lib/statusLabels';
@@ -12,6 +11,7 @@ import type { UiTheme, UiThemeInput } from '../theme';
 import { LlmTokenButton } from './settings/LlmTokenModal';
 import { TopBarProfileMenu } from './status/TopBarProfileMenu';
 import { TeamSwitcher } from './TeamSwitcher';
+import { IndexerPill } from './IndexerPill';
 
 type StatusBridge = {
   setMyStatus?: (status: string, options?: { dnd_end_time?: number }) => Promise<{ ok?: boolean; cancelled?: boolean; status?: PresenceStatus }>;
@@ -41,11 +41,6 @@ export function TopBar({
   const coreMeta = formatCoreStatusLabel(status?.state);
   const coreReady = status?.state === 'ready';
   const indexProgress = useIndexProgress(coreReady, status?.index_progress ?? null);
-  const showIndex = Boolean(indexProgress && (indexProgress.active || indexProgress.cutoff_at > 0));
-  const indexPct = Math.max(0, Math.min(100, Math.round(indexProgress?.percent ?? 0)));
-  const indexTitle = indexProgress?.active
-    ? `Проиндексировано: ${indexProgress.indexed_posts} · каналы: ${indexProgress.done_channels}/${indexProgress.total_channels}${indexProgress.current_channel ? ` · ${indexProgress.current_channel}` : ''}`
-    : `Проиндексировано сообщений за 6 мес: ${indexProgress?.indexed_posts ?? 0}`;
   const [myStatus, setMyStatus] = useState<PresenceStatus | null>(null);
   const [customStatus, setCustomStatus] = useState<CustomStatusDto | null>(null);
   const [meUserId, setMeUserId] = useState('');
@@ -82,19 +77,9 @@ export function TopBar({
     <header className="topbar">
       <div className="topbar-left">
         <span className="brand">
-          <img className="topbar-logo" src={logoUrl} alt="" aria-hidden="true" />
           <strong>{DISPLAY_BRAND_NAME}</strong> <span className="brand-sub">{DISPLAY_BRAND_SUB}</span>
         </span>
-        {showIndex ? (
-          <span className="topbar-index-progress" data-testid="topbar-index-progress" role="status" aria-live="polite" title={indexTitle}>
-            {indexProgress!.active ? (
-              <>
-                <span className="topbar-index-bar" aria-hidden="true"><span className="topbar-index-fill" style={{ width: `${indexPct}%` }} /></span>
-                <span className="topbar-index-label">{`Индексация 6 мес: ${indexPct}%`}</span>
-              </>
-            ) : <span className="topbar-index-label">Индекс 6 мес</span>}
-          </span>
-        ) : null}
+        <IndexerPill progress={indexProgress} />
         <span className="core-status" data-testid="core-status">
           <span className={`status-dot status-dot--${coreMeta.tone}`} aria-hidden="true" />
           <span>{coreMeta.label}</span>

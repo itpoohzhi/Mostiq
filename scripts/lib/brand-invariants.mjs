@@ -1,23 +1,16 @@
-// Храповик брендинга BRAND-NO-ULTRA: утверждённые PNG-ассеты TopBar и macOS Dock.
+// Храповик брендинга: текстовый TopBar, единый заголовок и PNG macOS Dock.
 // Возвращает список нарушений (пустой массив = гейт пройден).
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const LEGACY_ULTRA_LOGO_SHA256 = '7489b8e597929cc094e0060dc53e98b4cedc33b499e812ae006a1bfaa90a490b';
-export const APPROVED_TOPBAR_LOGO_SHA256 = 'eb81ff0e36011329cb510b32387107772505e1859831e9385478694c9f9bbedd';
 export const LEGACY_DOCK_ICON_SHA256 = 'd1dcee89dea5a43bdecc282acee7fa74ec394f4f4ca9686c3fb71be781e3aba9';
 export const APPROVED_DOCK_ICON_SHA256 = '6bfab2827c27c3c8d72f009477e71c3f2301418e09af00f98f1cd7813feffd23';
 
 export const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 export const BRAND_ASSETS = [
-  {
-    rel: 'apps/desktop/src/assets/giga-mostiq-logo.png',
-    width: 256,
-    height: 256,
-    sha256: APPROVED_TOPBAR_LOGO_SHA256,
-  },
   {
     rel: 'apps/desktop/electron/assets/app-icon.png',
     width: 512,
@@ -27,7 +20,7 @@ export const BRAND_ASSETS = [
 ];
 
 const TOPBAR_REL = 'apps/desktop/src/components/TopBar.tsx';
-const TOPBAR_LOGO_IMPORT = 'assets/giga-mostiq-logo.png';
+const WINDOW_TITLE = 'GIGA MostIQ — МостИк';
 
 export function sha256Hex(buf) {
   return createHash('sha256').update(buf).digest('hex');
@@ -89,11 +82,30 @@ export function checkBrandAssets(root, opts = {}) {
   const topBarAbs = join(root, TOPBAR_REL);
   if (!existsSync(topBarAbs)) {
     failures.push(`Brand consumer missing: ${TOPBAR_REL}`);
-  } else if (!readFileSync(topBarAbs, 'utf8').includes(TOPBAR_LOGO_IMPORT)) {
-    failures.push(`TopBar.tsx must import ${TOPBAR_LOGO_IMPORT}`);
+  } else if (/<img\b|topbar-logo|giga-mostiq-logo|\.png/.test(readFileSync(topBarAbs, 'utf8'))) {
+    failures.push('R-BRAND-01: TopBar.tsx must contain only text branding, without image references');
+  }
+  if (existsSync(join(root, 'apps/desktop/src/assets/giga-mostiq-logo.png'))) {
+    failures.push('R-BRAND-01: forbidden TopBar logo asset exists');
+  }
+  const contracts = [
+    ['apps/desktop/index.html', `<title>${WINDOW_TITLE}</title>`],
+    ['apps/desktop/electron/windows.mjs', `export const DISPLAY_WINDOW_TITLE = '${WINDOW_TITLE}'`],
+    ['apps/desktop/src/lib/displayBrand.ts', `DISPLAY_WINDOW_TITLE = '${WINDOW_TITLE}'`],
+    ['apps/desktop/src/main.tsx', 'document.title = DISPLAY_WINDOW_TITLE;'],
+  ];
+  for (const [rel, expected] of contracts) {
+    if (!existsSync(join(root, rel)) || !readFileSync(join(root, rel), 'utf8').includes(expected)) {
+      failures.push(`R-BRAND-03: window title contract missing in ${rel}`);
+    }
+  }
+  const windows = join(root, 'apps/desktop/electron/windows.mjs');
+  if (existsSync(windows) && !/title:\s*DISPLAY_WINDOW_TITLE\b/.test(readFileSync(windows, 'utf8'))) {
+    failures.push('R-BRAND-03: BrowserWindow must use DISPLAY_WINDOW_TITLE');
   }
 
   return failures;
 }
 
 export default checkBrandAssets;
+export const check = checkBrandAssets;

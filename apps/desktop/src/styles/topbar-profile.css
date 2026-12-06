@@ -1,4 +1,4 @@
-/* UX-v16: логотип GIGA MostIQ, правая зона TopBar и модалка профиля без raw hex/rgb. */
+/* Текстовый бренд, правая зона TopBar и модалка профиля на CSS-токенах. */
 
 .topbar .brand {
   display: inline-flex;
@@ -7,14 +7,6 @@
   flex-shrink: 0;
   white-space: nowrap;
   color: var(--topbar-fg);
-}
-
-.topbar-logo {
-  width: 24px;
-  height: 24px;
-  object-fit: contain;
-  flex-shrink: 0;
-  border-radius: var(--radius-control);
 }
 
 .topbar-right {

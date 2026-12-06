@@ -24,7 +24,7 @@ describe('UX-v16: TopBar, GIGA MostIQ МостИк, Profile/Status menu & Channe
     delete (window as unknown as { mostiq?: unknown }).mostiq;
   });
 
-  it('рендерит GIGA MostIQ МостИк + лого, 0 <button> в header, шестерёнка вызывает onOpenSettings, подгружает /presence/me', async () => {
+  it('рендерит текст GIGA MostIQ МостИк, 0 <button> в header, шестерёнка вызывает onOpenSettings, подгружает /presence/me', async () => {
     const onOpenSettings = vi.fn();
     window.mmApi = {
       request: vi.fn(async (path: string) => {
@@ -39,8 +39,8 @@ describe('UX-v16: TopBar, GIGA MostIQ МостИк, Profile/Status menu & Channe
     expect(container.querySelectorAll('header.topbar button')).toHaveLength(0);
     expect(DISPLAY_BRAND_NAME).toBe('GIGA MostIQ');
     expect(DISPLAY_BRAND_SUB).toBe('МостИк');
-    expect(container.querySelector('.brand')?.textContent).toContain('GIGA MostIQ МостИк');
-    expect(container.querySelector('img.topbar-logo')).toBeTruthy();
+    expect(container.querySelector('.brand')?.textContent).toBe('GIGA MostIQ МостИк');
+    expect(container.querySelectorAll('.brand img')).toHaveLength(0);
 
     fireEvent.click(screen.getByTestId('topbar-settings-gear'));
     fireEvent.keyDown(screen.getByTestId('topbar-settings-gear'), { key: 'Enter' });

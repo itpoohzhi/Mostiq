@@ -1,0 +1,49 @@
+/* Шапка хита поиска (UX-v18 REQ-03): аватар 24 px, автор, бейдж «Тема/Ответ». Только CSS-переменные. */
+.search-hit__author {
+  gap: var(--space-2);
+}
+
+.search-hit__avatar {
+  display: inline-flex;
+  flex: 0 0 24px;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent-text) 16%, transparent);
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  user-select: none;
+}
+
+.search-hit__avatar.is-bot {
+  background: var(--surface-hover);
+  color: var(--text-muted);
+}
+
+.search-hit__name.is-muted {
+  color: var(--text-muted);
+  font-style: italic;
+  font-weight: 400;
+}
+
+.search-hit__kind {
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 18px;
+}
+
+/* Corner Anchoring: аватар и имя — слева сверху, время и бейджи — справа сверху. */
+.search-hit__head {
+  align-items: center;
+}
+
+.search-hit__meta-right {
+  gap: var(--space-2);
+}

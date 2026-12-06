@@ -2,9 +2,8 @@
 // Быстрый статический префлайт-гейт инвариантов Mostiq (+ опционально --with-tests).
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { checkBrandAssets } from './lib/brand-invariants.mjs';
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist']);
@@ -15,10 +14,13 @@ const LOC_ALLOWLIST = new Map([
   ['apps/desktop/src/components/chat/IceChatComposer.tsx', 200],
 ]);
 const CSS_LOC_CAPS = new Map([
+  ['apps/desktop/src/styles/topbar-profile.css', 180],
+  ['apps/desktop/src/styles/indexer-pill.css', 150],
   ['apps/desktop/src/side-panel.css', 295],
   ['apps/desktop/src/styles/agent-chat.css', 260],
 ]);
 const GUARDED_CSS = [
+  'apps/desktop/src/styles/indexer-pill.css',
   'apps/desktop/src/side-panel.css',
   'apps/desktop/src/styles/topbar-profile.css',
   'apps/desktop/src/styles/settings-modal.css',
@@ -92,6 +94,9 @@ function checkLoc(failures) {
 function checkAntiButtonAndTopbar(failures) {
   const topBar = stripComments(readRel('apps/desktop/src/components/TopBar.tsx'));
   if (/<button\b/.test(topBar)) failures.push('TopBar.tsx contains <button JSX tag (header.topbar button must be 0)');
+  if (/<button\b/.test(stripComments(readRel('apps/desktop/src/components/IndexerPill.tsx')))) {
+    failures.push('R-UI-01: IndexerPill.tsx contains <button JSX tag');
+  }
 
   const profileMenuTopbar = stripComments(readRel('apps/desktop/src/components/status/TopBarProfileMenu.tsx').split('createPortal(')[0]);
   if (/<button\b/.test(profileMenuTopbar)) failures.push('TopBarProfileMenu.tsx topbar subtree contains <button JSX tag');
@@ -127,7 +132,24 @@ function checkBrandRatchet(failures) {
   if (!readRel('AGENTS.md').includes('BRAND-NO-ULTRA')) {
     failures.push('AGENTS.md must document the BRAND-NO-ULTRA ratchet');
   }
-  for (const issue of checkBrandAssets(ROOT)) failures.push(issue);
+}
+
+// Каждый модуль подключается ровно один раз; ошибка контракта закрывает гейт.
+async function checkPlugins(failures) {
+  const libDir = join(ROOT, 'scripts/lib');
+  for (const name of readdirSync(libDir).filter((file) => file.endsWith('-invariants.mjs')).sort()) {
+    try {
+      const plugin = await import(pathToFileURL(join(libDir, name)).href);
+      if (typeof plugin.check !== 'function') throw new Error('missing export check(rootDir)');
+      const issues = await plugin.check(ROOT);
+      if (!Array.isArray(issues)) throw new Error('check(rootDir) must return an array');
+      for (const issue of issues) {
+        failures.push(typeof issue === 'string' ? issue : JSON.stringify(issue));
+      }
+    } catch (error) {
+      failures.push(`${name}: ${error.message}`);
+    }
+  }
 }
 
 function checkSearchComposition(failures) {
@@ -184,6 +206,7 @@ checkGuardedCss(failures);
 checkBrandRatchet(failures);
 checkSearchComposition(failures);
 checkCoreReadOnly(failures);
+await checkPlugins(failures);
 const elapsedMs = Math.round(performance.now() - t0);
 
 if (failures.length > 0) {

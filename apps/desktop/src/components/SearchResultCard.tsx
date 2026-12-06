@@ -2,8 +2,10 @@ import { CompactMarkdown } from './feed/CompactMarkdown';
 import {
   displayThreadTitle, formatPlaceBadge, resolveAuthorDisplay, type AuthorDisplayInput,
 } from '../lib/displayLabel';
+import { authorInitial, formatSearchTime } from '../lib/searchCardFormat';
 import type { SearchHitItem } from './SearchWorkspace';
 import '../styles/search.css';
+import '../styles/search-card.css';
 
 export interface SnippetSegment { text: string; mark: boolean }
 
@@ -62,6 +64,26 @@ export function parseSnippetSegments(hit: SearchHitItem): SnippetSegment[] {
   return out;
 }
 
+function BotIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth="1.4">
+      <rect x="3" y="5" width="10" height="8" rx="2" />
+      <path d="M8 2v3M6 9h.01M10 9h.01" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** Аватар 24 px: иконка бота либо инициал автора («?» для незагруженного). Без запросов за картинкой. */
+function HitAvatar({ hit, name }: { hit: SearchHitItem; name: string }) {
+  const initial = hit.author_initial || authorInitial(name, hit.author_username);
+  return (
+    <span className={hit.is_bot ? 'search-hit__avatar is-bot' : 'search-hit__avatar'} aria-hidden="true" data-testid="search-hit-avatar">
+      {hit.is_bot ? <BotIcon /> : initial}
+    </span>
+  );
+}
+
+/** Автор хита: честное имя, @логин, бейдж BOT; пустой блок не рендерится. */
 function HitAuthor({ hit }: { hit: SearchHitItem }) {
   const { label, state } = resolveAuthorDisplay({
     author: hit.author,
@@ -71,12 +93,15 @@ function HitAuthor({ hit }: { hit: SearchHitItem }) {
   const name = state !== 'unresolved' ? label : '';
   const username = (hit.author_username ?? '').trim().replace(/^@/, '');
   const handle = username && `@${username}` !== name ? `@${username}` : '';
-  if (!hit.is_bot && !name && !handle) return <span />;
+  const unresolved = !hit.is_bot && !name && !handle && hit.hydrate_state === 'unresolved';
+  if (!hit.is_bot && !name && !handle && !unresolved) return null;
   return (
     <span className="search-hit__author">
+      <HitAvatar hit={hit} name={name} />
       {hit.is_bot && <span className="search-hit__bot-badge">BOT</span>}
       {name && <span className="search-hit__name">{name}</span>}
       {handle && <span className="search-hit__username">{handle}</span>}
+      {unresolved && <span className="search-hit__name is-muted" data-testid="search-hit-unresolved">Автор не загружен</span>}
     </span>
   );
 }
@@ -84,19 +109,22 @@ function HitAuthor({ hit }: { hit: SearchHitItem }) {
 function HitHead({ hit, visited }: { hit: SearchHitItem; visited: boolean }) {
   const date = hit.ts > 0 ? new Date(hit.ts) : null;
   const validDate = date && !Number.isNaN(date.getTime()) ? date : null;
-  const hasAuthor = Boolean(hit.is_bot || hit.author || hit.author_username);
+  const hasAuthor = Boolean(hit.is_bot || hit.author || hit.author_username || hit.hydrate_state === 'unresolved');
   if (!hasAuthor && !validDate && !visited) return null;
   return (
     <span className="search-hit__head">
       <HitAuthor hit={hit} />
       <span className="search-hit__meta-right">
+        {typeof hit.is_root === 'boolean' && (
+          <span className="search-hit__kind" data-testid="search-hit-kind">{hit.is_root ? 'Тема' : 'Ответ'}</span>
+        )}
         {validDate && (
           <time
             className="search-hit__time tabular-nums"
             dateTime={validDate.toISOString()}
             title={validDate.toLocaleString('ru-RU')}
           >
-            {validDate.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
+            {formatSearchTime(hit.ts)}
           </time>
         )}
         {visited && <span className="visited-badge" data-testid="visited-badge">Просмотрено</span>}

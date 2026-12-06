@@ -4,6 +4,7 @@ import { RAW_DM_RE, safeAuthorLabel, authorFields } from './author-label.js';
 import { userDisplayName } from './normalize.js';
 import { extractWebhookMeta } from './reply-meta.js';
 import { resolveChannelDisplay } from './passport-auto.js';
+import { readMeUserId } from './identity.js';
 
 function boundary(text, index, direction) {
   if (index > 0 && index < text.length
@@ -63,6 +64,11 @@ export function buildContextSnippet(message, query) {
   };
 }
 
+// Урезанные схемы (тесты, старые БД) без meta/app_settings не должны ронять поиск.
+function safeMeUserId(db) {
+  try { return readMeUserId(db) || ''; } catch { return ''; }
+}
+
 function tableColumns(db, name) {
   const exists = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
   return exists ? new Set(db.prepare(`PRAGMA table_info(${name})`).all().map((row) => row.name)) : new Set();
@@ -90,12 +96,17 @@ function safeName(value, id) {
   return label === str(id) ? '' : label;
 }
 
+const initialOf = (name) => (Array.from(str(name).trim().replace(/^@/, ''))[0] || '?').toUpperCase();
+
 function actorFields(match, rawPost, users) {
-  const meta = extractWebhookMeta({ props_json: rawPost?.props_json, type: rawPost?.type });
+  // message нужен, чтобы человеческие посты с link-unfurl не принимались за ботов.
+  const meta = extractWebhookMeta({ props_json: rawPost?.props_json, type: rawPost?.type, message: rawPost?.message });
   if (meta?.is_bot || meta?.from_webhook) {
-    const author = safeName(meta.name || meta.override_username, match.user_id);
+    const known = users.get(match.user_id);
+    const author = safeName(meta.name || meta.override_username, match.user_id)
+      || safeName(known ? userDisplayName(known) : '', match.user_id);
     return {
-      author, author_username: '', is_bot: true,
+      author, author_username: '', is_bot: true, author_initial: initialOf(author || 'Бот'),
       override_icon_url: meta.iconUrl || meta.override_icon_url || null,
       hydrate_state: author ? 'webhook' : 'unresolved',
     };
@@ -106,8 +117,9 @@ function actorFields(match, rawPost, users) {
     author_username: user?.username, author_known: Boolean(user),
   });
   const author = safeName(fields.author, match.user_id);
+  const username = safeName(fields.author_username, match.user_id);
   return {
-    author, author_username: safeName(fields.author_username, match.user_id),
+    author, author_username: username, author_initial: initialOf(author || username),
     is_bot: Boolean(user?.is_bot), override_icon_url: null,
     hydrate_state: author ? 'resolved' : 'unresolved',
   };
@@ -144,7 +156,7 @@ export function enrichSearchGroups(db, groups, rawPostsById, query) {
   for (const channel of channels.values()) userIds.push(...peerIds(channel));
   const users = loadRows(db, 'users', userColumns, userIds);
   const threads = loadRows(db, 'threads', threadColumns, groups.map((g) => g.thread_id));
-  const meId = [...users.values()].find((user) => user.is_me === 1 || user.is_me === true)?.id || '';
+  const meId = safeMeUserId(db) || [...users.values()].find((user) => user.is_me === 1 || user.is_me === true)?.id || '';
   for (const group of groups) {
     Object.assign(group, channelFields(db, channels.get(group.channel_id), users, meId));
     const thread = threads.get(group.thread_id);
@@ -159,4 +171,40 @@ export function enrichSearchGroups(db, groups, rawPostsById, query) {
     }
   }
   return groups;
+}
+
+// user_id хитов и собеседников DM, которых нет в users: кандидаты на ограниченную по времени гидратацию.
+export function missingUserIds(db, groups) {
+  if (!groups?.length) return [];
+  const userColumns = tableColumns(db, 'users');
+  if (!userColumns.has('id')) return [];
+  const channels = loadRows(db, 'channels', tableColumns(db, 'channels'), groups.map((g) => g.channel_id));
+  const ids = groups.flatMap((g) => g.matches.map((m) => m.user_id));
+  for (const channel of channels.values()) ids.push(...peerIds(channel));
+  const known = loadRows(db, 'users', userColumns, ids);
+  return [...new Set(ids.map(str).filter((id) => id && id !== 'me' && !known.has(id)))];
+}
+
+const HYDRATE_OF = { resolved: 'ok', webhook: 'bot', unresolved: 'unresolved' };
+
+// Плоский список хитов (контракт GET /search): автор — объект, hydrate_state нормализован до ok|unresolved|bot.
+export function flattenHits(groups) {
+  const hits = [];
+  for (const g of groups || []) {
+    for (const m of g.matches || []) {
+      const name = str(m.author), username = str(m.author_username);
+      hits.push({
+        post_id: m.post_id, thread_id: g.thread_id, channel_id: g.channel_id, seq: m.seq, user_id: m.user_id,
+        create_at: m.create_at, context: m.context ?? '', match_kind: m.match_kind || 'phrase',
+        channel_display_name: g.channel_display_name || '', channel_type: g.channel_type || null,
+        is_root: Boolean(m.is_root),
+        author: {
+          id: m.user_id || null, username: username || null, display_name: name || null,
+          is_bot: Boolean(m.is_bot), initial: m.author_initial || initialOf(name || username),
+        },
+        hydrate_state: m.is_bot ? 'bot' : (HYDRATE_OF[m.hydrate_state] || 'unresolved'),
+      });
+    }
+  }
+  return hits;
 }

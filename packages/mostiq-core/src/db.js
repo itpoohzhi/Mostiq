@@ -16,9 +16,22 @@ export function openDatabase({ dataDir, env = process.env, filename = 'mm-client
   db.exec('PRAGMA synchronous = NORMAL');
   db.exec('PRAGMA temp_store = MEMORY');
   db.exec('PRAGMA cache_size = -16384');
-  db.exec('PRAGMA busy_timeout = 3000');
+  db.exec('PRAGMA busy_timeout = 5000');
   migrate(db);
   return { db, dataDir: dir, file };
+}
+
+// Соединение фонового Worker: тот же файл, WAL, busy_timeout=5000, без migrate (схему ведёт main).
+// node:sqlite импортируется только здесь (dag-gate sqlite-isolation): bg-worker берёт handle через эту функцию.
+export function openWorkerDatabase(file) {
+  const db = new DatabaseSync(path.resolve(expandHome(str(file))), { allowExtension: false });
+  db.exec('PRAGMA journal_mode = WAL');
+  db.exec('PRAGMA synchronous = NORMAL');
+  db.exec('PRAGMA busy_timeout = 5000');
+  db.exec('PRAGMA cache_size = -16384');
+  db.exec('PRAGMA mmap_size = 0');
+  db.exec('PRAGMA wal_autocheckpoint = 1000');
+  return db;
 }
 
 export function openMemoryDatabase() {

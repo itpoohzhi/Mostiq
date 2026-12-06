@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import App from './App';
+import { api } from './api';
 import { installMockBridge } from './test/mm-bridge-mock';
 
 function renderApp() {
@@ -16,6 +17,7 @@ afterEach(() => {
 });
 
 describe('Триаж, Workspace и Side Panel вкладки', () => {
+
   it('показывает Каналы №1, 6 вкладок inbox (с Треды) и Поиск в NavTabs; TopBar без ThemeQuickToggle; Паспорт справа', async () => {
     const mock = renderApp();
     const navTabs = within(document.querySelector('.tabs') as HTMLElement).getAllByRole('tab');
@@ -26,13 +28,11 @@ describe('Триаж, Workspace и Side Panel вкладки', () => {
     expect(navTabs[0].getAttribute('aria-selected')).toBe('false');
     expect(screen.getByTestId('nav-tab-needs_reply').getAttribute('aria-selected')).toBe('true');
     expect(screen.queryByTestId('theme-quick-toggle')).toBeNull();
-
     const sidePanel = screen.getByTestId('side-panel');
     const sideTabs = within(sidePanel).getAllByRole('tab');
     expect(sideTabs.map((t) => t.textContent)).toEqual(['Паспорт', 'Чат с моделью']);
     expect(sideTabs[0].getAttribute('aria-selected')).toBe('true');
     expect(screen.queryByTestId('sticky-passport')).toBeNull();
-
     fireEvent.click(screen.getByRole('tab', { name: 'Замьюченные' }));
     await waitFor(() => expect(mock.calls.some((c) => c.path === '/inbox?tab=muted')).toBe(true));
     expect(screen.getByRole('tab', { name: 'Замьюченные' }).getAttribute('aria-selected')).toBe('true');
@@ -64,6 +64,7 @@ describe('Триаж, Workspace и Side Panel вкладки', () => {
 });
 
 describe('Slim Header & Панель Паспорта с кликабельными ссылками', () => {
+
   it('редактирует паспорт (incl. overview/окно), защищает title_locked и открывает https-ссылку через IPC', async () => {
     const openSpy = vi.fn().mockResolvedValue({ ok: true });
     window.desktopApi = { openExternal: openSpy };
@@ -73,17 +74,14 @@ describe('Slim Header & Панель Паспорта с кликабельны�
     expect(document.querySelector('.workspace-grid')).not.toBeNull();
     await waitFor(() => expect(within(header).getByTestId('thread-header-title').textContent).toBe('Релиз SDK 2.0'));
     expect(within(header).queryByTestId('header-summarize-btn')).toBeNull();
-
     fireEvent.click(within(header).getByTestId('chat-header-dot-menu'));
     fireEvent.click(await screen.findByTestId('menu-item-ai-summary'));
     await waitFor(() => expect(mock.calls.some((c) => c.method === 'POST' && c.path === '/threads/t1/passport/enrich')).toBe(true));
-
     const panel = await screen.findByTestId('passport-panel');
     expect(within(panel).getByTestId('passport-summary-view')).toBeTruthy();
     expect(within(panel).getByTestId('passport-overview').textContent).toContain('Общий контекст выпуска SDK 2.0');
     expect(within(panel).getByTestId('passport-gist').textContent).toContain('Суть (последние 20 сообщений)');
     expect(within(panel).getByTestId('passport-place').textContent).toBe('# sdk-dev');
-
     fireEvent.click(within(panel).getByTestId('passport-menu'));
     fireEvent.click(await screen.findByTestId('menu-item-passport-edit'));
     fireEvent.change(within(panel).getByLabelText('Заголовок треда'), { target: { value: 'Мой релиз SDK' } });
@@ -92,7 +90,6 @@ describe('Slim Header & Панель Паспорта с кликабельны�
     fireEvent.change(within(panel).getByLabelText('Следующий шаг'), { target: { value: 'Проверить https://docs.example.test/sdk' } });
     fireEvent.change(within(panel).getByLabelText('Теги'), { target: { value: 'sdk, release' } });
     fireEvent.click(within(panel).getByRole('button', { name: 'Сохранить' }));
-
     await waitFor(() => {
       const patch = mock.calls.find((c) => c.method === 'PATCH' && c.path === '/threads/t1/passport');
       expect(patch?.body).toMatchObject({ title: 'Мой релиз SDK', overview: 'Обновлённый контекст SDK', title_locked: 1, title_source: 'manual' });
@@ -159,6 +156,7 @@ describe('Slim Header & Панель Паспорта с кликабельны�
 });
 
 describe('Группировка ленты, отправка в MM и Поиск по центру', () => {
+
   it('показывает 5 сгруппированных сообщений и отправляет ответ через window.mostiq.mmConfirmSend', async () => {
     const mock = renderApp();
     await screen.findByText('Сборка упала');
@@ -167,7 +165,6 @@ describe('Группировка ленты, отправка в MM и Поис�
     expect(Array.from(rows).map((el) => el.getAttribute('data-group-position'))).toEqual(['first', 'middle', 'middle', 'last', 'single']);
     expect(rows[0]?.getAttribute('data-self')).toBe('false');
     expect(rows[4]?.getAttribute('data-self')).toBe('true');
-
     expect(screen.queryByTestId('mm-send-btn')).toBeNull();
     const input = screen.getByTestId('draft-composer-input');
     fireEvent.change(input, { target: { value: 'Отправляю ответ' } });
@@ -177,16 +174,38 @@ describe('Группировка ленты, отправка в MM и Поис�
   });
 
   it('Cmd+K открывает поиск по центру и кнопка «← К результатам поиска» возвращает назад', async () => {
+    window.localStorage?.removeItem('mostiq.search.llm');
+    const search = api.search;
+    let finishLlm!: () => void;
+    const pendingLlm = new Promise<void>((resolve) => { finishLlm = resolve; });
+    const searchSpy = vi.spyOn(api, 'search').mockImplementation(async (q, options) => {
+      if (options?.llm) await pendingLlm;
+      return search(q, options);
+    });
     const mock = renderApp();
     await screen.findByTestId('slim-thread-header');
     fireEvent.keyDown(window, { key: 'k', metaKey: true });
     const workspace = await screen.findByTestId('search-workspace');
     expect(screen.getByTestId('center-workspace').contains(workspace)).toBe(true);
-    fireEvent.click(within(workspace).getByTestId('center-search-llm'));
+    const checkbox = within(workspace).getByTestId('center-search-llm') as HTMLInputElement;
+    await waitFor(() => expect(checkbox.checked).toBe(true));
+    expect(checkbox.disabled).toBe(false);
+    fireEvent.click(checkbox);
+    expect(checkbox.checked).toBe(false);
     fireEvent.change(within(workspace).getByLabelText('Поисковый запрос'), { target: { value: 'релиз' } });
     await waitFor(() => expect(within(workspace).getAllByTestId('search-group')).toHaveLength(2));
-    expect(within(workspace).getByTestId('search-fast-badge')).toBeTruthy();
-
+    expect(searchSpy.mock.calls.map(([, options]) => options?.llm)).toEqual([false]);
+    expect(within(workspace).queryByTestId('search-fast-badge')).toBeNull();
+    fireEvent.click(checkbox);
+    expect(checkbox.checked).toBe(true);
+    await waitFor(() => expect(searchSpy.mock.calls.map(([, options]) => options?.llm)).toEqual([false, true]));
+    expect(within(workspace).getByTestId('search-llm-loading')).toBeTruthy();
+    expect(within(workspace).getAllByTestId('search-group')).toHaveLength(2);
+    expect(within(workspace).queryByTestId('search-fast-badge')).toBeNull();
+    await act(async () => finishLlm());
+    expect(await within(workspace).findByTestId('search-fast-badge')).toBeTruthy();
+    expect(within(workspace).queryByTestId('search-llm-loading')).toBeNull();
+    expect(within(workspace).getByTestId('search-latency-badge').textContent).toBe('42 мс');
     const hitBtn = within(workspace).getByText('релиз завтра').closest('button')!;
     fireEvent.click(hitBtn);
     await waitFor(() => expect(mock.calls.some((c) => c.path.includes('visited'))).toBe(true));
@@ -198,24 +217,22 @@ describe('Группировка ленты, отправка в MM и Поис�
 });
 
 describe('Настройки: аккордеоны, Anti-Noise, LLM SSOT & Security', () => {
+
   it('управляет аккордеонами Настроек, Anti-Noise, LLM reasoning_effort, SSOT и TriageBar', async () => {
     const mock = renderApp();
     await screen.findByTestId('slim-thread-header');
     fireEvent.keyDown(window, { key: ',', metaKey: true });
     const settings = await screen.findByTestId('settings-panel');
-
     for (const id of ['appearance', 'mm-connection', 'channel', 'policy', 'anti-noise', 'llm']) {
       expect(within(settings).getByTestId(`${id}-accordion-toggle`).getAttribute('aria-expanded')).toBe('false');
     }
     fireEvent.click(within(settings).getByTestId('mm-connection-accordion-toggle'));
     expect(within(settings).getByTestId('mm-connection-accordion-toggle').getAttribute('aria-expanded')).toBe('true');
-
     fireEvent.click(within(settings).getByTestId('channel-accordion-toggle'));
     fireEvent.click(within(settings).getByLabelText('Alert-канал'));
     await screen.findByTestId('thread-header-alert-badge');
     fireEvent.click(within(settings).getByLabelText('Уведомления канала'));
     await screen.findByTestId('thread-header-mute-badge');
-
     fireEvent.click(within(settings).getByTestId('anti-noise-accordion-toggle'));
     const noise = within(settings).getByTestId('anti-noise-settings');
     fireEvent.click(within(noise).getByLabelText('Канал'));
@@ -231,7 +248,6 @@ describe('Настройки: аккордеоны, Anti-Noise, LLM SSOT & Secur
     expect((await screen.findByTestId('replay-result')).textContent).toContain('dry-run');
     fireEvent.click(within(noise).getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(mock.calls.some((c) => c.path === '/mute-rules/undo/audit-1')).toBe(true));
-
     fireEvent.click(within(settings).getByTestId('llm-accordion-toggle'));
     const llm = within(settings).getByTestId('llm-settings');
     await waitFor(() => expect(within(llm).getByTestId('llm-availability-status').textContent).toContain('LLM доступен · моделей: 2'));
@@ -240,7 +256,6 @@ describe('Настройки: аккордеоны, Anti-Noise, LLM SSOT & Secur
     fireEvent.change(effortSel, { target: { value: 'off' } });
     fireEvent.click(within(llm).getByRole('button', { name: 'Сохранить LLM' }));
     await waitFor(() => expect(mock.calls.some((c) => c.method === 'PATCH' && c.path === '/settings/llm' && JSON.stringify(c.body).includes('"off"'))).toBe(true));
-
     act(() => mock.emit({ type: 'llm.status', llm_available: false, llm_status_reason: 'VPN offline' }));
     fireEvent.click(screen.getByTestId('chat-header-dot-menu'));
     await waitFor(() => expect(screen.getByTestId('menu-item-ai-summary').getAttribute('aria-disabled')).toBe('true'));
@@ -249,11 +264,9 @@ describe('Настройки: аккордеоны, Anti-Noise, LLM SSOT & Secur
     fireEvent.click(screen.getByTestId('chat-header-dot-menu'));
     await waitFor(() => expect(screen.getByTestId('menu-item-ai-summary').getAttribute('aria-disabled')).toBeNull());
     fireEvent.click(screen.getByTestId('chat-header-dot-menu'));
-
     fireEvent.click(screen.getByTestId('settings-modal-close'));
     fireEvent.click(within(screen.getByTestId('side-panel')).getByRole('tab', { name: 'Паспорт' }));
     expect(await screen.findByTestId('passport-panel')).toBeTruthy();
-
     fireEvent.click(screen.getByTestId('chat-header-dot-menu'));
     fireEvent.click(await screen.findByTestId('menu-item-answered'));
     await waitFor(() => expect(mock.calls.some((c) => c.method === 'POST' && c.path.endsWith('/triage') && JSON.stringify(c.body).includes('answered'))).toBe(true));

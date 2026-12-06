@@ -78,8 +78,8 @@ export default function IndexerAndHomeSettings({ llmAvailable = true, onNotice }
   const onRunIndexer = () => runAction(setIndexerBusy, setIndexerErr, async () => {
     const res = await triggerIndexerRun();
     if (res?.status) setStatus(res.status);
-    notify(setIndexerMsg, res?.skipped ? 'Цикл индексации пропущен' : `Индексация выполнена · страниц: ${res?.pages ?? res?.status?.pages ?? 0}`);
-  });
+    // Run будит фоновый Worker (сброс backoff degraded) и возвращается сразу: прогресс приходит по SSE / статусу.
+    notify(setIndexerMsg, res?.skipped ? 'Цикл индексации пропущен' : 'Индексация запущена: фоновый воркер разбужен, ошибочные каналы повторяются');  });
   const onStopIndexer = () => runAction(setIndexerBusy, setIndexerErr, async () => {
     const res = await triggerIndexerStop();
     if (res?.status) setStatus(res.status);
