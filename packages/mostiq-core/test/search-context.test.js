@@ -38,6 +38,15 @@ test('слова используются при отсутствии фразы
   assert.deepEqual(buildContextSnippet('İ поиск', 'поиск').context_ranges, []);
 });
 
+test('в длинном сообщении окно строится вокруг отдельных слов без цельной фразы', () => {
+  const result = buildContextSnippet(`${'x'.repeat(250)} кот и собака`, 'кот собака');
+  assert.ok(result.context.includes('кот'));
+  assert.ok(result.context.includes('собака'));
+  assert.ok(result.context.startsWith('…'));
+  assert.equal(result.context_ranges.length, 2);
+  assert.deepEqual(result.context_ranges.map((range) => result.context.slice(...range)), ['кот', 'собака']);
+});
+
 test('окно обрезается с многоточиями без разрыва суррогатных пар', () => {
   const result = buildContextSnippet(`${'a'.repeat(80)}😀${'b'.repeat(69)}TARGET${'c'.repeat(150)}`, 'target');
   assert.ok(result.context.startsWith('…😀'));

@@ -32,20 +32,34 @@ function rangesFor(text, query) {
   return hits.filter((hit, index) => !hits.slice(0, index).some((prev) => prev[1] > hit[0]));
 }
 
+// Якорь окна: цельная фраза, иначе самое раннее вхождение отдельного слова.
+function findAnchor(folded, q) {
+  if (!q) return [0, 0];
+  const needle = q.toLowerCase();
+  const whole = folded.indexOf(needle);
+  if (whole >= 0) return [whole, q.length];
+  let best = null;
+  for (const term of needle.split(/\s+/).filter(Boolean)) {
+    const idx = folded.indexOf(term);
+    if (idx >= 0 && (!best || idx < best[0])) best = [idx, term.length];
+  }
+  return best || [0, q.length];
+}
+
 export function buildContextSnippet(message, query) {
   const normalized = str(message).replace(/\s+/g, ' ').trim();
   if (!normalized) return { context: '', context_ranges: [] };
   const q = str(query).replace(/\s+/g, ' ').trim();
   const folded = normalized.toLowerCase();
-  const found = q ? folded.indexOf(q.toLowerCase()) : -1;
   // При изменении длины регистра не используем смещённые индексы.
-  const anchor = folded.length === normalized.length && found >= 0 ? found : 0;
+  const sameLength = folded.length === normalized.length;
+  const [anchor, anchorLength] = sameLength ? findAnchor(folded, q) : [0, q.length];
   const from = boundary(normalized, Math.max(0, anchor - 70), -1);
-  const to = boundary(normalized, Math.min(normalized.length, anchor + q.length + 130), 1);
+  const to = boundary(normalized, Math.min(normalized.length, anchor + anchorLength + 130), 1);
   const context = `${from ? '…' : ''}${normalized.slice(from, to)}${to < normalized.length ? '…' : ''}`;
   return {
     context,
-    context_ranges: q && folded.length === normalized.length ? rangesFor(context, q) : [],
+    context_ranges: q && sameLength ? rangesFor(context, q) : [],
   };
 }
 
