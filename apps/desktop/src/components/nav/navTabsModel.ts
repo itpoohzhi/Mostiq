@@ -10,7 +10,6 @@ export interface NavItem {
   isDividerBefore: boolean;
   isChannels: boolean;
   active: boolean;
-  badge?: number;
   testId?: string;
   onSelect: () => void;
 }
@@ -24,7 +23,6 @@ export interface BuildNavItemsArgs {
   onToggleChannels?: () => void;
   onOpenSearch?: () => void;
   onOpenFeed?: () => void;
-  todoCount?: number;
 }
 
 export const DEFAULT_UI_TAB: TabKey = 'mentions';
@@ -62,7 +60,6 @@ export function buildNavItems(args: BuildNavItemsArgs): NavItem[] {
       isDividerBefore: hasChannels && idx === 0,
       isChannels: false,
       active: navMode === 'inbox' && value === t.key,
-      badge: t.key === 'todo' && args.todoCount && args.todoCount > 0 ? args.todoCount : undefined,
       testId: `nav-tab-${t.key}`,
       onSelect: () => onChange(t.key),
     });

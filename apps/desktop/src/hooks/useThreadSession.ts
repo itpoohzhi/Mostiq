@@ -14,6 +14,7 @@ type Setter<T> = Dispatch<SetStateAction<T>>;
 const BUFFER_CAP = 600, REFETCH_COALESCE_MS = 1000;
 const IGNORED_EVENTS = new Set(['ui.workspace.updated', 'ui.settings.updated', 'settings.updated', 'llm.status', 'search.visited', 'notification.created', 'notification.action', 'ui.quote_selection', 'index.progress', 'indexer.status']);
 const callEnrich = (id: string) => ((api as unknown as ApiDynamic).enrichThreadPassport ?? api.enrich)?.(id) ?? api.enrich(id);
+const isAbortError = (err: unknown): boolean => (err instanceof Error && err.name === 'AbortError') || (typeof DOMException !== 'undefined' && err instanceof DOMException && err.name === 'AbortError');
 
 export interface ThreadSessionOptions {
   onNavigateChannel?: (channelId: string, postId?: string | null) => void;
@@ -65,6 +66,7 @@ function useCoreSync(reloadKey: number, setReloadKey: Setter<number>, setNotice:
       if (!t || IGNORED_EVENTS.has(t) || t.startsWith('notification.')) return;
       if (t === 'ui.navigate_thread') { const nav = parseNavigateEvent(ev); if (nav) navigateRef.current(nav.threadId, nav.postId); return; }
       if (t === 'ui.navigate_channel') { const chNav = parseNavigateChannelEvent(ev); if (chNav) navigateChannelRef.current(chNav.channelId, chNav.postId); return; }
+      if (t === 'pins.changed') { setReloadKey((k) => k + 1); return; }
       if (t === 'thread_updated' || t === 'threads.updated' || t === 'posts.created') { scheduleReload(ev.thread_id, true); return; }
       if (t === 'mm.session.updated' || t === 'mm.synced' || t === 'core.ready' || t === 'crt.updated') { setError(null); scheduleReload(); return; }
       if (ev.title || ev.body) setNotice(`${ev.title ?? 'Событие'}: ${ev.body ?? ''}`.trim());
@@ -79,50 +81,58 @@ function useCoreSync(reloadKey: number, setReloadKey: Setter<number>, setNotice:
 }
 
 function useInboxAndThread(tab: TabKey, threadsMode: ThreadsViewMode, crtTab: 'all' | 'unreads' | 'favorites', activeTeamId: string, reloadKey: number, threadReloadKey: number, autoEnrichEnabled: boolean, setError: Setter<string | null>, setNotice: Setter<string | null>, pinnedThreadIdRef: MutableRefObject<string | null>) {
-  const [threads, setThreads] = useState<ThreadSummary[]>([]);
+  const [threads, setThreads] = useState<ThreadSummary[]>([]), [crtMeta, setCrtMeta] = useState<CrtMeta>(EMPTY_CRT);
   const threadsRef = useRef(threads); threadsRef.current = threads;
-  const [crtMeta, setCrtMeta] = useState<CrtMeta>(EMPTY_CRT);
-  const [threadsLoadingMore, setThreadsLoadingMore] = useState(false);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<ThreadDetail | null>(null);
+  const [threadsLoading, setThreadsLoading] = useState(false), [threadsLoadingMore, setThreadsLoadingMore] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null), [detail, setDetail] = useState<ThreadDetail | null>(null);
   const [passport, setPassport] = useState<ExtendedPassport | null>(null);
   const [target, setTarget] = useState<{ messageId: string | null; nonce: number }>({ messageId: null, nonce: 0 });
-  const autoEnrichedRef = useRef<Set<string>>(new Set());
-  const selectedIdRef = useRef<string | null>(null); selectedIdRef.current = selectedId;
+  const autoEnrichedRef = useRef<Set<string>>(new Set()), selectedIdRef = useRef<string | null>(null); selectedIdRef.current = selectedId;
+  const tabRef = useRef(tab); tabRef.current = tab;
+  const reqIdRef = useRef(0), prevScopeRef = useRef(''), abortRef = useRef<AbortController | null>(null), loadMoreAbortRef = useRef<AbortController | null>(null);
   const viewedGuard = useRef(createViewedGuard()).current; // in-flight GET /inbox не воскрешает unread просмотренного (RC-4)
 
   useEffect(() => {
-    if (tab === 'todo') return;
-    let alive = true; const reqSeq = viewedGuard.nextRequest();
+    abortRef.current?.abort(); abortRef.current = null;
+    if (loadMoreAbortRef.current) { loadMoreAbortRef.current.abort(); loadMoreAbortRef.current = null; setThreadsLoadingMore(false); }
+    const reqId = ++reqIdRef.current, scopeKey = `${tab}|${threadsMode}|${crtTab}|${activeTeamId}`;
+    const scopeChanged = prevScopeRef.current !== scopeKey; prevScopeRef.current = scopeKey;
+    if (tab === 'todo') { setThreadsLoading(false); return; }
+    if (scopeChanged) { setThreads([]); setCrtMeta(EMPTY_CRT); setThreadsLoading(true); }
+    const ctrl = new AbortController(); abortRef.current = ctrl; const { signal } = ctrl, reqSeq = viewedGuard.nextRequest();
     const applyList = (list: ThreadSummary[], meta: CrtMeta) => {
-      if (!alive) return;
+      if (reqId !== reqIdRef.current || signal.aborted) return;
       setError(null); setThreads(viewedGuard.apply(list, reqSeq)); setCrtMeta(meta);
-      setSelectedId((prev) => {
-        // В «Непрочитанных» просмотренный тред пропадает из списка — не уводим выбор от читаемого треда.
-        if (prev && (list.some((item) => item.id === prev) || pinnedThreadIdRef.current === prev || (tab === 'threads' && crtTab === 'unreads'))) return prev;
-        const first = list[0];
-        if (first) setTarget((t) => ({ messageId: first.focus_post_id ?? first.target_message_id ?? null, nonce: t.nonce + 1 }));
-        return first?.id ?? null;
-      });
+      const prev = selectedIdRef.current;
+      // В «Непрочитанных» просмотренный тред пропадает из списка — не уводим выбор от читаемого треда.
+      if (prev && (list.some((item) => item.id === prev) || pinnedThreadIdRef.current === prev || (tab === 'threads' && crtTab === 'unreads'))) return;
+      const first = list[0]; setSelectedId(first?.id ?? null);
+      if (first) setTarget((t) => ({ messageId: first.focus_post_id ?? first.target_message_id ?? null, nonce: t.nonce + 1 }));
     };
-    if (tab === 'threads') {
-      apiFetch<unknown>(buildThreadsInboxPath({ mode: threadsMode, crtTab, teamId: activeTeamId })).then((raw) => { const p = parseThreadsPage(raw, threadsMode); applyList(p.threads, p.meta); }).catch((err) => { if (alive) setError(String(err)); });
-    } else {
-      api.inbox(tab, activeTeamId ? { teamId: activeTeamId } : {}).then((res) => applyList(res.threads, EMPTY_CRT)).catch((err) => { if (alive) setError(String(err)); });
-    }
-    return () => { alive = false; };
+    const onError = (err: unknown) => { if (reqId === reqIdRef.current && !signal.aborted && !isAbortError(err)) setError(String(err)); };
+    const onDone = () => { if (reqId === reqIdRef.current && !signal.aborted) setThreadsLoading(false); };
+    const req = tab === 'threads'
+      ? apiFetch<unknown>(buildThreadsInboxPath({ mode: threadsMode, crtTab, teamId: activeTeamId }), { signal }).then((raw) => { if (reqId === reqIdRef.current && !signal.aborted) { const p = parseThreadsPage(raw, threadsMode); applyList(p.threads, p.meta); } })
+      : api.inbox(tab, activeTeamId ? { teamId: activeTeamId, signal } : { signal }).then((res) => applyList(res.threads, EMPTY_CRT));
+    req.catch(onError).finally(onDone);
+    return () => { ctrl.abort(); loadMoreAbortRef.current?.abort(); };
   }, [tab, threadsMode, crtTab, activeTeamId, reloadKey]);
 
   const loadMoreThreads = useCallback(async () => {
     if (tab !== 'threads' || threadsLoadingMore || (!crtMeta.hasMore && !crtMeta.nextCursor)) return;
+    const reqId = reqIdRef.current; loadMoreAbortRef.current?.abort();
+    const ctrl = new AbortController(); loadMoreAbortRef.current = ctrl; const { signal } = ctrl;
     setThreadsLoadingMore(true);
     try {
       const byCursor = threadsMode === 'crt' && Boolean(crtMeta.nextCursor);
       const path = buildThreadsInboxPath({ mode: threadsMode, crtTab, teamId: activeTeamId, cursor: byCursor ? crtMeta.nextCursor : null, offset: threads.length, limit: byCursor ? 200 : 500 });
-      const seq = viewedGuard.nextRequest(), parsed = parseThreadsPage(await apiFetch<unknown>(path), threadsMode);
+      const seq = viewedGuard.nextRequest(), raw = await apiFetch<unknown>(path, { signal });
+      if (reqId !== reqIdRef.current || signal.aborted || tabRef.current !== 'threads') return;
+      const parsed = parseThreadsPage(raw, threadsMode);
       setThreads((prev) => { const seen = new Set(prev.map((t) => t.id)); return [...prev, ...viewedGuard.apply(parsed.threads.filter((t) => t.id && !seen.has(t.id)), seq)]; });
       setCrtMeta(parsed.meta);
-    } catch (err) { setError(String(err)); } finally { setThreadsLoadingMore(false); }
+    } catch (err) { if (reqId === reqIdRef.current && !signal.aborted && !isAbortError(err)) setError(String(err)); }
+    finally { if (loadMoreAbortRef.current === ctrl) loadMoreAbortRef.current = null; if (reqId === reqIdRef.current && !signal.aborted) setThreadsLoadingMore(false); }
   }, [tab, threadsMode, crtTab, activeTeamId, threads.length, threadsLoadingMore, crtMeta.hasMore, crtMeta.nextCursor]);
 
   useEffect(() => {
@@ -150,7 +160,7 @@ function useInboxAndThread(tab: TabKey, threadsMode: ThreadsViewMode, crtTab: 'a
     return () => { alive = false; };
   }, [selectedId, reloadKey, threadReloadKey, autoEnrichEnabled, target.messageId, target.nonce]);
 
-  return { viewedGuard, threads, threadsRef, setThreads, crtMeta, setCrtMeta, threadsLoadingMore, loadMoreThreads, selectedId, setSelectedId, selectedIdRef, detail, setDetail, passport, setPassport, target, setTarget };
+  return { viewedGuard, threads, threadsRef, setThreads, crtMeta, setCrtMeta, threadsLoading, threadsLoadingMore, loadMoreThreads, selectedId, setSelectedId, selectedIdRef, detail, setDetail, passport, setPassport, target, setTarget };
 }
 
 function useSessionActions(data: ReturnType<typeof useInboxAndThread>, setNotifications: Setter<NotificationItem[]>, setNotice: Setter<string | null>, setError: Setter<string | null>, setReloadKey: Setter<number>, setThreadsMode: Setter<ThreadsViewMode>) {
@@ -254,7 +264,7 @@ export function useThreadSession(onOpenSearch?: () => void, options?: ThreadSess
   return {
     tab, setTab: setTabManual, threadsMode, setThreadsMode, crtTab, setCrtTab, unreadThreadsCount, toggleThreadsMode, crtStatusText: formatCrtStatus(threadsMode, data.crtMeta),
     crtSource: data.crtMeta.source, crtStaleOrEmpty: data.crtMeta.staleOrEmpty, crtFallbackLocal: data.crtMeta.fallbackLocal,
-    crtTotal: data.crtMeta.total, crtHasMore: data.crtMeta.hasMore, threadsLoadingMore: data.threadsLoadingMore, loadMoreThreads: data.loadMoreThreads,
+    crtTotal: data.crtMeta.total, crtHasMore: data.crtMeta.hasMore, threadsLoading: data.threadsLoading, threadsLoadingMore: data.threadsLoadingMore, loadMoreThreads: data.loadMoreThreads,
     navMode, setNavMode, cameFromSearch, returnToSearch, threads: data.threads, selectedId: data.selectedId, setSelectedId: data.setSelectedId,
     selectThread, openPinnedThread: onNavigateThread, detail: data.detail, passport: data.passport, status: core.status, meUser: core.meUser, meName, mmUrl: core.mmUrl,
     notifications: core.notifications, notice, setNotice, error, setError, reloadKey, setReloadKey, reload,
