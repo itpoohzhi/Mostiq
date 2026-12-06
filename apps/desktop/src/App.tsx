@@ -1,3 +1,4 @@
+import UpdateBanner from './components/UpdateBanner';
 import SettingsModal from './components/settings/SettingsModal';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, getBridge, type ChannelSummary, type DirectoryUser, type MentionInteraction, type ThreadSummary } from './api';
@@ -104,6 +105,20 @@ export default function App() {
   const openChannelsNav = useCallback(() => { session.setNavMode('channels'); }, [session.setNavMode]);
   const openSearchQuery = useCallback((q: string) => { setSelectedChannel(null); setChannelFocusPostId(undefined); session.openSearch(); session.setSearchQuery(q); setDrawerLeftOpen(false); }, [session.openSearch, session.setSearchQuery]);
   const crossNav = useCrossLinkNav({ coreReady, reloadKey: session.reloadKey, onSelectThread: handleSelectThread, onSelectChannel: setSelectedChannel, onOpenChannelsNav: openChannelsNav, onOpenSearch: openSearchQuery, onNotice: handleNotice });
+  useEffect(() => {
+    const open = (event: Event) => {
+      const detail: unknown = (event as CustomEvent<unknown>).detail;
+      if (!detail || typeof detail !== 'object') return;
+      const target = detail as Record<string, unknown>;
+      const postId = typeof target.postId === 'string' ? target.postId : undefined;
+      if (typeof target.threadId === 'string' && target.threadId) handleSelectThread(target.threadId, postId);
+      else if (typeof target.channelId === 'string' && target.channelId) {
+        setChannelFocusPostId(postId); crossNav.openChannel(target.channelId);
+      }
+    };
+    window.addEventListener('mostiq:open-target', open);
+    return () => window.removeEventListener('mostiq:open-target', open);
+  }, [handleSelectThread, crossNav.openChannel]);
   const handleSelectChannelManual = useCallback((ch: ChannelSummary | null) => { setChannelFocusPostId(undefined); setSelectedChannel(ch); }, []);
   const handleOpenChannelManual = useCallback((idOrSlug: string) => { setChannelFocusPostId(undefined); crossNav.openChannel(idOrSlug); }, [crossNav.openChannel]);
   const handleTagClick = useCallback((rawTag: string) => {
@@ -173,6 +188,7 @@ export default function App() {
         <Tabs onOpenFeed={() => { session.setNavMode('feed'); setSelectedChannel(null); setDrawerLeftOpen(false); }} value={session.tab} navMode={session.navMode} onChange={(nextTab) => { setSelectedChannel(null); railFilter.clear(); session.setTab(nextTab); session.setNavMode('inbox'); if (ws.layout.drawer) setDrawerLeftOpen(true); }} onToggleChannels={() => { session.setNavMode((m) => (m === 'channels' ? 'inbox' : 'channels')); if (ws.layout.drawer) setDrawerLeftOpen(true); }} onOpenSearch={() => { setSelectedChannel(null); session.openSearch(); setDrawerLeftOpen(false); }} />
         <NotificationStack notice={session.notice} error={session.error} notifications={session.notifications} onDismissNotice={() => session.setNotice(null)} onDismissError={() => session.setError(null)} onRetry={session.reload} onDismiss={session.dismissNotification} />
         <WorkspaceShell containerRef={workspaceRef} layout={ws.layout} leftWidth={ws.leftWidth} rightWidth={ws.rightWidth} rightPanelOpen={ws.rightPanelOpen} drawerLeftOpen={drawerLeftOpen} draggingSide={ws.draggingSide} onStartDrag={ws.startDrag} onStep={ws.stepResize} onReset={ws.resetWidth} onCloseDrawers={() => setDrawerLeftOpen(false)} onToggleRightPanel={toggleRightPanel} leftRail={leftRail} center={centerPane} rightPane={rightPane} />
+        <UpdateBanner />
         {undoToast && <UndoToast message={undoToast.message} onUndo={handleUndo} onDismiss={clearUndo} />}
         {llmModalOpen && <LlmTokenModal onClose={closeLlmModal} onSaved={() => llm.refresh(true)} />}
         <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} threadId={selectedId} channelId={passport?.channel_id ?? null} channelName={passport?.channel_name ?? ''} theme={activeTheme} themeStatusText={uiSettings.statusText} onThemeChange={(t) => void uiSettings.setPreset(t)} uiSettings={uiSettings}

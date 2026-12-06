@@ -17,7 +17,6 @@ import {
 } from './security-sidebar.mjs';
 import { registerReactionIpc } from './ipc-reactions.mjs';
 import { confirmSendViaCore } from './ipc-send.mjs';
-
 export const CHANNELS = Object.freeze({
   request: 'mm:request',
   requestBinary: 'mm:request-binary',
@@ -75,12 +74,14 @@ export function createCoreClient({
         res = await fetchImpl(url, reqInit);
         break;
       } catch (err) {
+        if (err?.name === 'AbortError' || err?.code === 'ABORT_ERR') return { ok: false, aborted: true };
         if (!isConnRefused(err) || init.signal?.aborted || i >= retryDelaysMs.length) throw err;
         await new Promise((r) => setTimeout(r, retryDelaysMs[i]));
       }
     }
     if (!res.ok) throw new Error(`Core ${res.status}: ${(await res.text()).slice(0, 400)}`);
-    const text = await res.text();
+    let text;
+    try { text = await res.text(); } catch (err) { if (err?.name === 'AbortError' || err?.code === 'ABORT_ERR') return { ok: false, aborted: true }; throw err; }
     return text ? JSON.parse(text) : null;
   }
   async function requestBinary(pathname) {
