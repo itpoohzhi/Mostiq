@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import type { SearchHit } from '../api';
 import { useLlmAvailability } from '../hooks/useLlmAvailability';
-import { displayThreadTitle } from '../lib/displayLabel';
+import SearchResultCard from './SearchResultCard';
 
 export type SearchHitItem = SearchHit & {
   visited?: boolean;
@@ -28,7 +28,8 @@ interface Props {
   onSelectHit: (hit: SearchHitItem) => void;
 }
 
-function groupHits(hits: SearchHitItem[]) {
+/** Группировка хитов по треду; порядок первого появления сохраняется. */
+export function groupHits(hits: SearchHitItem[]) {
   const map = new Map<string, { title: string; hits: SearchHitItem[] }>();
   for (const hit of hits) {
     const entry = map.get(hit.thread_id) ?? { title: hit.thread_title, hits: [] };
@@ -110,27 +111,14 @@ export default function SearchWorkspace({
       )}
       <div className="search-results">
         {groups.map(([threadId, group]) => (
-          <section className="search-group" data-testid="search-group" key={threadId}>
-            <h3>{displayThreadTitle({ title: group.title })}</h3>
-            <ul>
-              {group.hits.map((hit) => {
-                const visited = Boolean(visitedIds[hit.message_id] || hit.visited || hit.is_visited);
-                return (
-                  <li key={hit.message_id}>
-                    <button
-                      type="button"
-                      className={visited ? 'search-hit is-visited' : 'search-hit'}
-                      data-testid={`search-hit-${hit.message_id}`}
-                      onClick={() => onSelectHit(hit)}
-                    >
-                      <span>{hit.snippet}</span>
-                      {visited && <span className="visited-badge" data-testid="visited-badge">Просмотрено</span>}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
+          <SearchResultCard
+            key={threadId}
+            threadId={threadId}
+            title={group.title}
+            hits={group.hits}
+            visitedIds={visitedIds}
+            onSelectHit={onSelectHit}
+          />
         ))}
       </div>
     </section>

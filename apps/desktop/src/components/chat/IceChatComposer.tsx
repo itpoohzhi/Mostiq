@@ -1,13 +1,16 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { createPortal } from 'react-dom';
 import type { LlmModelInfo } from '../../api/realtimeTypes';
 import { fetchLlmModels, fetchLlmSettings, updateLlmSettings } from '../../api/settings';
 import { useAutoGrow } from '../composer/useAutoGrow';
+import { useFixedPopoverPosition } from '../../hooks/useFixedPopoverPosition';
 
+// Полный хвост имени без искусственной обрезки: ширину ограничивает CSS (text-overflow: ellipsis).
 function shortModelName(modelId: string, models: readonly LlmModelInfo[]): string {
   if (!modelId) return 'Модель';
   const label = (models.find((m) => m.id === modelId)?.name || modelId).trim();
   const tail = label.includes('/') ? label.slice(label.lastIndexOf('/') + 1) : label;
-  return tail.length > 22 ? `${tail.slice(0, 21)}…` : tail;
+  return tail;
 }
 
 export interface IceChatComposerProps {
@@ -29,6 +32,9 @@ export default function IceChatComposer({
 }: IceChatComposerProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const dockRef = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLFormElement>(null);
+  const modelBtnRef = useRef<HTMLButtonElement>(null);
+  const modelMenuRef = useRef<HTMLDivElement>(null);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
   const [models, setModels] = useState<LlmModelInfo[]>([]);
@@ -36,6 +42,8 @@ export default function IceChatComposer({
   const [modelBusy, setModelBusy] = useState(false);
 
   useAutoGrow(textareaRef, draft);
+  // Меню моделей живёт в портале: позиционируем fixed по кнопке и правому краю композера.
+  const modelMenuStyle = useFixedPopoverPosition(modelOpen, modelBtnRef, composerRef);
 
   useEffect(() => {
     let alive = true;
@@ -53,18 +61,28 @@ export default function IceChatComposer({
     return () => { alive = false; };
   }, [llmAvailable]);
 
+  // Клик вне дока И вне портала меню закрывает поповеры; Escape работает из любой точки.
   useEffect(() => {
     if (!actionsOpen && !modelOpen) return;
     const onPointerDown = (e: PointerEvent) => {
-      if (!dockRef.current?.contains(e.target as Node)) { setActionsOpen(false); setModelOpen(false); }
+      const target = e.target as Node;
+      if (dockRef.current?.contains(target) || modelMenuRef.current?.contains(target)) return;
+      setActionsOpen(false); setModelOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { setActionsOpen(false); setModelOpen(false); }
     };
     document.addEventListener('pointerdown', onPointerDown);
-    return () => document.removeEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
   }, [actionsOpen, modelOpen]);
 
   const handleFormSubmit = (e: FormEvent) => { e.preventDefault(); onSubmit(); };
 
-  const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+  const handleKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); onSubmit(); }
     else if (e.key === 'Escape') { setActionsOpen(false); setModelOpen(false); }
   };
@@ -81,7 +99,7 @@ export default function IceChatComposer({
 
   return (
     <div ref={dockRef} className="ice-composer-dock">
-      <form className="ice-composer" onSubmit={handleFormSubmit}>
+      <form ref={composerRef} className="ice-composer" onSubmit={handleFormSubmit}>
         <textarea
           ref={textareaRef} rows={1} className="ice-composer__input llm-disabled-control"
           data-testid="chat-input" aria-label="Сообщение в чат" placeholder="Спросить по контексту…"
@@ -111,7 +129,7 @@ export default function IceChatComposer({
             </div>
             <div className="ice-popover-anchor">
               <button
-                type="button" className="ice-model-btn" data-testid="chat-model-selector"
+                ref={modelBtnRef} type="button" className="ice-model-btn" data-testid="chat-model-selector"
                 aria-label="Выбор модели LLM" aria-haspopup="listbox" aria-expanded={modelOpen}
                 disabled={!llmAvailable || modelBusy || models.length === 0} title={activeModel || 'Модель LLM'}
                 onClick={() => { setActionsOpen(false); setModelOpen((v) => !v); }}
@@ -119,17 +137,6 @@ export default function IceChatComposer({
                 <span className="ice-sparkle" aria-hidden="true">✦</span>
                 <span className="ice-model-btn__label">{shortModelName(activeModel, models)}</span>
               </button>
-              {modelOpen && models.length > 0 && (
-                <div className="ice-popover ice-popover--models" role="listbox" data-testid="chat-model-menu">
-                  {models.map((m) => (
-                    <button key={m.id} type="button" role="option" className="ice-popover__item"
-                      data-testid={`chat-model-option-${m.id}`} aria-selected={m.id === activeModel}
-                      onClick={() => selectModel(m.id)}>
-                      {m.name || m.id}
-                    </button>
-                  ))}
-                </div>
-              )}
             </div>
           </div>
           <button
@@ -141,6 +148,19 @@ export default function IceChatComposer({
           </button>
         </div>
       </form>
+      {modelOpen && models.length > 0 && createPortal(
+        <div ref={modelMenuRef} className="ice-popover ice-popover--models" role="listbox"
+          data-testid="chat-model-menu" style={modelMenuStyle ?? undefined}>
+          {models.map((m) => (
+            <button key={m.id} type="button" role="option" className="ice-popover__item"
+              data-testid={`chat-model-option-${m.id}`} aria-selected={m.id === activeModel}
+              title={m.id} onClick={() => selectModel(m.id)}>
+              {m.name || m.id}
+            </button>
+          ))}
+        </div>,
+        document.body,
+      )}
     </div>
   );
 }

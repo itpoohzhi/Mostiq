@@ -116,7 +116,7 @@
 .ice-composer__input:focus,
 .ice-composer__input:focus-visible { outline: none; box-shadow: none; border: 0; }
 .ice-composer__bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
-.ice-composer__left { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
+.ice-composer__left { flex: 1 1 auto; display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
 .ice-popover-anchor { position: relative; display: inline-flex; min-width: 0; }
 .ice-plus-btn {
   width: 28px; height: 28px; min-height: 28px; padding: 0; border-radius: 50%;
@@ -126,12 +126,12 @@
 }
 .ice-plus-btn:hover:not(:disabled) { background: var(--surface-hover); }
 .ice-model-btn {
-  min-height: 28px; max-width: 190px; padding: 2px var(--space-2); border-radius: var(--radius-pill);
+  min-height: 28px; max-width: 100%; min-width: 0; flex: 0 1 auto; padding: 2px var(--space-2); border-radius: var(--radius-pill);
   border: 1px solid var(--border-subtle); background: var(--surface-secondary); color: var(--text-primary);
   display: inline-flex; align-items: center; gap: var(--space-1); font-size: 12px; cursor: pointer;
 }
 .ice-model-btn:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--border-default); }
-.ice-model-btn__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ice-model-btn__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ice-popover {
   position: absolute; bottom: calc(100% + 6px); left: 0; min-width: 170px; max-width: 240px;
   max-height: 200px; overflow-y: auto; padding: var(--space-1);
@@ -146,6 +146,11 @@
 .ice-popover__item:hover:not(:disabled) { background: var(--surface-hover); }
 .ice-popover__item[aria-selected="true"] { background: var(--surface-active); color: var(--accent-text); font-weight: 600; }
 .ice-popover__item:disabled { color: var(--text-muted); opacity: 0.6; cursor: not-allowed; }
+.ice-popover--models {
+  min-width: min(340px, calc(100vw - 24px)); max-width: min(480px, calc(100vw - 24px));
+  max-height: min(320px, 50vh); z-index: var(--z-popover, 60);
+}
+.ice-popover--models .ice-popover__item { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
 .ice-send-btn {
   width: 30px; height: 30px; min-height: 30px; padding: 0; border-radius: 50%; border: 0;
   background: var(--accent-primary); color: var(--text-inverse); font-size: 15px; font-weight: 700;

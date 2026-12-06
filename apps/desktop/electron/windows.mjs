@@ -2,7 +2,6 @@
 import { BrowserWindow, Menu, session } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   WEB_PREFERENCES,
   DEFAULT_CORE_PORT,
@@ -11,10 +10,10 @@ import {
   isAllowedNavigation,
 } from './security.mjs';
 import { buildContextMenuTemplate, sanitizeSelectionText } from './context-menu.mjs';
+import { resolveAppIconPath } from './app-icon-path.mjs';
 
-export function resolveAppIconPath(appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')) {
-  return path.join(appRoot, 'electron', 'assets', 'app-icon.png');
-}
+// Реэкспорт для обратной совместимости: main.mjs и тесты берут путь к иконке отсюда.
+export { resolveAppIconPath };
 
 export function hardenSession(ses = session.defaultSession, { allowedPorts = [DEFAULT_CORE_PORT] } = {}) {
   ses.setSpellCheckerEnabled(false);
