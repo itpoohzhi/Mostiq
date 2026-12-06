@@ -200,7 +200,7 @@ export function createUpdater({ app, shell, coreDir, dataDir, emit = () => {}, e
       ready = null;
       if (work) try { fs.rmSync(work, { recursive: true, force: true }); } catch {}
       const mapped = classifyUpdaterError(error, hasToken);
-      return notify({ status: mapped.status === 'needs_token' ? 'needs_token' : 'error', errorCode: mapped.errorCode, errorMessage: mapped.errorMessage });
+      return notify({ status: mapped.status === 'needs_token' ? 'needs_token' : 'error', manual: true, errorCode: mapped.errorCode, errorMessage: mapped.errorMessage });
     }
     finally { busy = false; }
   }

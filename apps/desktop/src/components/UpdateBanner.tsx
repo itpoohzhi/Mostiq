@@ -9,8 +9,8 @@ export default function UpdateBanner() {
   const bridge = window.mostiqDesktop;
   const dialogRef = useRef<HTMLDivElement>(null);
   const locked = pending || state.status === 'downloading';
-  const visible = Boolean(bridge) && !['idle', 'busy'].includes(state.status) && !(state.status === 'up_to_date' && !state.manual)
-    && !(state.status === 'error' && !state.manual && state.errorCode === 'network_offline');
+  const silentBackground = !state.manual && ['up_to_date', 'needs_token', 'error'].includes(state.status);
+  const visible = Boolean(bridge) && !['idle', 'busy'].includes(state.status) && !silentBackground;
   useEffect(() => {
     if (!visible) return;
     const previous = document.activeElement as HTMLElement | null;

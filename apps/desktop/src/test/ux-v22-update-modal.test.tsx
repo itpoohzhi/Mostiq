@@ -31,6 +31,7 @@ describe('UX-v22.1: модальное обновление', () => {
   it.each([
     { status: 'idle' }, { status: 'busy' }, { status: 'up_to_date', manual: false },
     { status: 'error', manual: false, errorCode: 'network_offline' },
+    { status: 'needs_token', manual: false }, { status: 'error', manual: false, errorCode: 'tls_error' },
   ])('не показывает фоновый статус %j и нижнюю панель', async (state) => {
     const { container } = await mount(state);
     expect(container.innerHTML).toBe('');
@@ -88,14 +89,14 @@ describe('UX-v22.1: модальное обновление', () => {
   });
 
   it('показывает пароль, сохраняет токен и импортирует его из glab', async () => {
-    const view = await mount({ status: 'needs_token' });
+    const view = await mount({ status: 'needs_token', manual: true });
     const input = screen.getByLabelText('Токен GitLab') as HTMLInputElement;
     expect(input.type).toBe('password');
     expect(screen.getByText('Импортировать из glab')).toBeTruthy();
     fireEvent.change(input, { target: { value: 'test-token' } });
     await act(async () => fireEvent.click(screen.getByTestId('update-banner-token-btn')));
     expect(view.bridge.setGitlabToken).toHaveBeenCalledWith({ token: 'test-token' });
-    view.emit({ status: 'needs_token' });
+    view.emit({ status: 'needs_token', manual: true });
     expect((screen.getByLabelText('Токен GitLab') as HTMLInputElement).value).toBe('');
     await act(async () => fireEvent.click(screen.getByTestId('update-banner-glab-import')));
     expect(view.bridge.setGitlabToken).toHaveBeenCalledWith({ fromGlab: true });

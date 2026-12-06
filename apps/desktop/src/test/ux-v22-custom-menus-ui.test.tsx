@@ -111,8 +111,8 @@ describe('UX-v22 REQ-02B: редактор пользовательских ме
   });
 });
 
-describe('UX-v22 REQ-05: UpdateBanner показывает русскую диагностику и скрывает тихий offline на старте', () => {
-  it('скрывает network_offline при стартовой автопроверке, но показывает при ручном повторе и для needs_token', async () => {
+describe('UX-v22 REQ-05: UpdateBanner показывает русскую диагностику и скрывает фоновые ошибки на старте', () => {
+  it('скрывает фоновые ошибки и запрос токена, но показывает ручные результаты', async () => {
     let statusCb: ((s: UpdateState) => void) | null = null;
     const checkUpdate = vi.fn()
       .mockResolvedValueOnce({
@@ -144,6 +144,13 @@ describe('UX-v22 REQ-05: UpdateBanner показывает русскую диа
     await act(async () => {
       statusCb?.({ status: 'needs_token', manual: false, errorCode: 'needs_token', errorMessage: 'Для доступа к приватному репозиторию GitLab нужен токен' });
     });
+    expect(container.innerHTML).toBe('');
+    await act(async () => { statusCb?.({ status: 'error', manual: false, errorCode: 'tls_error' }); });
+    expect(container.innerHTML).toBe('');
+    await act(async () => { statusCb?.({ status: 'needs_token', manual: true, errorMessage: 'Для доступа к приватному репозиторию GitLab нужен токен' }); });
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(screen.getByLabelText('Токен GitLab')).toBeTruthy();
+    expect(screen.getByText('Импортировать из glab')).toBeTruthy();
     expect(screen.getByRole('status').textContent).toBe('Для доступа к приватному репозиторию GitLab нужен токен');
 
     await act(async () => {
