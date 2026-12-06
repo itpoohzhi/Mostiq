@@ -4,20 +4,34 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { checkBrandAssets } from './lib/brand-invariants.mjs';
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist']);
+// Точечные потолки LOC: исключения вверх и UX-храповики вниз.
 const LOC_ALLOWLIST = new Map([
   ['apps/desktop/src/api/types.ts', 330],
   ['packages/mostiq-core/src/api-presence.js', 305],
+  ['apps/desktop/src/components/chat/IceChatComposer.tsx', 200],
+]);
+const CSS_LOC_CAPS = new Map([
+  ['apps/desktop/src/side-panel.css', 295],
+  ['apps/desktop/src/styles/agent-chat.css', 260],
 ]);
 const GUARDED_CSS = [
   'apps/desktop/src/side-panel.css',
   'apps/desktop/src/styles/topbar-profile.css',
   'apps/desktop/src/styles/settings-modal.css',
   'apps/desktop/src/styles/agent-chat.css',
+  'apps/desktop/src/styles/search.css',
   'apps/desktop/src/styles/wallpaper-palettes.css',
   'apps/desktop/src/styles/topbar-index.css',
+];
+// Композиция поиска: карточка результата — единственный владелец разметки и стилей.
+const SEARCH_IMPORT_CONTRACT = [
+  ['SearchWorkspace.tsx', 'SearchResultCard'],
+  ['SearchDialog.tsx', 'SearchResultCard'],
+  ['SearchResultCard.tsx', 'styles/search.css'],
 ];
 const CORE_WRITE_ALLOWLIST = new Set([
   'mm-ro.js',
@@ -68,8 +82,11 @@ function checkLoc(failures) {
     const loc = readRel(rel).replace(/\n$/, '').split('\n').length;
     if (loc > cap) failures.push(`LOC cap exceeded: ${rel} (${loc} > ${cap})`);
   }
-  const sidePanelLoc = readRel('apps/desktop/src/side-panel.css').replace(/\n$/, '').split('\n').length;
-  if (sidePanelLoc > 295) failures.push(`side-panel.css cap exceeded: ${sidePanelLoc} > 295`);
+  for (const [rel, cap] of CSS_LOC_CAPS) {
+    if (!existsSync(join(ROOT, rel))) continue;
+    const loc = readRel(rel).replace(/\n$/, '').split('\n').length;
+    if (loc > cap) failures.push(`CSS LOC cap exceeded: ${rel} (${loc} > ${cap})`);
+  }
 }
 
 function checkAntiButtonAndTopbar(failures) {
@@ -94,11 +111,32 @@ function checkAntiButtonAndTopbar(failures) {
 
 function checkGuardedCss(failures) {
   for (const rel of GUARDED_CSS) {
+    // Файл может приземлиться соседней волной —.guardим только существующие поверхности.
+    if (!existsSync(join(ROOT, rel))) continue;
     const isPaletteTokens = rel.endsWith('/wallpaper-palettes.css');
     const lines = stripComments(readRel(rel)).split('\n');
     for (let i = 0; i < lines.length; i += 1) {
       if (isPaletteTokens && /^\s*--feed-wallpaper-(?:bg|gradient)\s*:/.test(lines[i])) continue;
       if (HEX_RGB_RE.test(lines[i])) failures.push(`Raw hex/rgb literal in ${rel}:${i + 1}`);
+    }
+  }
+}
+
+// BRAND-NO-ULTRA: маркер в AGENTS.md + утверждённые ассеты логотипа и Dock-иконки.
+function checkBrandRatchet(failures) {
+  if (!readRel('AGENTS.md').includes('BRAND-NO-ULTRA')) {
+    failures.push('AGENTS.md must document the BRAND-NO-ULTRA ratchet');
+  }
+  for (const issue of checkBrandAssets(ROOT)) failures.push(issue);
+}
+
+function checkSearchComposition(failures) {
+  const tsxFiles = walkFiles('apps/desktop/src', (p) => p.endsWith('.tsx'));
+  for (const [fileName, needle] of SEARCH_IMPORT_CONTRACT) {
+    const rel = tsxFiles.find((p) => p.endsWith(`/${fileName}`));
+    if (!rel) continue;
+    if (!stripComments(readRel(rel)).includes(needle)) {
+      failures.push(`${fileName} must import ${needle}`);
     }
   }
 }
@@ -143,6 +181,8 @@ const failures = [];
 checkLoc(failures);
 checkAntiButtonAndTopbar(failures);
 checkGuardedCss(failures);
+checkBrandRatchet(failures);
+checkSearchComposition(failures);
 checkCoreReadOnly(failures);
 const elapsedMs = Math.round(performance.now() - t0);
 

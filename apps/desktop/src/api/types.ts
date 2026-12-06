@@ -203,6 +203,11 @@ export interface SearchHit {
   ts: number;
   author?: string;
   visited?: { visited_at: number; visit_count: number; last_query: string } | null;
+  /** Контекст размещения и автора (REQ-04): все поля опциональны ради старых ответов ядра. */
+  channel_id?: string; channel_name?: string | null; channel_display_name?: string | null; channel_type?: string | null;
+  is_dm?: boolean; peer_name?: string | null; author_username?: string | null; is_bot?: boolean;
+  override_icon_url?: string | null; hydrate_state?: string | null; reply_count?: number | null;
+  matches_count?: number; context?: string; context_ranges?: Array<[number, number]>;
 }
 
 export interface SearchVisited {

@@ -1,7 +1,8 @@
-// Поиск: FTS5 trigram (>=3 символов) + чанкованный LIKE-fallback (<3 символов) с AbortSignal/дедлайном.
+// Поиск: FTS5 trigram и чанкованный LIKE с контекстом, AbortSignal и дедлайном.
 import { createSearchDeadlineBudget } from './search-assist.js';
 import { str, num, lower, clampInt, preview } from './util.js';
 import { getVisitedMap, visitedKey } from './visited.js';
+import { enrichSearchGroups } from './search-context.js';
 
 function threadTitle(db, threadId) {
   const row = db.prepare(`SELECT COALESCE(NULLIF(p.title, ''), NULLIF(t.title, '')) AS title
@@ -11,10 +12,16 @@ function threadTitle(db, threadId) {
   return preview(root && root.message, 80);
 }
 
+function postExtras(db, prefix = '') {
+  const columns = new Set(db.prepare('PRAGMA table_info(posts)').all().map((row) => row.name));
+  return ['props_json', 'type'].map((name) => columns.has(name)
+    ? `${prefix}${name}` : `NULL AS ${name}`).join(', ');
+}
+
 function ftsRows(db, q, limit, channelId) {
   const phrase = `"${q.replace(/"/g, '""')}"`;
   const rows = db.prepare(`SELECT p.id, p.thread_id, p.channel_id, p.seq, p.user_id, p.create_at, p.burst_id,
-      snippet(posts_fts, 2, '[', ']', '…', 12) AS snip
+      p.message, ${postExtras(db, 'p.')}, snippet(posts_fts, 2, '[', ']', '…', 12) AS snip
     FROM posts_fts JOIN posts p ON p.id = posts_fts.post_id
     WHERE posts_fts.message_lower MATCH ? AND (? IS NULL OR p.channel_id = ?) LIMIT ?`).all(phrase, channelId, channelId, limit);
   return rows.map((r) => ({ post: r, snippet: str(r.snip) }));
@@ -30,19 +37,17 @@ function highlight(message, q) {
 }
 
 function likeRowsChunked(db, q, targetRows, channelId, { maxDurationMs = 2000, chunkSize = 50000, signal = null } = {}) {
-  const escaped = lower(q).replace(/[\\%_]/g, (c) => `\\${c}`);
-  const pattern = `%${escaped}%`;
+  const pattern = `%${lower(q).replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
   const maxRow = db.prepare('SELECT MAX(seq) AS max_seq FROM posts').get();
   let cursorSeq = maxRow?.max_seq != null ? num(maxRow.max_seq) + 1 : 0;
   if (cursorSeq <= 0) return { rows: [], partial_results: false, search_aborted_reason: null };
-
   const budget = createSearchDeadlineBudget(Math.min(Math.max(100, num(maxDurationMs, 2000)), 8000), signal);
-  const chunkStmt = db.prepare(`SELECT id, thread_id, channel_id, seq, user_id, create_at, burst_id, message
+  const chunkStmt = db.prepare(`SELECT id, thread_id, channel_id, seq, user_id, create_at, burst_id,
+      message, ${postExtras(db)}
     FROM posts WHERE seq < ? AND seq >= ? AND message_lower LIKE ? ESCAPE '\\'
     AND (? IS NULL OR channel_id = ?) ORDER BY seq DESC LIMIT ?`);
   const collected = [];
   let abortedReason = null;
-
   try {
     while (cursorSeq > 1 && collected.length < targetRows) {
       if (budget.signal.aborted) {
@@ -62,14 +67,12 @@ function likeRowsChunked(db, q, targetRows, channelId, { maxDurationMs = 2000, c
 
 function pickRows(db, q, max, channelId, opts) {
   if ([...q].length < 3) {
-    const chunked = likeRowsChunked(db, q, max * 5, channelId, opts);
-    return { mode: 'like', ...chunked };
+    return { mode: 'like', ...likeRowsChunked(db, q, max * 5, channelId, opts) };
   }
   try {
     return { mode: 'fts_trigram', rows: ftsRows(db, q, max * 5, channelId), partial_results: false, search_aborted_reason: null };
   } catch {
-    const chunked = likeRowsChunked(db, q, max * 5, channelId, opts);
-    return { mode: 'like_fallback', ...chunked };
+    return { mode: 'like_fallback', ...likeRowsChunked(db, q, max * 5, channelId, opts) };
   }
 }
 
@@ -109,6 +112,8 @@ export function search(db, query, { limit = 30, channelId = null, maxDurationMs 
   const channel = channelId ? str(channelId) : null;
   const { mode, rows, partial_results, search_aborted_reason } = pickRows(db, q, max, channel, { maxDurationMs, chunkSize, signal });
   const list = groupRows(db, rows).sort((a, b) => b.last_post_at - a.last_post_at).slice(0, max);
+  const rawPostsById = new Map(rows.map(({ post }) => [post.id, post]));
+  enrichSearchGroups(db, list, rawPostsById, q);
   attachVisited(db, list);
   return { query: q, mode, total: rows.length, groups: list, ...(partial_results ? { partial_results: true, search_aborted_reason } : {}) };
 }

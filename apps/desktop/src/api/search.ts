@@ -1,5 +1,6 @@
 import { apiFetch } from './client';
 import type { SearchHit, SearchVisited } from './types';
+import { isRawTechnicalId } from '../lib/displayLabel';
 
 function list<T>(payload: unknown, keys: string[]): T[] {
   if (Array.isArray(payload)) return payload as T[];
@@ -18,6 +19,53 @@ export interface SearchMessagesResult {
   llm_latency_ms?: number;
   partial_results?: boolean;
   search_aborted_reason?: string | null;
+}
+
+type Rec = Record<string, unknown>;
+
+const nullableStr = (v: unknown): string | null => (typeof v === 'string' ? v : null);
+const optBool = (v: unknown): boolean | undefined => (v == null ? undefined : Boolean(v));
+
+/** Имя автора: сырой user_id и технические ID никогда не попадают в `author`. */
+function resolveMatchAuthor(match: Rec): string {
+  const author = match.author ? String(match.author).trim() : '';
+  const userId = match.user_id != null ? String(match.user_id).trim() : '';
+  return author && author !== userId && !isRawTechnicalId(author) ? author : '';
+}
+
+function pickRanges(value: unknown): Array<[number, number]> | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value
+    .filter((r): r is [number, number] => Array.isArray(r) && typeof r[0] === 'number' && typeof r[1] === 'number')
+    .map((r): [number, number] => [r[0], r[1]]);
+}
+
+/** Преобразует совпадение группы ответа ядра в SearchHit с контекстом канала и автора. */
+export function mapSearchMatchToHit(group: Rec, match: Rec, index: number): SearchHit {
+  const matches = Array.isArray(group.matches) ? group.matches : [];
+  return {
+    thread_id: String(group.thread_id ?? ''),
+    thread_title: String(group.title ?? group.thread_id ?? ''),
+    message_id: String(match.post_id ?? match.id ?? index),
+    snippet: String(match.message ?? match.snippet ?? ''),
+    ts: Number(match.create_at ?? match.ts ?? 0),
+    author: resolveMatchAuthor(match),
+    visited: (match.visited as SearchHit['visited']) ?? null,
+    channel_id: typeof group.channel_id === 'string' ? group.channel_id : undefined,
+    channel_name: nullableStr(group.channel_name),
+    channel_display_name: nullableStr(group.channel_display_name),
+    channel_type: nullableStr(group.channel_type),
+    is_dm: optBool(group.is_dm),
+    peer_name: nullableStr(group.peer_name),
+    reply_count: typeof group.reply_count === 'number' ? group.reply_count : null,
+    matches_count: typeof group.matches_count === 'number' ? group.matches_count : matches.length,
+    author_username: nullableStr(match.author_username),
+    is_bot: optBool(match.is_bot),
+    override_icon_url: nullableStr(match.override_icon_url),
+    hydrate_state: nullableStr(match.hydrate_state),
+    context: typeof match.context === 'string' ? match.context : undefined,
+    context_ranges: pickRanges(match.context_ranges),
+  };
 }
 
 export async function searchMessages(
@@ -58,17 +106,7 @@ export async function searchMessages(
         ? group.matches as Array<Record<string, unknown>>
         : [];
 
-      for (const match of matches) {
-        hits.push({
-          thread_id: String(group.thread_id ?? ''),
-          thread_title: String(group.title ?? group.thread_id ?? ''),
-          message_id: String(match.post_id ?? match.id ?? hits.length),
-          snippet: String(match.message ?? match.snippet ?? ''),
-          ts: Number(match.create_at ?? match.ts ?? 0),
-          author: match.author ? String(match.author) : String(match.user_id ?? ''),
-          visited: (match.visited as SearchHit['visited']) ?? null,
-        });
-      }
+      for (const match of matches) hits.push(mapSearchMatchToHit(group, match, hits.length));
     }
   }
 
