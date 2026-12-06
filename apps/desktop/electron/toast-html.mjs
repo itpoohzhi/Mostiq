@@ -1,3 +1,4 @@
+import { toastAttachmentText } from './toast-media.mjs';
 // Нормализация и безопасная HTML-генерация системного тоста (0 сети, escapeHtml, CSP-safe). Markdown — в toast-markdown.mjs.
 import {
   CLOSE_PAD_RIGHT,
@@ -144,11 +145,11 @@ export function sanitizeChannelClickTarget(base = {}, data = {}) {
   return channel_id ? { kind: 'channel', channel_id } : null;
 }
 
-function reasonLabel(reason) {
-  if (reason === 'alert' || reason === 'alert_channel') return 'ALERT';
+function reasonLabel(reason, data) {
+  if (reason === 'alert' || reason === 'alert_channel') return 'АЛЕРТ';
   if (reason === 'mention' || reason === 'mention_override') return '@упоминание';
-  if (reason === 'direct' || reason === 'dm') return 'ЛС';
-  return 'тред';
+  if (reason === 'direct' || reason === 'dm' || data.is_dm || str(data.channel_type).toUpperCase() === 'D') return str(data.peer_name ?? data.peerName ?? data.channel_name);
+  return Number(data.reply_count ?? data.replyCount) >= 1 || data.root_id ? 'ТРЕД' : 'СООБЩЕНИЕ';
 }
 
 export function formatToastTime(createdAt, now = Date.now()) {
@@ -181,7 +182,8 @@ function resolveAttachments(data) {
 
 function resolveToastBody(data, names, count, threadTitle) {
   const explicit = [data.body, data.text, data.message].map((v) => str(v).trim()).find(Boolean) ?? '';
-  if (explicit) return explicit;
+  const slack = data.body ? '' : toastAttachmentText(data);
+  if (explicit || slack) return [explicit, slack && !explicit.includes(slack) ? slack : ''].filter(Boolean).join('\n');
   if (names.length > 0) return names.join(', ');
   if (count > 0) return `Вложения: ${count}`;
   return threadTitle;
@@ -196,8 +198,8 @@ function resolveForceSilent(base, data, reason) {
 export function normalizeToastPayload(raw, { now = Date.now() } = {}) {
   const base = raw && typeof raw === 'object' ? raw : {};
   const data = unwrap(base);
-  const isDm = data.is_dm === true || str(data.channel_type ?? data.channelType).toUpperCase() === 'D';
-  const channel_name = str(data.channel_name ?? data.channelName).trim() || (isDm ? 'ЛС' : '');
+  const isDm = ['direct', 'dm'].includes(data.reason ?? data.kind) || data.is_dm === true || str(data.channel_type ?? data.channelType).toUpperCase() === 'D';
+  const channel_name = str((isDm ? data.peer_name ?? data.peerName : '') || data.channel_name || data.channelName).trim();
   const rawThreadTitle = str(data.thread_title ?? data.threadTitle).trim();
   const rawAuthor = str(data.author_name ?? data.authorName).trim();
   const thread_title = sliceToastText(rawThreadTitle, MAX_THREAD_TITLE_CP);
@@ -207,13 +209,13 @@ export function normalizeToastPayload(raw, { now = Date.now() } = {}) {
     : (rawAuthor || channel_name || str(data.title || data.subject).trim() || 'MostIQ');
   const { names, count, line } = resolveAttachments(data);
   const rawBody = resolveToastBody(data, names, count, thread_title);
-  const reason = str(base.reason ?? data.reason).trim().toLowerCase();
+  const reason = [base.kind, data.kind, base.reason, data.reason, data.decision_reason].find((r) => r === 'alert' || r === 'alert_channel') || str(base.reason ?? data.reason ?? data.kind ?? data.decision_reason).trim().toLowerCase();
   const forceSilent = resolveForceSilent(base, data, reason);
   const requestedSound = base.play_sound === true || base.playSound === true || data.play_sound === true || data.playSound === true;
   const created_at = Math.max(0, Number(data.created_at ?? data.createdAt ?? data.create_at ?? base.created_at ?? 0) || 0);
   const reply_count = Math.max(0, Number(data.reply_count ?? data.replyCount ?? base.reply_count ?? 0) || 0);
   return {
-    channel_name, thread_title, author_name, created_at, reply_count,
+    is_dm: isDm, peer_name: isDm ? channel_name : '', channel_name, thread_title, author_name, created_at, reply_count,
     user_id: safeId(data.user_id ?? data.userId ?? base.user_id ?? base.userId),
     is_bot: Boolean(data.is_bot ?? data.isBot ?? base.is_bot ?? base.isBot),
     override_icon_url: safeHttpsIconUrl(data.override_icon_url ?? data.overrideIconUrl ?? base.override_icon_url ?? base.overrideIconUrl),
@@ -221,7 +223,7 @@ export function normalizeToastPayload(raw, { now = Date.now() } = {}) {
     title: sliceToastText(rawTitle, MAX_TITLE_CP),
     body: sliceToastText(rawBody, MAX_BODY_CP),
     reason,
-    reason_label: reasonLabel(reason),
+    reason_label: reasonLabel(reason, { ...data, channel_name }),
     attachments: names.map((name) => ({ name: sliceCodePoints(name, 160) })),
     attachment_count: count,
     attachments_line: sliceCodePoints(line, MAX_ATTACH_CP),
@@ -236,7 +238,7 @@ function resolveDisplayParts(p) {
   const textContent = str(p.body).trim() || str(p.thread_title).trim() || heading || 'Новое уведомление';
   const attText = str(p.attachments_line).trim();
   const hasAttachments = Boolean(attText && attText !== textContent);
-  const channelLabel = formatToastChannelLabel(p.channel_name);
+  const channelLabel = p.is_dm ? p.channel_name : formatToastChannelLabel(p.channel_name);
   return { heading, textContent, attText, hasAttachments, channelLabel };
 }
 
@@ -256,7 +258,7 @@ export function renderToastHtml(raw, themeCss = '', { now = Date.now(), fontSize
   const layout = resolveToastRenderLayout(p, { fontSize });
   const isAlert = p.reason === 'alert' || p.reason === 'alert_channel';
   const replyCount = Number.isFinite(Number(p.reply_count)) && Number(p.reply_count) > 0 ? Math.floor(Number(p.reply_count)) : 0;
-  const hasSafeAvatar = isSafeAvatarDataUrl(avatarDataUrl);
+  const hasSafeAvatar = isSafeAvatarDataUrl(avatarDataUrl) && (!p.is_bot || Boolean(p.override_icon_url));
   const avatarInner = hasSafeAvatar
     ? `<img class="toast-avatar-img" src="${avatarDataUrl}" alt="">`
     : (p.is_bot ? BOT_AVATAR_SVG : `<span class="toast-avatar-initials">${escapeHtml(avatarInitials(heading))}</span>`);

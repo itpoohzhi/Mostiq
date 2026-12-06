@@ -62,10 +62,12 @@ function attachContextMenu(win) {
 }
 
 export function createMainWindow({ appRoot, preloadPath, devServerUrl = '', onClosed }) {
+  const headlessSmoke = process.env.MOSTIQ_HEADLESS_SMOKE === '1';
   const win = new BrowserWindow({
     width: 1280,
     height: 860,
     show: false,
+    ...(headlessSmoke ? { paintWhenInitiallyHidden: true } : {}),
     backgroundColor: '#ffffff',
     webPreferences: {
       ...WEB_PREFERENCES,
@@ -73,7 +75,7 @@ export function createMainWindow({ appRoot, preloadPath, devServerUrl = '', onCl
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
-      backgroundThrottling: true,
+      backgroundThrottling: !headlessSmoke,
     },
   });
   guardContents(win.webContents, { devServerUrl, appRoot });
@@ -81,7 +83,7 @@ export function createMainWindow({ appRoot, preloadPath, devServerUrl = '', onCl
   attachContextMenu(win);
   if (devServerUrl) win.loadURL(devServerUrl);
   else win.loadFile(path.join(appRoot, 'dist', 'index.html'));
-  win.once('ready-to-show', () => win.show());
+  if (!headlessSmoke) win.once('ready-to-show', () => win.show());
   win.on('closed', () => {
     if (typeof onClosed === 'function') onClosed();
   });

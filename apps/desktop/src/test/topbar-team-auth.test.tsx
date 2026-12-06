@@ -24,7 +24,8 @@ describe('Wave 5 TopBar (0 buttons), TeamSwitcher (REQ-05/06) & MmConnectionSect
       />,
     );
     expect(container.querySelectorAll('header.topbar button')).toHaveLength(0);
-    expect(container.querySelector('.brand')?.textContent).toContain('GIGA MostIQ МостИк');
+    expect(container.querySelector('.brand .brand-corner-top')?.textContent).toBe('Giga');
+    expect(container.querySelector('.brand .brand-corner-bottom')?.textContent).toBe('MostIQ');
     await waitFor(() => expect(screen.getByTestId('team-option-t-genai')).toBeTruthy());
     expect(screen.getByTestId('team-switcher-unread').textContent).toBe('6');
     fireEvent.click(screen.getByTestId('team-option-t-sberdev'));

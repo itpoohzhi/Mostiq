@@ -3,7 +3,7 @@ import uiPresets from '../../../../packages/mostiq-core/src/ui-presets.json';
 import { subscribeEvents } from '../api/client';
 import { fetchUiSettingsV2, updateUiSettingsV2, type UiSettingsV2Patch } from '../api/settings';
 import type { BubbleRadius, ContrastMode, CoreEvent, FeedStyle, MessageLayout, SidebarMode, UiAppearance, UiDensity } from '../api/types';
-import { cacheTheme, normalizeTheme, readCachedTheme, type UiThemeInput } from '../theme';
+import { cacheTheme, normalizeTheme, readCachedTheme, type UiThemeInput, type WallpaperMode } from '../theme';
 
 const APPEARANCE_KEY = 'mostiq_appearance';
 const POLL_MS = 30_000;
@@ -46,6 +46,7 @@ function normalizeAppearance(raw: unknown, presetId: string): UiAppearance {
     contrast: pick<ContrastMode>(src.contrast, uiPresets.contrasts, base.contrast as ContrastMode),
     message_layout: pick<MessageLayout>(src.message_layout, uiPresets.messageLayouts, ((base as Record<string, unknown>).message_layout as string ?? 'compact_slack') as MessageLayout),
     bot_collapse: typeof src.bot_collapse === 'boolean' ? src.bot_collapse : Boolean((base as Record<string, unknown>).bot_collapse ?? true),
+    wallpaper_mode: pick<WallpaperMode>(src.wallpaper_mode, uiPresets.wallpaperModes, ((base as Record<string, unknown>).wallpaper_mode as string ?? 'gray') as WallpaperMode),
     overrides,
   };
 }
@@ -77,6 +78,7 @@ function applyAppearanceToDom(snap: UiSnapshot, applied: Set<string>, legacyThem
   dataset.bubbleTail = String(appearance.bubble_tails);
   dataset.messageLayout = appearance.message_layout ?? 'compact_slack';
   dataset.botCollapse = String(appearance.bot_collapse ?? true);
+  dataset.wallpaper = appearance.wallpaper_mode ?? 'gray';
   for (const k of new Set([...applied, ...WHITELIST_KEYS])) if (!Object.hasOwn(appearance.overrides, k)) style.removeProperty(k);
   applied.clear();
   for (const [k, v] of Object.entries(appearance.overrides)) if (k.startsWith('--') && v) { style.setProperty(k, v); applied.add(k); }

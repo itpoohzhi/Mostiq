@@ -42,6 +42,9 @@
   --swatch-sber-rail: #eaf7ee;
   --swatch-sber-surface: #ffffff;
   --swatch-sber-accent: #21a038;
+  --brand-giga-emerald: #21a038;
+  --brand-giga-teal: #00c4b4;
+  --brand-giga-navy: #163b6e;
   --splitter-hover: color-mix(in srgb, var(--accent-primary, #1c58d9) 55%, transparent);
   --splitter-active: var(--accent-primary, #1c58d9);
   --thread-head-h: 40px;

@@ -190,6 +190,7 @@ function openMainWindow() {
 }
 
 function bootstrap() {
+  if (process.env.MOSTIQ_HEADLESS_SMOKE === '1') app.dock?.hide?.();
   if (process.platform === 'darwin' && Menu?.buildFromTemplate) {
     Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }]));
   }

@@ -58,7 +58,7 @@ function lookupUser(usersById, userId) {
 function targetAuthor(target, usersById) {
   const uid = str(target.user_id) || str(target.author_id);
   const known = userDisplayName(lookupUser(usersById, uid));
-  return known || str(target.author) || str(target.username);
+  return resolvePostActor(target, known || str(target.author) || str(target.username));
 }
 
 function toMap(source) {
@@ -244,7 +244,7 @@ export function extractWebhookMeta(row) {
   const rawOverrideName = typeof props.override_username === 'string' ? props.override_username.trim() : '';
   const footerApp = firstAtt?.footer ? firstAtt.footer.split(/\s+v?\d/i)[0].trim() : '';
   const fallbackAlertName = isAttachmentAlert ? (firstAtt?.author_name || footerApp || 'Бот') : '';
-  const effectiveName = rawOverrideName || fallbackAlertName;
+  const effectiveName = isBot ? (rawOverrideName || firstAtt?.author_name || fallbackAlertName) : '';
   const overrideUsername = effectiveName ? Array.from(effectiveName).slice(0, 64).join('') : null;
   const overrideIconUrl = normalizeHttpsUrl(props.override_icon_url);
   const isEmptyAttachment = emptyMessage && (isSlackAttachment || attachments.length > 0) && !attachments.some(attachmentHasContent);
@@ -256,4 +256,11 @@ export function extractWebhookMeta(row) {
     is_empty_attachment: isEmptyAttachment,
     attachments,
   };
+}
+
+// Имя фактического отправителя имеет приоритет над владельцем вебхука.
+export function resolvePostActor(post, fallback = '') {
+  const props = postProps(post), meta = extractWebhookMeta(post);
+  if (!(meta.is_bot || meta.from_webhook || post?.is_bot || post?.user?.is_bot)) return fallback;
+  return str(props.override_username).trim() || str(props.attachments?.[0]?.author_name).trim() || meta.override_username || fallback || 'Бот';
 }

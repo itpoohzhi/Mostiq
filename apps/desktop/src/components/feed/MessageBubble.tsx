@@ -214,7 +214,7 @@ export const MessageBubble = memo(function MessageBubble(props: MessageBubblePro
               {showThreadParticipants && (
                 <ThreadParticipantsStack participants={message.thread_participants} replyCount={message.reply_count ?? 0} onOpenThread={openThread} />
               )}
-              {props.channelBadge && <button type="button" onClick={(event) => { event.stopPropagation(); openThread(); }}>Открыть тред / ответы{message.reply_count ? ` (${message.reply_count})` : ''}</button>}
+              {props.channelBadge && <button type="button" className="global-feed-open-link" onClick={(event) => { event.stopPropagation(); openThread(); }}>{message.reply_count ? `Открыть тред / ответы (${message.reply_count})` : 'Открыть в канале'}</button>}
               {showExpandToggle && (
                 <button
                   type="button"

@@ -47,7 +47,7 @@ test('DTO: аватар, бот, HTTPS-иконка и неприкоснове�
   const raw = { user_id: 'user_actor', channel_id: 'channel_one', thread_id: 'thread_one', post_id: 'post_one', is_bot: true, override_icon_url: 'https://example.test/icon.png',
     author_name: 'Автор', message: '🚀'.repeat(1000), attachments: Array.from({ length: 300 }, () => ({ name: 'Файл'.repeat(100) })) };
   const dto = buildNotificationDto(raw);
-  assert.equal(dto.user_id, 'user_actor'); assert.equal(dto.avatar_url, '/api/v1/users/user_actor/avatar'); assert.equal(dto.is_bot, true);
+  assert.equal(dto.user_id, 'user_actor'); assert.equal(dto.avatar_url, raw.override_icon_url); assert.equal(dto.is_bot, true);
   assert.equal(dto.override_icon_url, raw.override_icon_url); assert.deepEqual(dto.click_channel, { kind: 'channel', channel_id: 'channel_one' });
   assert.equal(dto.post_id, 'post_one'); assert.equal(dto.click.post_id, 'post_one'); assert.equal(dto.click.thread_id, 'thread_one');
   assert.ok(Buffer.byteLength(JSON.stringify(dto)) <= MAX_DTO_BYTES);
@@ -61,7 +61,7 @@ test('уведомления: обогащение ботом/иконкой и 
   ctx.db.prepare("UPDATE users SET is_bot=1 WHERE id='u_bob'").run();
   ctx.db.prepare('UPDATE posts SET props_json=? WHERE id=?').run(JSON.stringify({ override_icon_url: 'https://example.test/bot.png' }), 'p7');
   const { event } = emitNotification(ctx.db, { postId: 'p7', threadId: 'p7', channelId: 'c_dev', userId: 'u_bob', kind: 'alert' }, { now: T0 });
-  assert.equal(event.user_id, 'u_bob'); assert.equal(event.avatar_url, '/api/v1/users/u_bob/avatar'); assert.equal(event.is_bot, true);
+  assert.equal(event.user_id, 'u_bob'); assert.equal(event.avatar_url, 'https://example.test/bot.png'); assert.equal(event.is_bot, true);
   assert.equal(event.override_icon_url, 'https://example.test/bot.png'); assert.deepEqual(event.click_channel, { kind: 'channel', channel_id: 'c_dev' });
   const legacy = mapEvent({ id: 'legacy', user_id: 'user_old', channel_id: 'channel_old', payload_json: '{}' });
   assert.equal(legacy.payload.user_id, 'user_old'); assert.equal(legacy.avatar_url, '/api/v1/users/user_old/avatar');

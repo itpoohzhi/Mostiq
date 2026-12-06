@@ -3,7 +3,9 @@ import type { ChannelSummary, MentionInteraction } from '../api/types';
 import type { MmSendResult } from '../api/realtimeTypes';
 import { resolvePostContext } from '../api/channelFeed';
 import { useChannelFeed } from '../hooks/useChannelFeed';
+import { resolveBotIdentity } from '../lib/botIdentity';
 import { displayChannelLabel } from '../lib/displayLabel';
+import { CompactMarkdown } from './feed/CompactMarkdown';
 import { ComposerShell, type ComposerReplyTarget } from './ComposerShell';
 import MessageFeed from './MessageFeed';
 import { DotMenu } from './menu/DotMenu';
@@ -23,6 +25,8 @@ export interface ChannelFeedPanelProps {
   onConsumeInitialReplyTarget?: () => void;
   onNotice?: (message: string) => void;
   onSent?: (result: MmSendResult) => void;
+  /** Имя собеседника для заголовка личной переписки. */
+  peerName?: string | null;
 }
 
 function focusComposerInput(): void {
@@ -46,6 +50,7 @@ export function ChannelFeedPanel({
   onConsumeInitialReplyTarget,
   onNotice,
   onSent,
+  peerName = null,
 }: ChannelFeedPanelProps) {
   const feed = useChannelFeed(channel.id, aroundPostId);
   const [draft, setDraft] = useState('');
@@ -59,6 +64,7 @@ export function ChannelFeedPanel({
   const label = displayChannelLabel({
     resolved_display_name: channel.display_name,
     channel_name: channel.name,
+    peer_name: channel.type === 'D' ? (peerName ?? (channel as ChannelSummary & { peer_name?: string | null }).peer_name) : null,
     is_dm: channel.type === 'D',
     kind: channel.type,
   });
@@ -76,7 +82,7 @@ export function ChannelFeedPanel({
   return (
     <section className="channel-feed-panel" data-testid="channel-feed-panel" style={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: '1 1 auto' }}>
       <header className="thread-header channel-feed-header" data-testid="channel-feed-header" data-scrolled={scrolled ? 'true' : 'false'} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 var(--space-3)', height: 'var(--thread-head-h, 40px)', borderBottom: '1px solid var(--border-subtle)' }}>
-        <strong data-testid="channel-feed-title">{prefix} {label.replace(/^[#@]\s*/, '')}</strong>
+        <strong data-testid="channel-feed-title">{prefix} <CompactMarkdown text={label.replace(/^[#@]\s*/, '')} interactive onNotice={onNotice} /></strong>
         <DotMenu
           items={[{ id: 'channel-feed-reload', label: 'Обновить ленту канала', onSelect: feed.reload }]}
           label="Действия канала"
@@ -104,7 +110,7 @@ export function ChannelFeedPanel({
           feed.setReplyTarget({
             postId: post.id,
             threadId: post.root_id || (post as { thread_id?: string }).thread_id || post.id,
-            author: post.author,
+            author: resolveBotIdentity(post).isBot ? resolveBotIdentity(post).name : post.author,
             excerpt: post.text.slice(0, 80),
           });
           focusComposerInput();

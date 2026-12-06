@@ -55,10 +55,10 @@ describe('W07 notification/v1 DTO & Notifications Engine', () => {
     assert.equal(emptyMsgCount.body, 'Вложения: 3');
   });
 
-  it('formats title with DM ЛС label and uses Mostiq fallback ONLY when both author and channel are missing', () => {
+  it('formats title with DM peer label and uses Mostiq fallback ONLY when both author and channel are missing', () => {
     const dm = buildNotificationDto({ channel_type: 'D', author_name: 'Bob', channel_name: 'Bob', message: 'Hi' });
-    assert.equal(dm.channel_name, 'ЛС');
-    assert.equal(dm.title, 'Bob · ЛС');
+    assert.equal(dm.channel_name, 'Bob');
+    assert.equal(dm.title, 'Bob · Bob');
     assert.equal(dm.reason, 'direct');
 
     const authorOnly = buildNotificationDto({ author_name: 'Bob', message: 'Hi' });

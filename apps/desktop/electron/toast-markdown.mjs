@@ -191,7 +191,7 @@ export function dropUnclosedMarkers(value) {
   if (odd(s, '```')) s = cut(s, s.lastIndexOf('```'), 3);
   if (odd(mask(s), '`')) s = cut(s, mask(s).lastIndexOf('`'), 1);
   const pending = new Map();
-  for (const match of s.matchAll(/```[\s\S]*?```|`[^`\n]*`|\*\*\*|\*\*|__|~~/g)) {
+  for (const match of s.matchAll(/```[\s\S]*?```|`[^`\n]*`|\*\*\*|\*\*|__|~~|\*|(?<!\w)_|_(?!\w)/g)) {
     const tok = match[0];
     if (tok.startsWith('`')) continue;
     if (pending.has(tok)) pending.delete(tok);

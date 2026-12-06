@@ -50,7 +50,7 @@ export default function PassportPanel({ passport, busy, llmAvailable = true, llm
   }
 
   const place = formatPlaceBadge(passport);
-  const viewTitle = displayThreadTitle({ passport_title: title, is_dm: passport.is_dm });
+  const viewTitle = displayThreadTitle({ passport_title: title, is_dm: passport.is_dm, peer_name: (passport as ExtendedPassport & { peer_name?: string | null }).peer_name ?? null });
   const canJumpPlace = Boolean(passport.channel_id && mentionContext?.onOpenChannel);
   const statusMeta = formatThreadStatusLabel(status);
   const tags = splitInput(tagsText, /,/);

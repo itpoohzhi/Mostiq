@@ -1,4 +1,6 @@
-import { useRef, useSyncExternalStore } from 'react';
+import { useMemo, useRef, useSyncExternalStore } from 'react';
+import { resolveBotIdentity } from '../../lib/botIdentity';
+import { extractReplyQuote } from '../../lib/replyQuote';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { MentionInteraction } from '../../api/types';
 import { useGlobalFeed } from '../../hooks/useGlobalFeed';
@@ -28,6 +30,7 @@ export default function GlobalFeedView({ teamId, mmUrl, meUserId, onOpenThread, 
   const activeTeam = useSyncExternalStore(subscribeActiveTeam, getActiveTeamIdSnapshot);
   const feed = useGlobalFeed(teamId ?? activeTeam);
   const scroll = useRef<HTMLDivElement>(null);
+  const postsById = useMemo(() => new Map(feed.items.map((item) => [item.id, item])), [feed.items]);
   const virtualizer = useVirtualizer({
     count: feed.items.length,
     getScrollElement: () => scroll.current,
@@ -81,6 +84,7 @@ export default function GlobalFeedView({ teamId, mmUrl, meUserId, onOpenThread, 
                 <MessageBubble
                   message={post}
                   channelFeed
+                  replyQuote={extractReplyQuote(post, postsById)}
                   onOpenThread={onOpenThread}
                   onNotice={onNotice}
                   mentionContext={mentionContext}
@@ -102,7 +106,7 @@ export default function GlobalFeedView({ teamId, mmUrl, meUserId, onOpenThread, 
                           (resolved, focusId) => {
                             if (onReplyToPost) {
                               onReplyToPost(
-                                { postId: msg.id, threadId: resolved, author: msg.author, excerpt: msg.text.slice(0, 80) },
+                                { postId: msg.id, threadId: resolved, author: resolveBotIdentity(msg).isBot ? resolveBotIdentity(msg).name : msg.author, excerpt: msg.text.slice(0, 80) },
                                 focusId ?? msg.id,
                               );
                             } else {

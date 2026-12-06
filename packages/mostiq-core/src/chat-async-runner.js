@@ -13,6 +13,10 @@ export function startAsyncChatTurn(deps, { session, user_message, execute, compl
   const turn = { turn_id: randomUUID(), session_id: sessionId, status: 'running', steps: [], started_at: Date.now(), finished_at: null, error: null };
   activeTurns.set(sessionId, turn);
   const emit = (event) => {
+    if (event.type === 'tool_call' || event.type === 'tool_result') {
+      const name = event.name ?? event.tool ?? turn.steps.find((s) => s.id === event.tool_call_id)?.name;
+      event = { ...event, name, tool: name, ...(event.type === 'tool_result' ? { content: event.content ?? event.result, result: event.content ?? event.result } : {}) };
+    }
     turn.steps.push(event);
     try { deps.emit?.('chat.updated', { session_id: sessionId, turn_id: turn.turn_id, status: turn.status, step: event }); }
     catch { /* Сбой подписчика не должен отменять сохранение ответа. */ }

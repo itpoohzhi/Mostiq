@@ -63,7 +63,7 @@ export default function SidePanel(props: SidePanelProps) {
           </button>
         ))}
       </div>
-      <div className="side-panel-body">
+      <div className={activeTab === 'chat' ? 'side-panel-body is-chat-tab' : 'side-panel-body'}>
         {activeTab === 'passport' && (
           <>
             <PassportPanel
