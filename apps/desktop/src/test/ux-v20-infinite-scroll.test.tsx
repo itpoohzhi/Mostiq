@@ -102,15 +102,15 @@ it('ошибка допускает повтор после выхода и вх
   expect(load).toHaveBeenCalledTimes(2);
 });
 
-it('выход и вход в край освобождает зависший запрос', async () => {
+it('выход и вход в край не дублирует незавершённый запрос', async () => {
   vi.stubGlobal('IntersectionObserver', Observer);
   let finish!: () => void;
   const load = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
   render(<View load={load} />);
   act(() => { notify(true); notify(false); notify(true); });
-  expect(load).toHaveBeenCalledTimes(2);
+  expect(load).toHaveBeenCalledTimes(1);
   await act(async () => finish());
-  act(() => notify(true));
+  act(() => { notify(false); notify(true); });
   expect(load).toHaveBeenCalledTimes(2);
   await act(async () => finish());
 });

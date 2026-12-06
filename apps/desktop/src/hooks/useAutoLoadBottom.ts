@@ -55,7 +55,7 @@ export function useAutoLoadBottom({ hasMore = false, loadingMore = false, onLoad
     }
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((entry) => entry.isIntersecting)) trigger();
-      else { consecutive.current = 0; firedCount.current = null; busyRef.current = false; }
+      else { consecutive.current = 0; firedCount.current = null; }
     }, { threshold: 0 });
     observer.observe(node);
     return () => { observer.disconnect(); scroll?.removeEventListener('scroll', checkScroll); };
