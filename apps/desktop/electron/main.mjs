@@ -27,6 +27,8 @@ import {
 } from './ipc.mjs';
 import { resolveAppPaths } from './paths.mjs';
 import { buildAppMenu } from './menu.mjs';
+import { readCustomMenus } from './custom-menus-store.mjs';
+import { registerCustomMenusIpc } from './custom-menus-ipc.mjs';
 import { createUpdater } from './updater.mjs';
 import { registerUpdaterIpc } from './updater-ipc.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -182,7 +184,7 @@ function openMainWindow() {
     onClosed: () => { mainWindow = null; },
   });
 }
-function bootstrap() {
+async function bootstrap() {
   const preservedUserData = app.getPath('userData');
   app.setPath('userData', preservedUserData);
   app.setName('Giga MostIQ');
@@ -199,9 +201,19 @@ function bootstrap() {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, state);
   } });
   registerUpdaterIpc({ ipcMain, updater, isTrustedSender });
-  if (process.platform === 'darwin' && Menu?.buildFromTemplate) {
-    Menu.setApplicationMenu(Menu.buildFromTemplate(buildAppMenu(() => updater.check(true))));
-  }
+  const rebuildAppMenu = (menus = []) => {
+    if (process.platform === 'darwin' && Menu?.buildFromTemplate) {
+      Menu.setApplicationMenu(Menu.buildFromTemplate(buildAppMenu({
+        onCheckUpdate: () => updater.check(true),
+        customMenus: menus,
+        onOpenExternal: (safeUrl) => Promise.resolve(shell.openExternal(safeUrl)).catch(() => {}),
+        app,
+      })));
+    }
+  };
+  const initialMenus = await readCustomMenus(dataDir);
+  rebuildAppMenu(initialMenus.ok ? initialMenus.config.menus : []);
+  registerCustomMenusIpc({ ipcMain, dataDir, isTrustedSender, onMenusUpdated: (cfg) => rebuildAppMenu(cfg.menus) });
   const allowedPorts = [port];
   if (devServerUrl) {
     try {
