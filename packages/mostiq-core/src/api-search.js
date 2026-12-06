@@ -83,7 +83,8 @@ export function registerSearchRoutes(deps) {
       // Авторы появились в users — повторное (дешёвое, локальное) обогащение, чтобы имена попали в ответ.
       if (hydration.resolved > 0) res = search(db, q, opts);
       let llm = { ...offFields };
-      if (useLlm) {
+      // Клиент уже оборвал запрос (server.js: req.signal) — исходящий LLM-вызов не стартуем.
+      if (useLlm && !req?.signal?.aborted) {
         const { cfg, timeoutMs, client, reason } = await resolveLlm(deps);
         if (reason) {
           llm = { ...offFields, llm_status: 'disabled', llm_error: { code: reason, message: REASON_TEXT[reason] } };

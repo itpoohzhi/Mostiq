@@ -6,6 +6,7 @@ async function httpRequest<T>(path: string, init?: RequestOptions): Promise<T> {
     method: init?.method ?? 'GET',
     headers: init?.body != null ? { 'Content-Type': 'application/json' } : undefined,
     body: init?.body != null ? JSON.stringify(init.body) : undefined,
+    signal: init?.signal,
   });
 
   if (!response.ok) {
@@ -88,8 +89,35 @@ export function getBridge(): MmBridge {
   return httpBridge();
 }
 
+const abortError = (): DOMException => new DOMException('Aborted', 'AbortError');
+
+function newRequestId(): string {
+  const uuid = globalThis.crypto?.randomUUID?.();
+  return uuid ?? `r-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+/** AbortSignal не пересекает contextBridge: в Main уходит requestId, а abort превращается в mmApi.cancelRequest(requestId). */
+function bridgeRequestWithSignal<T>(bridge: MmBridge, path: string, init: RequestOptions & { signal: AbortSignal }): Promise<T> {
+  const { signal, ...rest } = init;
+  if (signal.aborted) return Promise.reject(abortError());
+  const requestId = newRequestId();
+  const cancel = (bridge as MmBridge & { cancelRequest?: (id: string) => unknown }).cancelRequest;
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      try { void Promise.resolve(cancel?.call(bridge, requestId)).catch(() => {}); } catch { /* отмена best-effort */ }
+      reject(abortError());
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    bridge.request<T>(path, { ...rest, requestId } as RequestOptions).then(resolve, (err: unknown) => reject(signal.aborted ? abortError() : err))
+      .finally(() => signal.removeEventListener('abort', onAbort));
+  });
+}
+
 export function apiFetch<T>(path: string, init?: RequestOptions): Promise<T> {
-  return getBridge().request<T>(path, init);
+  const bridge = getBridge();
+  const mmApi = typeof window !== 'undefined' ? window.mmApi : undefined;
+  if (init?.signal && mmApi && bridge === mmApi) return bridgeRequestWithSignal<T>(bridge, path, { ...init, signal: init.signal });
+  return bridge.request<T>(path, init);
 }
 
 export function getCoreConfig(): Promise<CoreStatus> {

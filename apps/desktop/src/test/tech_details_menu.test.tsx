@@ -46,7 +46,9 @@ describe('W16: PassportPanel без техблока и TechDetailsModal', () =>
     );
     expect(screen.getByTestId('passport-panel')).toBeTruthy();
     expect(screen.getByTestId('passport-overview')).toBeTruthy();
-    expect(screen.getByTestId('title-lock-hint')).toBeTruthy();
+    expect(screen.getByTestId('passport-gist')).toBeTruthy();
+    // UX-v20: в режиме просмотра нет замка/заголовка, тегов, пунктов и участников.
+    for (const id of ['title-lock-hint', 'passport-tags', 'passport-points']) expect(screen.queryByTestId(id)).toBeNull();
     expect(screen.queryByText('Технические сведения')).toBeNull();
     expect(screen.queryByText('Копировать ID')).toBeNull();
     expect(container.querySelector('.tech-details')).toBeNull();

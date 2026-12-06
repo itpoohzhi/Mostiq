@@ -29,11 +29,11 @@ it.each(['Личные сообщения', 'Личная переписка'])(
   expect(displayThreadTitle({ is_dm: true, title: placeholder })).toBe('Личная переписка');
 });
 
-it('вкладка чата открыта даже в низком окне; настройки вынесены', async () => {
+it('чат открыт даже в низком окне и без вкладок; настройки вынесены', async () => {
   bridge(() => ({ session, messages: [] }));
   vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(400);
-  render(<SidePanel activeTab="chat" onTabChange={vi.fn()} passport={null} enriching={false} onSavePassport={vi.fn()} onEnrichPassport={vi.fn()} threadId="t1" theme="mattermost-denim" onThemeChange={vi.fn()} llmAvailable />);
-  expect(screen.getAllByRole('tab').map((el) => el.textContent)).toEqual(['Паспорт', 'Чат с моделью']);
+  render(<SidePanel passport={null} enriching={false} onSavePassport={vi.fn()} onEnrichPassport={vi.fn()} threadId="t1" theme="mattermost-denim" onThemeChange={vi.fn()} llmAvailable />);
+  expect(screen.queryAllByRole('tab')).toHaveLength(0);
   expect(screen.getByTestId('thread-chat-toggle').getAttribute('aria-expanded')).toBe('true');
   expect(screen.queryByTestId('settings-panel')).toBeNull();
   await screen.findByTestId('chat-messages');

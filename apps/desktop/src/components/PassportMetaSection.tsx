@@ -1,7 +1,7 @@
+import { useState } from 'react';
 import type { ExtendedPassport, MentionInteraction } from '../api';
 import { formatThreadStatusLabel } from '../lib/statusLabels';
-import { AuthorChip } from './feed/AuthorChip';
-import { CopyIcon } from './icons';
+import { CopyIcon, LockIcon, UnlockIcon } from './icons';
 import PassportLinksText from './PassportLinksText';
 
 const STATUSES = ['needs_reply', 'active', 'waiting', 'done', 'snoozed', 'open'];
@@ -17,77 +17,87 @@ export function clampSummaryWindow(value?: number | null): number {
   return Math.min(SUMMARY_MAX, Math.max(SUMMARY_MIN, Math.round(n)));
 }
 
-interface EditFieldsProps {
-  status: string; owner: string; nextStep: string; overview: string; gist: string; tagsText: string; pointsText: string;
+const toList = (v?: string[] | string | null) =>
+  Array.isArray(v) ? v.map((s) => s.trim()).filter(Boolean)
+    : typeof v === 'string' ? v.split(/[\n,]/).map((s) => s.trim()).filter(Boolean) : [];
+const splitInput = (raw: string, sep: RegExp) => raw.split(sep).map((s) => s.trim()).filter(Boolean);
+
+interface EditFormProps {
+  passport: ExtendedPassport;
   summaryWindow: number;
-  setStatus: (v: string) => void; setOwner: (v: string) => void; setNextStep: (v: string) => void;
-  setOverview: (v: string) => void; setGist: (v: string) => void; setTagsText: (v: string) => void; setPointsText: (v: string) => void;
+  onSave: (patch: Record<string, unknown>) => void;
+  onCancel: () => void;
 }
 
-export function PassportEditFields(props: EditFieldsProps) {
-  const { status, owner, nextStep, overview, gist, tagsText, pointsText, summaryWindow } = props;
+/** Ручная правка паспорта: единственное место, где доступны заголовок, замок, статус, владелец, теги и пункты. */
+export function PassportEditForm({ passport, summaryWindow, onSave, onCancel }: EditFormProps) {
+  const [title, setTitle] = useState(passport.title ?? '');
+  const [locked, setLocked] = useState(Boolean(passport.title_locked));
+  const [status, setStatus] = useState(passport.status ?? 'needs_reply');
+  const [owner, setOwner] = useState(passport.owner ?? '');
+  const [nextStep, setNextStep] = useState(passport.next_step ?? '');
+  const [overview, setOverview] = useState(passport.overview ?? '');
+  const [gist, setGist] = useState(passport.gist ?? '');
+  const [tagsText, setTagsText] = useState(toList(passport.tags).join(', '));
+  const [pointsText, setPointsText] = useState((toList(passport.points).length ? toList(passport.points) : toList(passport.pains)).join('\n'));
   const statusOptions = STATUSES.includes(status) ? STATUSES : [status, ...STATUSES];
+
+  const save = () => {
+    const points = splitInput(pointsText, /\n/);
+    onSave({
+      title, title_locked: locked ? 1 : 0, title_source: title !== passport.title ? 'manual' : passport.title_source,
+      status, owner, next_step: nextStep, overview, gist, tags: splitInput(tagsText, /,/), points, pains: points,
+    });
+  };
+
   return (
-    <>
-      <label className="field">Статус<select aria-label="Статус" value={status} onChange={(e) => props.setStatus(e.target.value)}>{statusOptions.map((item) => <option key={item} value={item}>{STATUS_LABELS[item] ?? formatThreadStatusLabel(item).label}</option>)}</select></label>
-      <label className="field">Ответственный<input aria-label="Ответственный" value={owner} onChange={(e) => props.setOwner(e.target.value)} /></label>
-      <label className="field">Следующий шаг<input aria-label="Следующий шаг" value={nextStep} onChange={(e) => props.setNextStep(e.target.value)} /></label>
-      <label className="field">Общее описание<textarea aria-label="Общее описание" rows={3} value={overview} onChange={(e) => props.setOverview(e.target.value)} /></label>
-      <label className="field">{`Суть (последние ${summaryWindow} сообщений)`}<textarea aria-label="Суть треда" rows={3} value={gist} onChange={(e) => props.setGist(e.target.value)} /></label>
-      <label className="field">Теги<input aria-label="Теги" value={tagsText} onChange={(e) => props.setTagsText(e.target.value)} /></label>
-      <label className="field">Ключевые пункты<textarea aria-label="Ключевые пункты" rows={3} value={pointsText} onChange={(e) => props.setPointsText(e.target.value)} /></label>
-    </>
+    <div className="passport-edit" data-testid="passport-edit-form">
+      <div className="passport-row">
+        <input className="passport-title" aria-label="Заголовок треда" value={title} onChange={(e) => { setTitle(e.target.value); setLocked(true); }} />
+        <button type="button" className="lock" aria-label="Замок заголовка" aria-pressed={locked} onClick={() => setLocked((v) => !v)}>
+          {locked ? <LockIcon size={15} /> : <UnlockIcon size={15} />}
+        </button>
+      </div>
+      {locked && <p className="lock-hint" data-testid="title-lock-hint">Заголовок защищён — фоновый LLM его не перезапишет</p>}
+      <label className="field">Статус<select aria-label="Статус" value={status} onChange={(e) => setStatus(e.target.value)}>{statusOptions.map((item) => <option key={item} value={item}>{STATUS_LABELS[item] ?? formatThreadStatusLabel(item).label}</option>)}</select></label>
+      <label className="field">Ответственный<input aria-label="Ответственный" value={owner} onChange={(e) => setOwner(e.target.value)} /></label>
+      <label className="field">Следующий шаг<input aria-label="Следующий шаг" value={nextStep} onChange={(e) => setNextStep(e.target.value)} /></label>
+      <label className="field">Общее описание<textarea aria-label="Общее описание" rows={3} value={overview} onChange={(e) => setOverview(e.target.value)} /></label>
+      <label className="field">{`Суть (последние ${summaryWindow} сообщений)`}<textarea aria-label="Суть треда" rows={3} value={gist} onChange={(e) => setGist(e.target.value)} /></label>
+      <label className="field">Теги<input aria-label="Теги" value={tagsText} onChange={(e) => setTagsText(e.target.value)} /></label>
+      <label className="field">Ключевые пункты<textarea aria-label="Ключевые пункты" rows={3} value={pointsText} onChange={(e) => setPointsText(e.target.value)} /></label>
+      <div className="passport-actions">
+        <button type="button" onClick={save}>Сохранить</button>
+        <button type="button" onClick={onCancel}>Отмена</button>
+      </div>
+    </div>
   );
 }
 
-export function PassportOverviewSection({
-  overview, gist, summaryWindow, onNotice, mentionContext,
-}: { overview: string; gist: string; summaryWindow: number; onNotice?: (message: string) => void; mentionContext?: MentionInteraction }) {
-  return (
-    <>
-      <div className="passport-block" data-testid="passport-overview">
-        <h4 className="caption">Общее описание</h4>
-        <p>{overview ? <PassportLinksText text={overview} onNotice={onNotice} mentionContext={mentionContext} /> : 'Общее описание формируется по началу треда'}</p>
-      </div>
-      <div className="passport-block" data-testid="passport-gist">
-        <h4 className="caption">{`Суть (последние ${summaryWindow} сообщений)`}</h4>
-        <p>{gist ? <PassportLinksText text={gist} onNotice={onNotice} mentionContext={mentionContext} /> : 'Автоматически формируется по сообщениям треда'}</p>
-      </div>
-    </>
-  );
+interface EssenceProps {
+  overview: string; gist: string; nextStep: string;
+  onNotice?: (message: string) => void; mentionContext?: MentionInteraction;
 }
 
-export function PassportSummaryMeta({
-  passport, nextStep, owner, onNotice, mentionContext,
-}: { passport: ExtendedPassport; nextStep: string; owner: string; onNotice?: (message: string) => void; mentionContext?: MentionInteraction }) {
-  const participantsList = passport.participants?.filter(Boolean) ?? [];
+/** Компактная суть без дублей: «Что происходит» · «В чём проблема» · «Что нужно сделать» (пустые строки скрыты). */
+export function PassportEssenceRows({ overview, gist, nextStep, onNotice, mentionContext }: EssenceProps) {
+  const norm = (v: string) => v.trim();
+  const gistText = norm(gist) && norm(gist) !== norm(overview) ? norm(gist) : '';
+  const rows = [
+    { id: 'overview', label: 'Что происходит', text: norm(overview), interactive: false },
+    { id: 'gist', label: 'В чём проблема', text: gistText, interactive: true },
+    { id: 'next-step', label: 'Что нужно сделать', text: norm(nextStep), interactive: true },
+  ].filter((row) => row.text);
+  if (!rows.length) return <p className="passport-empty muted-text" data-testid="passport-empty">Мало данных для сводки</p>;
   return (
-    <>
-      <div className="passport-block">
-        <h4 className="caption">Следующий шаг</h4>
-        <p>{nextStep ? <PassportLinksText text={nextStep} onNotice={onNotice} mentionContext={mentionContext} /> : '—'}</p>
-      </div>
-      {Boolean(owner || participantsList.length > 0) && (
-        <div className="passport-block">
-          <h4 className="caption">Ответственный и участники</h4>
-          <p>
-            {owner && <>Ответственный: <AuthorChip label={owner} className="msg-inline-link" mentionContext={mentionContext} onNotice={onNotice} /></>}
-            {owner && participantsList.length > 0 && ' · '}
-            {participantsList.length > 0 && (
-              <>
-                Участники:{' '}
-                {participantsList.map((name, i) => (
-                  <span key={`${i}-${name}`}>
-                    {i > 0 && ', '}
-                    <AuthorChip label={name} className="msg-inline-link" mentionContext={mentionContext} onNotice={onNotice} />
-                  </span>
-                ))}
-              </>
-            )}
-          </p>
+    <div className="passport-essence-rows" data-testid="passport-summary-view">
+      {rows.map((row) => (
+        <div className="passport-essence-row" key={row.id} data-testid={`passport-${row.id}`}>
+          <h4 className="caption">{row.label}</h4>
+          <p><PassportLinksText text={row.text} interactive={row.interactive} onNotice={onNotice} mentionContext={mentionContext} /></p>
         </div>
-      )}
-    </>
+      ))}
+    </div>
   );
 }
 

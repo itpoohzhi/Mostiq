@@ -67,13 +67,14 @@ describe('REQ-01..REQ-02: TopBar без ThemeQuickToggle и TopicRow', () => {
 });
 
 describe('REQ-03..REQ-04, REQ-07: аккордеоны, sticky вкладки и каталог GigaGateway', () => {
-  it('SidePanel sticky tabs переключаются; SettingsAccordion сворачивается и подгружает /settings/llm/models', async () => {
+  it('SidePanel без вкладок (паспорт + чат вместе); SettingsAccordion сворачивается и подгружает /settings/llm/models', async () => {
     installCoreBridge(true);
-    expect(readFileSync(resolve(SRC_DIR, 'side-panel.css'), 'utf8')).toMatch(/\.side-panel-tabs[\s\S]*position:\s*sticky;[\s\S]*top:\s*0;/);
-    const onTab = vi.fn();
-    render(<SidePanel activeTab="passport" onTabChange={onTab} passport={BASE_PASSPORT} enriching={false} onSavePassport={vi.fn()} onEnrichPassport={vi.fn()} threadId="th-1" theme="mattermost-denim" onThemeChange={vi.fn()} llmAvailable />);
-    fireEvent.click(screen.getByTestId('side-tab-chat'));
-    expect(onTab).toHaveBeenCalledWith('chat');
+    expect(readFileSync(resolve(SRC_DIR, 'side-panel.css'), 'utf8')).not.toMatch(/\.side-panel-tabs/);
+    const side = render(<SidePanel passport={BASE_PASSPORT} enriching={false} onSavePassport={vi.fn()} onEnrichPassport={vi.fn()} threadId="th-1" theme="mattermost-denim" onThemeChange={vi.fn()} llmAvailable />);
+    expect(side.queryAllByRole('tab')).toHaveLength(0);
+    expect(side.getByTestId('passport-panel')).toBeTruthy();
+    expect(side.getByTestId('thread-chat-panel')).toBeTruthy();
+    side.unmount();
     const settings = render(<SettingsPanel threadId="th-1" channelId="ch-1" channelName="sdk-dev" />);
     for (const id of ['appearance', 'mm-connection', 'channel', 'policy', 'anti-noise', 'llm']) {
       expect(settings.getByTestId(`${id}-accordion-toggle`).getAttribute('aria-expanded')).toBe('false');
@@ -134,7 +135,7 @@ describe('REQ-06, REQ-08: SSOT llm_available и Паспорт overview/20..50',
     expect(screen.getByTestId('menu-item-ai-summary').querySelector('.dot-menu__hint')?.textContent).toBe('LLM отключён в настройках');
     fireEvent.click(screen.getByTestId('passport-menu'));
     expect((await screen.findByTestId('menu-item-passport-enrich')).getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByTestId('passport-llm-hint').textContent).toBe('LLM отключён в настройках');
+    expect(screen.getByTestId('menu-item-passport-enrich').querySelector('.dot-menu__hint')?.textContent).toBe('LLM отключён в настройках');
     expect((screen.getByTestId('center-search-llm') as HTMLInputElement).disabled).toBe(true);
     const aiItem = buildThreadMenuItems({ threadId: 'th-1', llmAvailable: false, llmStatusReason: 'LLM_DISABLED' }).find((i) => i.id === 'ai-summary') as ThreadMenuItem;
     expect(aiItem).toMatchObject({ disabled: true, ariaDisabled: true, reason: 'LLM отключён в настройках' });
@@ -150,9 +151,11 @@ describe('REQ-06, REQ-08: SSOT llm_available и Паспорт overview/20..50',
     const onSave = vi.fn();
     const { container } = render(<PassportPanel passport={BASE_PASSPORT} busy={false} onSave={onSave} onEnrich={vi.fn()} />);
     expect(screen.getByTestId('passport-overview').textContent).toContain('Запуск real-time клиента');
-    expect(screen.getByTestId('passport-gist').textContent).toContain('Суть (последние 35 сообщений)');
+    expect(screen.getByTestId('passport-gist').textContent).toContain('Согласованы сроки релиза');
+    expect(screen.getByTestId('passport-source').textContent).toBe('Авто');
     fireEvent.click(screen.getByTestId('passport-menu'));
     fireEvent.click(await screen.findByTestId('menu-item-passport-edit'));
+    expect(screen.getByText('Суть (последние 35 сообщений)')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Общее описание'), { target: { value: 'Новое описание треда' } });
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ overview: 'Новое описание треда' }));

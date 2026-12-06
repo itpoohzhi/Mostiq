@@ -1,3 +1,4 @@
+import { useAutoLoadBottom } from '../../hooks/useAutoLoadBottom';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { resolveBotIdentity } from '../../lib/botIdentity';
 import { extractReplyQuote } from '../../lib/replyQuote';
@@ -52,6 +53,8 @@ export default function GlobalFeedView({ teamId, mmUrl, meUserId, onOpenThread, 
     estimateSize: () => 160,
     getItemKey: (index) => feed.items[index].id,
   });
+  const rows = virtualizer.getVirtualItems();
+  const sentinel = useAutoLoadBottom({ hasMore: feed.hasMore, loadingMore: feed.loading, onLoadMore: feed.loadMore, itemCount: feed.items.length, edgeVisible: (rows.at(-1)?.index ?? -1) >= feed.items.length - 1, resetKey: JSON.stringify(feed.filters) });
   const jumpToNew = () => {
     if (scroll.current) scroll.current.scrollTop = 0;
     setAtLatest(true);
@@ -70,6 +73,8 @@ export default function GlobalFeedView({ teamId, mmUrl, meUserId, onOpenThread, 
           onRemoveChannel={feed.removeChannelFilter}
           onAddUser={feed.addUserFilter}
           onRemoveUser={feed.removeUserFilter}
+          onAddExcludeChannel={feed.addExcludeChannelFilter} onRemoveExcludeChannel={feed.removeExcludeChannelFilter}
+          onAddExcludeUser={feed.addExcludeUserFilter} onRemoveExcludeUser={feed.removeExcludeUserFilter}
           onClear={feed.clearFilters}
         />
         {feed.pendingNewCount > 0 && (
@@ -146,11 +151,7 @@ export default function GlobalFeedView({ teamId, mmUrl, meUserId, onOpenThread, 
           })}
         </div>
         {!feed.loading && !feed.items.length && <p className="empty">Сообщений пока нет</p>}
-        {feed.hasMore && (
-          <button className="feed-load-more" type="button" disabled={feed.loading} onClick={() => void feed.loadMore()}>
-            Загрузить ещё
-          </button>
-        )}
+        <div ref={sentinel} data-testid="global-feed-load-more-sentinel" style={{ minHeight: 1 }} aria-hidden="true" />
         {feed.loading && <p role="status">Загрузка…</p>}
         <JumpToBottomPill visible={!atLatest && feed.items.length > 0} unreadCount={feed.pendingNewCount} direction="up" onClick={jumpToNew} />
       </div>

@@ -4,6 +4,7 @@
   padding: var(--space-2) var(--space-3); background: var(--surface-primary); border-bottom: 1px solid var(--border-subtle);
 }
 .global-feed-filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+.global-feed-filter-bar { --danger-soft-bg: var(--badge-danger-bg); --danger-text: var(--badge-danger-fg); }
 .global-feed-filter-anchor { position: relative; }
 .global-feed-add-btn,
 .global-feed-clear-btn {
@@ -83,3 +84,9 @@ button.global-feed-open-link {
 }
 button.global-feed-open-link:hover:not(:disabled) { background: transparent; opacity: 0.85; }
 button.global-feed-open-link:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; border-radius: 2px; }
+
+.global-feed-chip[data-mode=exclude] { background: var(--danger-soft-bg, var(--surface-secondary)); color: var(--danger-text, var(--text-primary)); }
+.global-feed-filter-mode { display: flex; gap: var(--space-1); }
+.global-feed-filter-mode button { background: transparent; color: var(--text-primary); border: 0; cursor: pointer; }
+.global-feed-filter-mode [aria-checked=true] { background: var(--accent-soft-bg); color: var(--accent-text); }
+.global-feed-filter-mode [data-mode=exclude][aria-checked=true] { background: var(--danger-soft-bg, var(--surface-secondary)); color: var(--danger-text, var(--text-primary)); }

@@ -74,7 +74,7 @@ describe('W19: SidePanel + ThreadChatPanel sibling', () => {
 
     const view = render(
       <SidePanel
-        activeTab="chat" onTabChange={vi.fn()} passport={THREAD_PASSPORT} enriching={false}
+        passport={THREAD_PASSPORT} enriching={false}
         onSavePassport={vi.fn()} onEnrichPassport={vi.fn()} onOpenThread={onOpenThread} onNotice={onNotice}
         threadId="th-10" theme="mattermost-denim" onThemeChange={vi.fn()}
         llmAvailable={false} llmStatusReason="LLM_DISABLED"
@@ -82,7 +82,8 @@ describe('W19: SidePanel + ThreadChatPanel sibling', () => {
     );
 
     const chatEl = screen.getByTestId('thread-chat-panel');
-    expect(screen.queryByTestId('passport-panel')).toBeNull();
+    // UX-v20: паспорт и чат живут в одной панели одновременно.
+    expect(screen.getByTestId('passport-panel')).toBeTruthy();
     expect(chatEl.getAttribute('data-llm-available')).toBe('false');
     expect(screen.getByTestId('thread-chat-toggle').textContent).toContain('Чат с моделью по треду');
     expect(screen.getByTestId('chat-llm-hint').textContent).toContain('LLM отключён в настройках');
@@ -96,7 +97,7 @@ describe('W19: SidePanel + ThreadChatPanel sibling', () => {
 
     view.rerender(
       <SidePanel
-        activeTab="chat" onTabChange={vi.fn()} passport={DM_PASSPORT} enriching={false}
+        passport={DM_PASSPORT} enriching={false}
         onSavePassport={vi.fn()} onEnrichPassport={vi.fn()} onOpenThread={onOpenThread} onNotice={onNotice}
         threadId="th-dm-1" theme="mattermost-denim" onThemeChange={vi.fn()} llmAvailable
       />,

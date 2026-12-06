@@ -2,6 +2,7 @@
 // Чистые функции + только SELECT (Mattermost read-only).
 import { RAW_DM_RE, isRawId } from './author-label.js';
 import { userDisplayName } from './normalize.js';
+import { extractWebhookMeta, resolvePostActor } from './reply-meta.js';
 import { hasUsersTable, resolveChannelDisplay } from './passport-auto.js';
 import { alertThreadTitle } from './thread-title-alert.js';
 import { num, preview, str } from './util.js';
@@ -51,14 +52,19 @@ export function threadIdentityFields(db, { t, channel, meId = '', passport = nul
   const isDm = isDmChannel(channel, t.channel_id);
   const peerId = isDm ? peerUserIdOf(channel, meId) : null;
   const peerName = isDm ? peerNameOf(db, channel, peerId) : null;
-  const authorId = str(t.author_id || first?.user_id);
+  const authorId = str(first?.user_id || t.author_id);
+  const author = authorId && hasUsersTable(db) ? db.prepare('SELECT * FROM users WHERE id = ?').get(authorId) : null;
+  const root = { ...first, is_bot: Boolean(author?.is_bot) };
+  const webhook = extractWebhookMeta(root);
   const manual = passport && num(passport.title_locked) && str(passport.title);
   const label = usableLabel(channelLabel) || usableLabel(resolveChannelDisplay(db, channel, meId, peerName || '')) || (isDm ? 'Личные сообщения' : 'Канал');
   // Заголовок канального треда — строго из первого (корневого) сообщения, не из последнего ответа.
   const channelTitle = str(passport?.title) || usableLabel(t.title) || alertThreadTitle(first, label) || preview(first?.message, 80) || 'Тред без заголовка';
   return {
     is_dm: isDm, peer_user_id: peerId, peer_name: peerName,
-    author_id: authorId || null, author_name: userLabel(db, authorId) || null,
+    author_id: webhook.from_webhook ? null : authorId || null,
+    author_name: resolvePostActor(root, userLabel(db, authorId)) || null,
+    is_bot: webhook.is_bot, from_webhook: webhook.from_webhook, override_icon_url: webhook.override_icon_url,
     channel_type: str(channel?.type), resolved_display_name: label,
     title: manual ? str(passport.title) : (isDm ? dmTitle(peerName) : channelTitle),
     first_preview: preview(first?.message, 160), preview: preview((last || first)?.message, 160),

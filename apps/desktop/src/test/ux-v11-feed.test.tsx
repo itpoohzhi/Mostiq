@@ -61,11 +61,11 @@ describe('UX-v11/v12: общая лента', () => {
     await waitFor(() => expect(hook.result.current.items).toHaveLength(1));
     expect(request.mock.calls.at(-1)?.[0]).toContain('channel_ids=ch-1');
     expect(request.mock.calls.at(-1)?.[0]).not.toContain('before_id');
-    expect(JSON.parse(localStorage.getItem(GLOBAL_FEED_FILTERS_KEY)!)).toEqual({ channel_ids: ['ch-1'], user_ids: [] });
+    expect(JSON.parse(localStorage.getItem(GLOBAL_FEED_FILTERS_KEY)!)).toEqual({ channel_ids: ['ch-1'], user_ids: [], exclude_channel_ids: [], exclude_user_ids: [] });
 
     hook.unmount();
     const restored = renderHook(() => useGlobalFeed());
-    expect(restored.result.current.filters).toEqual({ channel_ids: ['ch-1'], user_ids: [] });
+    expect(restored.result.current.filters).toEqual({ channel_ids: ['ch-1'], user_ids: [], exclude_channel_ids: [], exclude_user_ids: [] });
     await waitFor(() => expect(request.mock.calls.at(-1)?.[0]).toContain('channel_ids=ch-1'));
   });
 
@@ -260,7 +260,6 @@ describe('UX-v11/v12: общая лента', () => {
     await waitFor(() => expect(request.mock.calls.at(-1)?.[0]).toContain('user_ids=u-1'));
     expect(screen.getByTestId('global-feed-chip-user-u-1')).toBeTruthy();
 
-    fireEvent.click(screen.getByTestId('global-feed-add-filter'));
     fireEvent.change(screen.getByTestId('global-feed-filter-input'), { target: { value: 'разраб' } });
     fireEvent.click(screen.getByText('#Разработка', { selector: '.global-feed-filter-option span' }));
     await waitFor(() => expect(request.mock.calls.at(-1)?.[0]).toContain('channel_ids=ch-1'));

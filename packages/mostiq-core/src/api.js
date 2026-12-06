@@ -8,8 +8,8 @@ import { getPassport, updatePassport } from './passport.js';
 import { setTriage } from './triage.js';
 import { createMuteRule, undoByAuditId, listMuteRules, replay, normalizeReplayRule } from './anti-noise.js';
 import { listNotifications, actOnNotification, getNotificationSettings, updateNotificationSettings, updateChannelNotifications, detectAlertChannels } from './notifications.js';
-import { createLlmClient, enrichThread } from './llm.js';
-import { readLlmToken, readLlmConfig, buildLlmDto, updateLlmConfig, testLlmConfig } from './llm-settings.js';
+import { PASSPORT_ENRICH_ROUTES, registerPassportEnrichRoutes } from './api-passport-enrich.js';
+import { readLlmConfig, buildLlmDto, updateLlmConfig, testLlmConfig } from './llm-settings.js';
 import { readSecretFile } from './secret-store.js';
 import { getUiSettings, getUiSettingsV2, updateUiSettings, updateUiSettingsV2 } from './ui-settings.js';
 import { getWorkspaceSettings, updateWorkspaceSettings } from './workspace-settings.js';
@@ -40,7 +40,6 @@ export const ROUTES = [
   { method: 'GET', pattern: /^\/api\/v1\/threads\/([^/]+)\/passport$/, name: 'getPassport' },
   { method: 'POST', pattern: /^\/api\/v1\/threads\/([^/]+)\/passport$/, name: 'setPassport' },
   { method: 'PATCH', pattern: /^\/api\/v1\/threads\/([^/]+)\/passport$/, name: 'setPassport' },
-  { method: 'POST', pattern: /^\/api\/v1\/threads\/([^/]+)\/passport\/enrich$/, name: 'enrich' },
   { method: 'POST', pattern: /^\/api\/v1\/threads\/([^/]+)\/triage$/, name: 'triage' },
   { method: 'GET', pattern: /^\/api\/v1\/threads\/([^/]+)\/explain$/, name: 'explain' },
   { method: 'GET', pattern: /^\/api\/v1\/channels$/, name: 'channels' },
@@ -67,7 +66,7 @@ export const ROUTES = [
   { method: 'GET', pattern: /^\/api\/v1\/notifications$/, name: 'notifications' },
   { method: 'POST', pattern: /^\/api\/v1\/notifications\/([^/]+)\/action$/, name: 'notificationAction' },
   ...SEARCH_ROUTES, ...REALTIME_LLM_ROUTES, ...BATCH2_ROUTES, ...CHANNEL_FEED_ROUTES,
-  ...UX_V6_ROUTES, ...UX_V7_ROUTES, ...PRESENCE_ROUTES, ...GLOBAL_FEED_ROUTES,
+  ...UX_V6_ROUTES, ...UX_V7_ROUTES, ...PRESENCE_ROUTES, ...GLOBAL_FEED_ROUTES, ...PASSPORT_ENRICH_ROUTES,
 ];
 
 export function matchRoute(pathname, method) {
@@ -170,14 +169,6 @@ export function createHandlers(deps) {
       emit('passport.updated', { thread_id: params[0], title_source: result.passport.title_source });
       return ok(result);
     },
-    enrich: async ({ params, body }) => {
-      const cfg = readLlmConfig(db, env), token = await readLlmToken({ ...deps, baseUrl: cfg.base_url });
-      const client = (deps.hasCustomLlmClient && deps.llmClient) ? deps.llmClient : createLlmClient({ baseUrl: cfg.base_url, model: cfg.model, apiKey: token || env?.MM_LLM_API_KEY, timeoutMs: cfg.timeout_ms, env });
-      const result = await enrichThread(db, params[0], { client, now: now(), force: body?.force !== false, summary_posts_limit: body?.summary_posts_limit ?? body?.summaryPostsLimit });
-      emit('passport.enriched', { thread_id: params[0], title_applied: result.title_applied, title_protected: result.title_protected });
-      emit('passport.updated', { thread_id: params[0], title_source: result.passport?.title_source || 'llm', title_applied: result.title_applied });
-      return ok(result);
-    },
     triage: ({ params, body = {} }) => {
       const expectedRevision = body.expected_revision ?? body.expectedRevision;
       const triage = setTriage(db, params[0], body, { now: now(), expectedRevision });
@@ -274,6 +265,6 @@ export function createHandlers(deps) {
     },
     ...registerSearchRoutes(deps), ...registerRealtimeLlmRoutes(deps), ...registerBatch2Routes(deps),
     ...registerChannelFeedRoutes(deps), ...registerUxV6Routes(deps), ...registerUxV7Routes(deps),
-    ...registerPresenceRoutes(deps), ...registerGlobalFeedRoutes(deps),
+    ...registerPresenceRoutes(deps), ...registerGlobalFeedRoutes(deps), ...registerPassportEnrichRoutes(deps), // enrich: assertLlmReady → 409 (UX-v20 REQ-05)
   };
 }

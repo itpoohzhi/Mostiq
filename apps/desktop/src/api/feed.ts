@@ -8,25 +8,26 @@ export interface GlobalFeedPost extends ThreadMessage {
 }
 export interface FeedCursor { before_ts: number; before_id: string }
 export interface FeedPage { items: GlobalFeedPost[]; has_more: boolean; next_cursor: FeedCursor | null }
-export interface GlobalFeedFilters { channel_ids: string[]; user_ids: string[] }
+export interface GlobalFeedFilters { channel_ids: string[]; user_ids: string[]; exclude_channel_ids: string[]; exclude_user_ids: string[] }
 export const GLOBAL_FEED_FILTERS_KEY = 'mostiq_global_feed_filters_v1';
 
 export interface FeedParams {
   limit?: number; before_ts?: number; before_id?: string; team_id?: string;
   include_muted?: boolean; channel_type?: 'all' | 'channels' | 'dm'; q?: string;
   channel_ids?: string[]; user_ids?: string[];
+  exclude_channel_ids?: string[]; exclude_user_ids?: string[];
 }
 
 export function normalizeFeedIds(ids: unknown): string[] {
   if (!Array.isArray(ids)) return [];
-  return [...new Set(ids.filter((id): id is string => typeof id === 'string').map((id) => id.trim()).filter(Boolean))];
+  return [...new Set(ids.filter((id): id is string => typeof id === 'string').map((id) => id.trim()).filter((id) => /^[A-Za-z0-9._:-]{1,128}$/.test(id)))];
 }
 
 export async function fetchGlobalFeed(params: FeedParams = {}): Promise<FeedPage> {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value === undefined) continue;
-    if (key === 'channel_ids' || key === 'user_ids') {
+    if (key === 'channel_ids' || key === 'user_ids' || key === 'exclude_channel_ids' || key === 'exclude_user_ids') {
       const unique = normalizeFeedIds(value);
       if (unique.length) query.set(key, unique.join(','));
       continue;

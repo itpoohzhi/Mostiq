@@ -18,7 +18,7 @@ afterEach(() => {
 
 describe('Триаж, Workspace и Side Panel вкладки', () => {
 
-  it('показывает Каналы №1, 4 вкладки inbox (Треды первой) и Поиск в NavTabs; TopBar без ThemeQuickToggle; Паспорт справа', async () => {
+  it('показывает Каналы №1, 4 вкладки inbox (Треды первой) и Поиск в NavTabs; TopBar без ThemeQuickToggle; Паспорт и чат справа без вкладок', async () => {
     const mock = renderApp();
     const navTabs = within(document.querySelector('.tabs') as HTMLElement).getAllByRole('tab');
     expect(navTabs.map((t) => t.textContent)).toEqual([
@@ -29,9 +29,8 @@ describe('Триаж, Workspace и Side Panel вкладки', () => {
     expect(screen.getByTestId('nav-tab-mentions').getAttribute('aria-selected')).toBe('true');
     expect(screen.queryByTestId('theme-quick-toggle')).toBeNull();
     const sidePanel = screen.getByTestId('side-panel');
-    const sideTabs = within(sidePanel).getAllByRole('tab');
-    expect(sideTabs.map((t) => t.textContent)).toEqual(['Паспорт', 'Чат с моделью']);
-    expect(sideTabs[0].getAttribute('aria-selected')).toBe('true');
+    expect(within(sidePanel).queryAllByRole('tab')).toHaveLength(0);
+    expect(within(sidePanel).getByTestId('thread-chat-panel')).toBeTruthy();
     expect(screen.queryByTestId('sticky-passport')).toBeNull();
     fireEvent.click(screen.getByRole('tab', { name: 'Закреплённые' }));
     await waitFor(() => expect(mock.calls.some((c) => c.path === '/inbox?tab=pinned')).toBe(true));
@@ -73,6 +72,7 @@ describe('Slim Header & Панель Паспорта с кликабельны�
     expect(screen.queryByTestId('sticky-passport')).toBeNull();
     expect(document.querySelector('.workspace-grid')).not.toBeNull();
     await waitFor(() => expect(within(header).getByTestId('thread-header-title').textContent).toBe('Релиз SDK 2.0'));
+    expect(within(screen.getByTestId('passport-panel')).getByTestId('passport-gist').textContent).toContain('Обсуждают сроки релиза SDK 2.0');
     expect(within(header).queryByTestId('header-summarize-btn')).toBeNull();
     fireEvent.click(within(header).getByTestId('chat-header-dot-menu'));
     fireEvent.click(await screen.findByTestId('menu-item-ai-summary'));
@@ -80,8 +80,8 @@ describe('Slim Header & Панель Паспорта с кликабельны�
     const panel = await screen.findByTestId('passport-panel');
     expect(within(panel).getByTestId('passport-summary-view')).toBeTruthy();
     expect(within(panel).getByTestId('passport-overview').textContent).toContain('Общий контекст выпуска SDK 2.0');
-    expect(within(panel).getByTestId('passport-gist').textContent).toContain('Суть (последние 20 сообщений)');
-    expect(within(panel).getByTestId('passport-place').textContent).toBe('# sdk-dev');
+    expect(within(panel).getByTestId('passport-gist').textContent).toContain('LLM: релиз сдвинут на пятницу');
+    expect(within(panel).queryByTestId('passport-place')).toBeNull();
     fireEvent.click(within(panel).getByTestId('passport-menu'));
     fireEvent.click(await screen.findByTestId('menu-item-passport-edit'));
     fireEvent.change(within(panel).getByLabelText('Заголовок треда'), { target: { value: 'Мой релиз SDK' } });
@@ -94,8 +94,7 @@ describe('Slim Header & Панель Паспорта с кликабельны�
       const patch = mock.calls.find((c) => c.method === 'PATCH' && c.path === '/threads/t1/passport');
       expect(patch?.body).toMatchObject({ title: 'Мой релиз SDK', overview: 'Обновлённый контекст SDK', title_locked: 1, title_source: 'manual' });
     });
-    expect(within(panel).getByRole('button', { name: 'Замок заголовка' }).getAttribute('aria-pressed')).toBe('true');
-    expect(within(panel).getByTestId('title-lock-hint')).toBeTruthy();
+    await waitFor(() => expect(within(header).getByRole('button', { name: 'Замок заголовка' }).getAttribute('aria-pressed')).toBe('true'));
     const extLink = await within(panel).findByTestId('passport-external-link');
     expect(extLink.getAttribute('href')).toBe('https://docs.example.test/sdk');
     fireEvent.click(extLink);
@@ -198,6 +197,7 @@ describe('Группировка ленты, отправка в MM и Поис�
     expect(within(workspace).queryByTestId('search-fast-badge')).toBeNull();
     fireEvent.click(checkbox);
     expect(checkbox.checked).toBe(true);
+    fireEvent.keyDown(within(workspace).getByLabelText('Поисковый запрос'), { key: 'Enter' });
     await waitFor(() => expect(searchSpy.mock.calls.map(([, options]) => options?.llm)).toEqual([false, true]));
     expect(within(workspace).getByTestId('search-llm-loading')).toBeTruthy();
     expect(within(workspace).getAllByTestId('search-group')).toHaveLength(2);
@@ -265,7 +265,6 @@ describe('Настройки: аккордеоны, Anti-Noise, LLM SSOT & Secur
     await waitFor(() => expect(screen.getByTestId('menu-item-ai-summary').getAttribute('aria-disabled')).toBeNull());
     fireEvent.click(screen.getByTestId('chat-header-dot-menu'));
     fireEvent.click(screen.getByTestId('settings-modal-close'));
-    fireEvent.click(within(screen.getByTestId('side-panel')).getByRole('tab', { name: 'Паспорт' }));
     expect(await screen.findByTestId('passport-panel')).toBeTruthy();
     fireEvent.click(screen.getByTestId('chat-header-dot-menu'));
     fireEvent.click(await screen.findByTestId('menu-item-answered'));

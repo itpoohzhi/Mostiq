@@ -142,17 +142,15 @@ export default function App() {
     <div className="rail-stack rail-pane" style={RAIL_STACK_STYLE}>
       {session.tab === 'threads' && <CrtToolbar statusText={session.crtStatusText} refreshing={session.crtRefreshing} threadsMode={session.threadsMode} threadFilters={{ value: session.crtTab, unreadCount: session.unreadThreadsCount, onChange: session.setCrtTab }} onRefresh={() => void session.refreshCrt()} onToggleMode={session.toggleThreadsMode} />}
       <RailSearchField query={railFilter.query} placeholder="Фильтр тредов…" ariaLabel="Фильтр тредов" matchedCount={filteredThreads.length} totalCount={session.threads.length} onChange={railFilter.setQuery} onClear={railFilter.clear} onKeyDown={railFilter.onKeyDown} />
-      <ThreadList threads={filteredThreads} selectedId={selectedId} onSelect={handleSelectThread} onShowTechDetails={showThreadTech} emptyReason={railFilter.query ? 'query' : session.crtTab} query={railFilter.query} onShowAll={() => session.setCrtTab('all')} onClearQuery={railFilter.clear} />
-      {session.tab === 'threads' && (session.crtHasMore || session.crtTotal != null) && <div className="feed-load-more" style={{ flexShrink: 0, padding: 'var(--space-2)' }}>
-        {session.crtHasMore && <button type="button" data-testid="threads-load-more-btn" disabled={session.threadsLoadingMore} onClick={() => void session.loadMoreThreads()}>{session.threadsLoadingMore ? 'Загрузка…' : 'Загрузить ещё треды'}</button>}
-        {session.crtTotal != null && <p className="muted-text" data-testid="threads-total" style={{ margin: 0 }}>{`Загружено ${session.threads.length} из ${session.crtTotal}`}</p>}
-      </div>}
+      <ThreadList threads={filteredThreads} selectedId={selectedId} onSelect={handleSelectThread} onShowTechDetails={showThreadTech} emptyReason={railFilter.query ? 'query' : session.crtTab} query={railFilter.query} onShowAll={() => session.setCrtTab('all')} onClearQuery={railFilter.clear} hasMore={session.tab === 'threads' && session.crtHasMore} loadingMore={session.threadsLoadingMore} onLoadMore={session.loadMoreThreads} totalCount={session.crtTotal} />
+
     </div>
   );
   const centerPane = (
     <CenterWorkspace mode={session.navMode === 'feed' ? 'feed' : session.navMode === 'search' ? 'search' : 'thread'} cameFromSearch={session.cameFromSearch} onReturnToSearch={session.returnToSearch}
       searchQuery={session.searchQuery} searchLlm={session.searchLlm} searchFastMode={session.searchFastMode} searchLatencyMs={session.searchLatencyMs} searchHits={session.searchHits} searchLlmAnswer={session.searchLlmAnswer} searchLlmInfo={session.searchLlmInfo} visitedIds={session.visitedIds} searchLoading={session.searchLoading}
       searchError={session.searchError} searchFocusSignal={session.searchFocusSignal} searchInputRef={session.searchInputRef} onSearchQueryChange={session.setSearchQuery} onSearchLlmChange={session.setSearchLlm} onSelectHit={session.handleSelectHit}
+      llmPendingInput={session.llmPendingInput} onSubmitSearch={session.submitSearchNow} onCompositionChange={session.setComposing}
       selectedId={selectedId} selectedChannel={session.navMode === 'channels' ? selectedChannel : null} channelFocusPostId={channelFocusPostId} onSelectThread={handleSelectThread} onOpenChannel={handleOpenChannelManual} selectedThread={selectedThread} detail={detail} passport={passport} isAlert={isAlert} isMuted={isMuted} enriching={session.enriching} rightPanelOpen={ws.rightPanelOpen} mmUrl={session.mmUrl} channelKey={channelKey}
       channelNotifyEnabled={channelCfg ? channelCfg.notify_enabled : !isMuted} meUserId={meUserId} mentionContext={mentionContext} targetMessageId={session.targetMessageId} scrollNonce={session.scrollNonce} loadingMore={session.loadingMore}
       canMarkReply={session.canMarkReply} threadStatus={session.threadStatus} lastIsMe={session.lastIsMe} onSummarize={session.enrich} onOpenPassport={openPassport} onSavePassport={session.savePassport} onExplain={openSettings}

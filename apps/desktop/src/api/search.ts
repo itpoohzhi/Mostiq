@@ -89,16 +89,24 @@ export async function searchMessages(
   if (options.limit != null) params.set('limit', String(options.limit));
   if (options.llm != null) params.set('llm', options.llm ? '1' : '0');
 
-  const req = apiFetch<unknown>(`/search?${params.toString()}`, { signal: options.signal });
-  const raw = options.signal
-    ? await Promise.race([
-      req,
-      new Promise<never>((_, reject) => {
-        if (options.signal?.aborted) reject(new DOMException('Aborted', 'AbortError'));
-        options.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
-      }),
-    ])
-    : await req;
+  // Сигнал доходит до fetch/IPC-отмены (client.ts → preload → Main → Core → LLM); race — страховка для мостов без отмены.
+  const { signal } = options;
+  let onAbort: (() => void) | null = null;
+  const req = apiFetch<unknown>(`/search?${params.toString()}`, { signal });
+  let raw: unknown;
+  try {
+    raw = signal
+      ? await Promise.race([
+        req,
+        new Promise<never>((_, reject) => {
+          onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
+          if (signal.aborted) onAbort(); else signal.addEventListener('abort', onAbort, { once: true });
+        }),
+      ])
+      : await req;
+  } finally {
+    if (signal && onAbort) signal.removeEventListener('abort', onAbort);
+  }
 
   const record = (raw ?? {}) as Record<string, unknown>;
   const llm_answer = typeof record.llm_answer === 'string' ? record.llm_answer : null;

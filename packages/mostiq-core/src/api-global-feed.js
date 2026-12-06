@@ -23,6 +23,7 @@ function parseFeedQuery(query) {
   const beforeTs = rawTs === null || rawTs === '' ? null : clampInt(rawTs, 0, Number.MAX_SAFE_INTEGER, 0);
   return {
     channelIds: filterIds(query, 'channel_ids'), userIds: filterIds(query, 'user_ids'),
+    excludeChannelIds: filterIds(query, 'exclude_channel_ids'), excludeUserIds: filterIds(query, 'exclude_user_ids'),
     limit: clampInt(query.get('limit') ?? 50, 1, GLOBAL_FEED_MAX_LIMIT, 50),
     beforeTs,
     beforeId: str(query.get('before_id')).trim() || null,

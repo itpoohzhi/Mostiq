@@ -22,6 +22,7 @@ export interface CoreEvent {
 }
 
 export interface MmBridge {
+  cancelRequest?: (requestId: string) => Promise<void>;
   request<T>(path: string, init?: RequestOptions): Promise<T>;
   requestBinary?: (path: string) => Promise<{ ok?: boolean; contentType?: string; base64?: string }>;
   status(): Promise<CoreStatus>;
@@ -60,6 +61,7 @@ export interface ChannelCategory {
 export interface PostReactionSummary { emoji_name: string; count: number; me: boolean; users?: string[]; first_at?: number; }
 
 export interface ThreadSummary {
+  is_bot?: boolean; from_webhook?: boolean; override_icon_url?: string | null;
   peer_user_id?: string | null; peer_name?: string | null; author_id?: string | null;
   passport_title?: string | null; subject?: string | null; title_locked?: boolean | number;
   id: string; title: string; team_id?: string | null; channel_id?: string | null; channel_name?: string | null; resolved_display_name?: string | null;

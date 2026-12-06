@@ -35,7 +35,6 @@ vi.mock('../components/feed/ThreadOrContext', () => ({
 import App from '../App';
 import CenterWorkspace from '../components/CenterWorkspace';
 import PassportLinksText from '../components/PassportLinksText';
-import PassportPanel from '../components/PassportPanel';
 import SidePanel from '../components/SidePanel';
 import ThreadChatPanel from '../components/ThreadChatPanel';
 import GlobalFeedView from '../components/feed/GlobalFeedView';
@@ -177,31 +176,24 @@ describe('UX-v13 Wave 3 (REQ-01..REQ-10)', () => {
     expect(screen.getByRole('img', { name: 'Без автора' })).toBeTruthy();
   });
 
-  it('REQ-05 & REQ-06: кликабельные теги Паспорта, некликабельный заголовок с эмодзи и чистый side-panel.css', () => {
-    const onTagClick = vi.fn();
+  it('REQ-05 & REQ-06 (UX-v20): компактная суть без заголовка/#места/#тегов, некликабельный overview с эмодзи и чистый side-panel.css', () => {
     const mentionCtx: MentionInteraction = {
       users: [{ id: 'u1', username: 'ivanov', first_name: 'Иван', last_name: 'Иванов' }],
       channels: [{ id: 'ch-1', type: 'O', name: 'dev', display_name: 'dev', threads_count: 1, unread_count: 0 }],
       onSearchMention: vi.fn(), onOpenChannel: vi.fn(), onOpenPostLink: vi.fn(),
     };
     const view = render(
-      <SidePanel activeTab="passport" onTabChange={vi.fn()} passport={PASSPORT} enriching={false}
-        onSavePassport={vi.fn()} onEnrichPassport={vi.fn()} onTagClick={onTagClick}
+      <SidePanel passport={{ ...PASSPORT, overview: 'Релиз :rocket: https://mm.example.test/team/pl/abc' }} enriching={false}
+        onSavePassport={vi.fn()} onEnrichPassport={vi.fn()}
         threadId="th-1" theme="mattermost-denim" onThemeChange={vi.fn()} llmAvailable mentionContext={mentionCtx} />,
     );
-    const titleEl = view.container.querySelector('.passport-title') as HTMLElement;
-    expect(titleEl.querySelectorAll('button, a')).toHaveLength(0);
-    expect(within(titleEl).getByText('🚀')).toBeTruthy();
-
-    const tagBtn = screen.getByTestId('passport-tag-0');
-    expect(tagBtn.tagName).toBe('BUTTON');
-    expect(tagBtn.className).toContain('tag--clickable');
-    fireEvent.click(tagBtn);
-    expect(onTagClick).toHaveBeenCalledWith('sdk-dev');
-
-    view.rerender(<PassportPanel passport={PASSPORT} busy={false} onSave={vi.fn()} onEnrich={vi.fn()} />);
-    expect(screen.getByTestId('passport-tags').querySelectorAll('button')).toHaveLength(0);
-    expect(screen.getByTestId('passport-tags').querySelectorAll('span.tag')).toHaveLength(2);
+    const overview = screen.getByTestId('passport-overview');
+    expect(overview.querySelectorAll('button, a')).toHaveLength(0);
+    expect(overview.textContent).toContain('🚀');
+    expect(view.container.querySelector('.passport-title')).toBeNull();
+    for (const id of ['passport-place', 'passport-tags', 'passport-points']) expect(screen.queryByTestId(id)).toBeNull();
+    expect(view.container.textContent).not.toContain('Ответственный и участники');
+    expect(screen.getByTestId('passport-gist').textContent).toContain('Сводка');
 
     const sideCss = readFileSync(resolve(SRC_DIR, 'side-panel.css'), 'utf8');
     expect(sideCss).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/i);

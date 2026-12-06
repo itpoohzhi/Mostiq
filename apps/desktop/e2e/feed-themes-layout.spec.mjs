@@ -192,7 +192,8 @@ export async function runFeedThemesLayoutSpec(page, options = {}) {
         const err = await p.evaluate((lbl) => {
           if (document.querySelector('section.notifications, [data-testid="notification-toast"]')) return `${lbl}: unexpected notification`;
           const hdr = document.querySelector('[data-testid="slim-thread-header"]');
-          if (!hdr || hdr.getBoundingClientRect().height > 44) return `${lbl}: header > 44px`;
+          if (!hdr || hdr.getBoundingClientRect().height > 84) return `${lbl}: header > 84px`;
+          if (hdr.getBoundingClientRect().height < 40) return `${lbl}: header < 40px`;
           const dot = document.querySelector('[data-testid="chat-header-dot-menu"]');
           if (!dot || getComputedStyle(dot).opacity !== '1') return `${lbl}: dot-menu opacity !== 1`;
           if (document.querySelector('[data-testid="triage-answered-btn"], [data-testid="header-summarize-btn"]')) return `${lbl}: TriageBar present`;

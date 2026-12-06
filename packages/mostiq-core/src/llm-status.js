@@ -19,6 +19,15 @@ const toModelId = (item) => str(typeof item === 'string' ? item : item?.id).trim
 
 const llmError = (code, message = code) => Object.assign(new Error(message), { code });
 
+const UNREACHABLE_RE = /fetch failed|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ECONNRESET|EHOSTUNREACH|ENETUNREACH|socket hang up|LLM_DNS_(FAILED|EMPTY)/i;
+
+// Сетевые сбои (VPN/хост недоступны) → один машинный код LLM_UNREACHABLE; прочие причины — редактированный текст ошибки.
+export function probeFailureReason(err) {
+  const text = [err?.message, err?.code, err?.cause?.code, err?.cause?.message].map((v) => str(v)).join(' ');
+  if (UNREACHABLE_RE.test(text)) return 'LLM_UNREACHABLE';
+  return redactSecrets(str(err?.message) || String(err)).slice(0, 200) || 'LLM_UNAVAILABLE';
+}
+
 // Сохранённая модель имеет приоритет над рекомендуемыми моделями живого каталога.
 export function pickDefaultModel(models, savedModel = '') {
   const list = Array.isArray(models) ? models.map(toModelId).filter(Boolean) : [];
@@ -123,27 +132,12 @@ export class LlmHealthMonitor {
     const cfg = this.#readConfig(opts);
     const savedRaw = this.#deps.db ? getAppSetting(this.#deps.db, 'llm_settings', null) : null;
     if (savedRaw && savedRaw.enabled === false) {
-      try {
-        const models = await this.#fetchModels(cfg, opts);
-        return {
-          ok: true,
-          models,
-          available_models: models,
-          default_model: pickDefaultModel(models, cfg.model),
-          recommended_model: pickDefaultModel(models, cfg.model) || null,
-          base_url: cfg.base_url,
-          llm_available: false,
-          llm_status_reason: 'LLM_DISABLED',
-          llm_checked_at: this.#state.llm_checked_at,
-        };
-      } catch (err) {
-        const reason = redactSecrets(str(err?.message) || String(err)).slice(0, 200) || 'LLM_UNAVAILABLE';
-        return {
-          ok: false, models: [], available_models: [], default_model: '', recommended_model: null,
-          base_url: cfg.base_url, llm_available: false, llm_status_reason: reason, reason, error: reason,
-          llm_checked_at: this.#state.llm_checked_at,
-        };
-      }
+      // UX-v20 REQ-05: выключенный LLM — никаких исходящих вызовов (/models не запрашивается).
+      return {
+        ok: false, models: [], available_models: [], default_model: '', recommended_model: null,
+        base_url: cfg.base_url, llm_available: false, llm_status_reason: 'LLM_DISABLED', reason: 'LLM_DISABLED',
+        llm_checked_at: this.#state.llm_checked_at,
+      };
     }
     const snap = await this.probe(opts);
     return {
@@ -189,7 +183,7 @@ export class LlmHealthMonitor {
       };
     } catch (err) {
       const at = now();
-      const reason = redactSecrets(str(err?.message) || String(err)).slice(0, 200) || 'LLM_UNAVAILABLE';
+      const reason = probeFailureReason(err);
       this.#state = {
         llm_available: false, reason, llm_status_reason: reason,
         models: [], default_model: '',

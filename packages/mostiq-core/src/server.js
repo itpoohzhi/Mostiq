@@ -111,6 +111,10 @@ async function handleRequest(req, res, { handlers, token, clients, deps }) {
   const match = matchRoute(pathname, req.method);
   if (!match) return sendJson(res, 404, { error: 'NOT_FOUND', path: pathname });
   if (match.methodMismatch) return sendJson(res, 405, { error: 'METHOD_NOT_ALLOWED', path: url.pathname });
+  // UX-v20 REQ-02: обрыв клиентского соединения до окончания ответа отменяет всю цепочку (search → LLM fetch).
+  const ac = new AbortController();
+  Object.defineProperty(req, 'signal', { value: ac.signal, configurable: true }); // defineProperty: не зависит от прототипа IncomingMessage
+  if (typeof res?.on === 'function') res.on('close', () => { if (!res.writableFinished) ac.abort(); });
   const body = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) ? await readJsonBody(req) : {};
   const out = await handlers[match.route.name]({ params: match.params, query: url.searchParams, body, req });
   if (out && Buffer.isBuffer(out.body)) {
@@ -206,7 +210,7 @@ export function createCoreServer({
   handlers.health = wrapHealthHandler(handlers.health, deps);
   const server = http.createServer((req, res) => {
     handleRequest(req, res, { handlers, token, clients, deps }).catch((err) => {
-      if (!res.headersSent) sendJson(res, err.status || 500, { error: err.code || 'INTERNAL', message: err.message });
+      if (!res.headersSent) sendJson(res, err.status || 500, { error: err.code || 'INTERNAL', message: err.message, ...(err.reason ? { reason: err.reason } : {}) });
       else res.end();
     });
   });

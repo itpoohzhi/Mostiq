@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import type { SearchHit } from '../api';
 import type { SearchHitExtra } from '../api/search';
 import { useLlmAvailability } from '../hooks/useLlmAvailability';
+import { formatLlmReason } from '../lib/statusLabels';
 import SearchLlmPanel, { type SearchLlmInfo } from './SearchLlmPanel';
 import SearchResultCard from './SearchResultCard';
 
@@ -30,6 +31,12 @@ interface Props {
   onQueryChange: (value: string) => void;
   onLlmAssistChange: (value: boolean) => void;
   onSelectHit: (hit: SearchHitItem) => void;
+  /** UX-v20: LLM включён, запрос набран, но ещё не запущен — ждём конца ввода или Enter. */
+  llmPendingInput?: boolean;
+  /** Enter (не во время IME-композиции): запустить LLM-поиск немедленно. */
+  onSubmitSearch?: () => void;
+  /** compositionstart/compositionend: во время IME-ввода LLM не стартует. */
+  onCompositionChange?: (composing: boolean) => void;
 }
 
 /** Группировка хитов по треду; порядок первого появления сохраняется. */
@@ -62,13 +69,13 @@ export default function SearchWorkspace(props: Props) {
 function SearchWorkspaceView({
   query, llmAssist, llmAvailable, llmStatusReason, fastMode = false, latencyMs = null, hits, llmAnswer, llm, visitedIds,
   loading, error, focusSignal, inputRef, onQueryChange, onLlmAssistChange, onSelectHit,
+  llmPendingInput = false, onSubmitSearch, onCompositionChange,
 }: Props) {
   const localRef = useRef<HTMLInputElement | null>(null);
   const resolvedRef = inputRef ?? localRef;
   const llmDisabled = !llmAvailable;
-  const llmTitle = llmDisabled
-    ? (llmStatusReason || 'LLM недоступен — ассистент поиска отключён')
-    : undefined;
+  // Причина — всегда человекочитаемая (formatLlmReason), сырой код вроде LLM_TOKEN_MISSING в UI не попадает.
+  const llmTitle = llmDisabled ? formatLlmReason(llmStatusReason, 'LLM недоступен — ассистент поиска отключён') : undefined;
   const llmInfo: SearchLlmInfo = llm ?? { status: llmAnswer ? 'ok' : 'off', answer: llmAnswer };
 
   useEffect(() => {
@@ -89,13 +96,20 @@ function SearchWorkspaceView({
           placeholder="Поиск FTS5 по тредам и сообщениям (⌘K)…"
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229 || !onSubmitSearch) return;
+            event.preventDefault();
+            onSubmitSearch();
+          }}
+          onCompositionStart={() => onCompositionChange?.(true)}
+          onCompositionEnd={() => onCompositionChange?.(false)}
         />
         <label className="field-inline" title={llmTitle}>
           <input
             type="checkbox"
             data-testid="center-search-llm"
             aria-label="LLM-ассистент поиска"
-            checked={llmAssist}
+            checked={llmDisabled ? false : llmAssist}
             disabled={llmDisabled}
             title={llmTitle}
             onChange={(event) => onLlmAssistChange(event.target.checked)}
@@ -122,7 +136,7 @@ function SearchWorkspaceView({
           <p className="empty">Совпадений не найдено. Уточните запрос или отключите фильтр.</p>
         </div>
       )}
-      {ready && <SearchLlmPanel info={llmInfo} />}
+      {ready && !llmDisabled && <SearchLlmPanel info={llmInfo} pendingInput={llmPendingInput} />}
       <div className="search-results">
         {groups.map(([threadId, group]) => (
           <SearchResultCard

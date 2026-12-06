@@ -55,6 +55,7 @@ const LLM_REASON_LABELS: Readonly<Record<string, string>> = {
   LLM_TOKEN_MISSING: 'Не задан токен LLM',
   LLM_AUTH_ERROR: 'Токен LLM отклонён — обновите токен',
   LLM_PROBE_TIMEOUT: 'Проверка LLM превысила время ожидания',
+  LLM_TIMEOUT: 'LLM не ответил вовремя — повторите запрос',
   LLM_UNREACHABLE: 'Не удалось подключиться к LLM',
   LLM_DISABLED: 'LLM отключён в настройках',
   LLM_NOT_CHECKED: 'Доступность LLM ещё проверяется',

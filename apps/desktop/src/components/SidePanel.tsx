@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { ChannelSummary, ChatScopeKind, ExtendedPassport, MentionInteraction } from '../api';
 import { useLlmAvailability } from '../hooks/useLlmAvailability';
 import type { UseUiSettingsResult } from '../hooks/useUiSettings';
@@ -9,8 +10,10 @@ import ThreadChatPanel from './ThreadChatPanel';
 export type SidePanelTab = 'passport' | 'chat';
 
 export interface SidePanelProps {
-  activeTab: SidePanelTab;
-  onTabChange: (tab: SidePanelTab) => void;
+  /** @deprecated UX-v20: вкладок нет (паспорт и чат всегда вместе); проп оставлен для совместимости с App. */
+  activeTab?: SidePanelTab;
+  /** @deprecated UX-v20: вкладок нет; проп оставлен для совместимости с App. */
+  onTabChange?: (tab: SidePanelTab) => void;
   passport: ExtendedPassport | null;
   enriching: boolean;
   onSavePassport: (patch: Record<string, unknown>) => void;
@@ -30,13 +33,9 @@ export interface SidePanelProps {
   llmAvailable?: boolean;
   llmStatusReason?: string | null;
   mentionContext?: MentionInteraction;
+  /** @deprecated UX-v20: теги убраны из компактной сути; проп оставлен для совместимости с App. */
   onTagClick?: (tag: string) => void;
 }
-
-const SIDE_TABS: { key: SidePanelTab; label: string }[] = [
-  { key: 'passport', label: 'Паспорт' },
-  { key: 'chat', label: 'Чат с моделью' },
-];
 
 function resolveChatScope(
   selectedChannel: ChannelSummary | null | undefined,
@@ -71,7 +70,8 @@ function resolveChatScope(
 }
 
 export default function SidePanel(props: SidePanelProps) {
-  const { activeTab, onTabChange, passport, threadId, selectedChannel, navMode, coreReady, llmAvailable, llmStatusReason } = props;
+  const { passport, threadId, selectedChannel, navMode, coreReady, llmAvailable, llmStatusReason } = props;
+  const [passportCollapsed, setPassportCollapsed] = useState(false);
   const fallbackLlm = useLlmAvailability({
     coreReady: llmAvailable === undefined ? (coreReady ?? true) : false,
   });
@@ -85,48 +85,33 @@ export default function SidePanel(props: SidePanelProps) {
 
   return (
     <aside id="right-pane" className="side-panel" data-testid="side-panel" data-llm-available={resolvedLlmAvailable} aria-label="Боковая панель">
-      <div className="side-panel-tabs" role="tablist" aria-label="Вкладки боковой панели">
-        {SIDE_TABS.map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            role="tab"
-            data-testid={`side-tab-${item.key}`}
-            aria-selected={activeTab === item.key}
-            onClick={() => onTabChange(item.key)}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
-      <div className={activeTab === 'chat' ? 'side-panel-body is-chat-tab' : 'side-panel-body'}>
-        {activeTab === 'passport' && (
-          <>
-            <PassportPanel
-              passport={passport}
-              busy={props.enriching}
-              llmAvailable={resolvedLlmAvailable}
-              llmStatusReason={resolvedLlmReason}
-              mentionContext={props.mentionContext}
-              onSave={props.onSavePassport}
-              onEnrich={props.onEnrichPassport}
-              onNotice={props.onNotice}
-              onTagClick={props.onTagClick}
-            />
-          </>
-        )}
-        {activeTab === 'chat' && (
-            <ThreadChatPanel defaultOpen
-              scopeKind={scopeKind}
-              scopeId={scopeId}
-              channelId={resolvedChannelId}
-              scopeLabel={scopeLabel}
-              llmAvailable={resolvedLlmAvailable}
-              llmStatusReason={resolvedLlmReason}
-              onSelectThread={props.onOpenThread}
-              onNotice={props.onNotice}
-            />
-        )}
+      {(passport || threadId) && (
+        <div className="side-panel-passport" data-testid="side-panel-passport" data-collapsed={passportCollapsed || undefined}>
+          <PassportPanel
+            passport={passport}
+            busy={props.enriching}
+            llmAvailable={resolvedLlmAvailable}
+            llmStatusReason={resolvedLlmReason}
+            mentionContext={props.mentionContext}
+            onSave={props.onSavePassport}
+            onEnrich={props.onEnrichPassport}
+            onNotice={props.onNotice}
+            collapsed={passportCollapsed}
+            onToggleCollapsed={() => setPassportCollapsed((v) => !v)}
+          />
+        </div>
+      )}
+      <div className="side-panel-chat" data-testid="side-panel-chat">
+        <ThreadChatPanel defaultOpen
+          scopeKind={scopeKind}
+          scopeId={scopeId}
+          channelId={resolvedChannelId}
+          scopeLabel={scopeLabel}
+          llmAvailable={resolvedLlmAvailable}
+          llmStatusReason={resolvedLlmReason}
+          onSelectThread={props.onOpenThread}
+          onNotice={props.onNotice}
+        />
       </div>
     </aside>
   );

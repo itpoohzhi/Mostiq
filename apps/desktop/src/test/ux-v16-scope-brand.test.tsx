@@ -93,7 +93,7 @@ describe('UX-v16: восстановленный бренд TopBar и 4 scope ч
 
     const view = render(
       <SidePanel
-        activeTab="chat" onTabChange={vi.fn()} passport={THREAD_PASSPORT} enriching={false}
+        passport={THREAD_PASSPORT} enriching={false}
         onSavePassport={vi.fn()} onEnrichPassport={vi.fn()} threadId="th-1"
         selectedChannel={null} navMode="inbox" theme="mattermost-denim" onThemeChange={vi.fn()} llmAvailable
       />,
@@ -104,7 +104,7 @@ describe('UX-v16: восстановленный бренд TopBar и 4 scope ч
 
     view.rerender(
       <SidePanel
-        activeTab="chat" onTabChange={vi.fn()} passport={DM_PASSPORT} enriching={false}
+        passport={DM_PASSPORT} enriching={false}
         onSavePassport={vi.fn()} onEnrichPassport={vi.fn()} threadId="th-dm"
         selectedChannel={null} navMode="inbox" theme="mattermost-denim" onThemeChange={vi.fn()} llmAvailable
       />,
@@ -115,7 +115,7 @@ describe('UX-v16: восстановленный бренд TopBar и 4 scope ч
 
     view.rerender(
       <SidePanel
-        activeTab="chat" onTabChange={vi.fn()} passport={null} enriching={false}
+        passport={null} enriching={false}
         onSavePassport={vi.fn()} onEnrichPassport={vi.fn()} threadId={null}
         selectedChannel={dmChannel} navMode="channels" theme="mattermost-denim" onThemeChange={vi.fn()} llmAvailable
       />,
@@ -126,7 +126,7 @@ describe('UX-v16: восстановленный бренд TopBar и 4 scope ч
 
     view.rerender(
       <SidePanel
-        activeTab="chat" onTabChange={vi.fn()} passport={null} enriching={false}
+        passport={null} enriching={false}
         onSavePassport={vi.fn()} onEnrichPassport={vi.fn()} threadId={null}
         selectedChannel={openChannel} navMode="channels" theme="mattermost-denim" onThemeChange={vi.fn()} llmAvailable
       />,
@@ -137,7 +137,7 @@ describe('UX-v16: восстановленный бренд TopBar и 4 scope ч
 
     view.rerender(
       <SidePanel
-        activeTab="chat" onTabChange={vi.fn()} passport={THREAD_PASSPORT} enriching={false}
+        passport={THREAD_PASSPORT} enriching={false}
         onSavePassport={vi.fn()} onEnrichPassport={vi.fn()} threadId="th-1"
         selectedChannel={null} navMode="feed" theme="mattermost-denim" onThemeChange={vi.fn()} llmAvailable
       />,
