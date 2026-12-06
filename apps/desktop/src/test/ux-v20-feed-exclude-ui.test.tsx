@@ -34,22 +34,24 @@ it('мигрирует v1, переключает include/exclude без кон�
   expect(hook.result.current.filters.exclude_user_ids).toEqual([]);
 });
 
-it('передаёт CSV exclude и не считает исключённые SSE новыми', async () => {
+it('передаёт CSV exclude и не догоняет по SSE исключённые посты (новые внизу)', async () => {
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { cb(0); return 1; });
   await fetchGlobalFeed({ exclude_channel_ids: ['dev', 'dev'], exclude_user_ids: ['anna'] });
   expect(request.mock.calls[0][0]).toContain('exclude_channel_ids=dev&exclude_user_ids=anna');
   localStorage.setItem(GLOBAL_FEED_FILTERS_KEY, JSON.stringify({ exclude_channel_ids: ['dev'], exclude_user_ids: ['anna'] }));
   const hook = renderHook(() => useGlobalFeed());
   await waitFor(() => expect(hook.result.current.loading).toBe(false));
-  act(() => hook.result.current.setAtTop(false));
   const calls = request.mock.calls.length;
   act(() => {
     events.forEach((cb) => cb({ type: 'posts.created', channel_id: 'dev', post_id: 'blocked-channel' }));
     events.forEach((cb) => cb({ type: 'posts.created', user_id: 'anna', post_id: 'blocked-user' }));
   });
   expect(request).toHaveBeenCalledTimes(calls);
-  expect(hook.result.current.pendingNewCount).toBe(0);
+  expect(hook.result.current.appendCount).toBe(0);
+  request.mockResolvedValueOnce({ items: [{ id: 'allowed', author: 'Боб', text: 'Текст', ts: 5, channel_id: 'other', channel_name: 'o', channel_display_name: 'O', channel_type: 'O', is_dm: false, thread_id: 'allowed' }], has_more: false, next_cursor: null });
   act(() => events.forEach((cb) => cb({ type: 'posts.created', channel_id: 'other', user_id: 'bob', post_id: 'allowed' })));
-  expect(hook.result.current.pendingNewCount).toBe(1);
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(calls + 1));
+  await waitFor(() => expect(hook.result.current.items.map((p) => p.id)).toEqual(['allowed']));
 });
 
 it('переключает режим в поповере и показывает отдельные exclude чипы', async () => {

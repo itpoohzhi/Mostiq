@@ -35,6 +35,9 @@ export function useChannelFeed(channelId: string | null, aroundPostId?: string):
 
   useEffect(() => {
     setReplyTarget(null);
+    // Посты прошлого канала не должны попасть в MessageFeed нового (иначе ложный SSE-append/«N новых»).
+    setPosts((prev) => (prev.length ? [] : prev));
+    setHasMoreBefore(false);
   }, [channelId]);
 
   useEffect(() => {

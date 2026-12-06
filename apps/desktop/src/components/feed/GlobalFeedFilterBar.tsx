@@ -148,6 +148,11 @@ export function GlobalFeedFilterBar({
           </div>
         )}
       </div>
+      {/* Единственная кнопка сброса: всегда в DOM в левой группе, неактивна без фильтров. */}
+      <button type="button" className="global-feed-clear-btn" data-testid="global-feed-clear-filters" data-reset-btn="true"
+        disabled={!hasFilters} title={hasFilters ? 'Сбросить все фильтры' : 'Нет активных фильтров'} onClick={onClear}>
+        Сбросить
+      </button>
       {filters.channel_ids.map((id) => {
         const ch = channelMap.get(id);
         const label = ch ? formatChannelLabel(ch) : `#${id}`;
@@ -186,11 +191,6 @@ export function GlobalFeedFilterBar({
         const label = kind === 'channel' ? (channelMap.has(id) ? formatChannelLabel(channelMap.get(id)!) : `#${id}`) : (userMap.has(id) ? formatUserLabel(userMap.get(id)!) : id);
         return <button key={`exclude-${kind}-${id}`} type="button" className="global-feed-chip" data-mode="exclude" data-testid={`global-feed-chip-exclude-${kind}-${id}`} aria-label={`Исключено: ${label}. Удалить фильтр`} onClick={() => (kind === 'channel' ? onRemoveExcludeChannel : onRemoveExcludeUser)?.(id)}><span>− {label}</span><span className="global-feed-chip__remove" aria-hidden="true">×</span></button>;
       }))}
-      {hasFilters && (
-        <button type="button" className="global-feed-clear-btn" data-testid="global-feed-clear-filters" onClick={onClear}>
-          Сбросить
-        </button>
-      )}
     </div>
   );
 }

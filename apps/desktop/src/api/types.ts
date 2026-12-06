@@ -1,5 +1,5 @@
 import type { MessageLayout, UiTheme, UiThemeInput } from '../theme';
-export type TabKey = 'threads' | 'mentions' | 'active' | 'pinned';
+export type TabKey = 'threads' | 'mentions' | 'active' | 'todo' | 'pinned';
 export type UiTabKey = TabKey;
 export type InboxBackendTab = TabKey | 'needs_reply' | 'muted';
 export type ThreadsMode = 'all_threads' | 'crt';
@@ -7,7 +7,7 @@ export const TABS: { key: TabKey; label: string }[] = [
   { key: 'threads', label: 'Треды' },
   { key: 'mentions', label: '@Упоминания' },
   { key: 'active', label: 'Активные' },
-  { key: 'pinned', label: 'Закреплённые' },
+  { key: 'todo', label: 'ToDo' },
 ];
 export { DEFAULT_UI_TAB, normalizeUiTab } from '../components/nav/navTabsModel';
 export interface RequestOptions { method?: string; body?: unknown; signal?: AbortSignal }

@@ -25,20 +25,23 @@ import {
   parseEventFrame,
   registerIpc,
 } from './ipc.mjs';
-
+import { resolveAppPaths } from './paths.mjs';
+import { buildAppMenu } from './menu.mjs';
+import { createUpdater } from './updater.mjs';
+import { registerUpdaterIpc } from './updater-ipc.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(here, '..');
 const preloadPath = path.join(here, 'preload.cjs');
 const devServerUrl = process.env.VITE_DEV_SERVER_URL || '';
 const track = process.env.MM_CLIENT_TRACK || 'mostiq';
 const port = Number(process.env.MM_CORE_PORT || DEFAULT_CORE_PORT);
-const coreEntry = path.resolve(appRoot, '../../packages/mostiq-core/src/index.js');
+const appPaths = resolveAppPaths({ isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, electronDir: here });
+const { coreEntry, coreDir } = appPaths;
 // Fail-fast: рабочие БД/WAL/кэши/логи/токены только в локальном APFS-каталоге.
 const dataDir = assertLocalDataDir(resolveDataDir({ track }));
-
+let updater;
 let mainWindow = null, supervisor = null, healthTimer = null;
 let cachedToastFontSize = DEFAULT_TOAST_FONT_SIZE;
-
 function updateCachedToastFontSize(settings) {
   if (settings && typeof settings === 'object' && settings.toast_font_size != null) {
     cachedToastFontSize = clampToastFontSize(settings.toast_font_size);
@@ -46,7 +49,6 @@ function updateCachedToastFontSize(settings) {
   return cachedToastFontSize;
 }
 export function getCachedToastFontSize() { return cachedToastFontSize; }
-
 const client = createCoreClient({ port, dataDir });
 const stream = createEventStream({
   baseUrl: coreBaseUrl(port),
@@ -54,19 +56,15 @@ const stream = createEventStream({
   onEvent: handleCoreEvent,
   onOpen: () => { if (supervisor) supervisor.markReady(); },
 });
-
 const SAFE_NAV_ID = /^[A-Za-z0-9._:-]{1,128}$/;
-
 function isSafeNavId(value) {
   return typeof value === 'string' && SAFE_NAV_ID.test(value);
 }
-
 function revealMainWindow(win) {
   if (win.isMinimized?.()) win.restore();
   win.show();
   win.focus();
 }
-
 export function handleToastNavigate(target, win = mainWindow) {
   if (!target || typeof target !== 'object') return false;
   if (!win || win.isDestroyed?.()) return false;
@@ -94,7 +92,6 @@ export function handleToastNavigate(target, win = mainWindow) {
   }
   return false;
 }
-
 export function handleCoreEvent(frame, deps = {}) {
   const payload = parseEventFrame(frame);
   if (!payload) return;
@@ -115,13 +112,11 @@ export function handleCoreEvent(frame, deps = {}) {
     showNotificationToast(payload, { onClick, fontSize: cachedToastFontSize, avatarDataUrl: '' });
   }
 }
-
 function getStatus() {
   return supervisor
     ? supervisor.status()
     : { state: 'stopped', pid: null, restarts: 0, lastError: null };
 }
-
 function getAppInfo() {
   return {
     name: app.getName(),
@@ -131,13 +126,11 @@ function getAppInfo() {
     track,
   };
 }
-
 function isTrustedSender(event) {
   const frameUrl = event && event.senderFrame && typeof event.senderFrame.url === 'string' ? event.senderFrame.url : '';
   if (!frameUrl) return false;
   return isAllowedNavigation(frameUrl, { devServerUrl, appRoot });
 }
-
 async function pollHealth(attempt = 0) {
   try {
     if (await client.request('/health')) {
@@ -146,6 +139,8 @@ async function pollHealth(attempt = 0) {
         mainWindow.webContents.send(CHANNELS.event, { type: 'core.ready' });
       }
       stream.start();
+      if (mainWindow && !mainWindow.webContents.isLoadingMainFrame()) updater?.markHealthy();
+      else mainWindow?.webContents.once('did-finish-load', () => updater?.markHealthy());
       client.request('/settings/notifications')
         .then((r) => updateCachedToastFontSize(r?.settings ?? r))
         .catch(() => {});
@@ -166,29 +161,27 @@ async function pollHealth(attempt = 0) {
   }
   if (attempt < 120) healthTimer = setTimeout(() => pollHealth(attempt + 1), 500);
 }
-
 function startCore(coreEnv) {
   fs.mkdirSync(dataDir, { recursive: true });
   const env = coreEnv || buildCoreEnv({ dataDir, port, track, baseEnv: process.env, token: client.getToken() });
   supervisor = createCoreSupervisor({
     entry: coreEntry,
     env,
-    cwd: path.resolve(appRoot, '../..'),
+    cwd: appPaths.rootBase,
     log: (tag, message) => console.log(tag, message),
   });
   supervisor.start();
   pollHealth(0);
 }
-
 function openMainWindow() {
   mainWindow = createMainWindow({
     appRoot,
+    appPaths,
     preloadPath,
     devServerUrl,
     onClosed: () => { mainWindow = null; },
   });
 }
-
 function bootstrap() {
   const preservedUserData = app.getPath('userData');
   app.setPath('userData', preservedUserData);
@@ -202,8 +195,12 @@ function bootstrap() {
       if (!img.isEmpty()) app.dock.setIcon(img);
     }
   }
+  updater = createUpdater({ app, shell, coreDir, dataDir, emit: (channel, state) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, state);
+  } });
+  registerUpdaterIpc({ ipcMain, updater, isTrustedSender });
   if (process.platform === 'darwin' && Menu?.buildFromTemplate) {
-    Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }]));
+    Menu.setApplicationMenu(Menu.buildFromTemplate(buildAppMenu(() => updater.check(true))));
   }
   const allowedPorts = [port];
   if (devServerUrl) {
@@ -214,7 +211,7 @@ function bootstrap() {
       // игнорируем некорректный devServerUrl
     }
   }
-  hardenSession(undefined, { allowedPorts });
+  hardenSession(undefined, { allowedPorts, distDir: path.dirname(appPaths.distIndexHtml) });
   // Единый эфемерный MM_SEND_IPC_SECRET разделяется между Main IPC и дочерним Core.
   const coreEnv = buildCoreEnv({ dataDir, port, track, baseEnv: process.env, token: client.getToken() });
   registerIpc({
@@ -262,7 +259,6 @@ function bootstrap() {
   openMainWindow();
   app.on('activate', () => { if (!mainWindow) openMainWindow(); });
 }
-
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -281,5 +277,4 @@ if (!app.requestSingleInstanceLock()) {
     if (supervisor) supervisor.stop();
   });
 }
-
 export { CORE_HOST };

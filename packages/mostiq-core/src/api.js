@@ -26,6 +26,7 @@ import { hydrateThreadViewUsers, markUnresolvedAuthors } from './mm-user-hydrate
 import { withThreadTabCounts } from './threads-filter.js';
 import { PRESENCE_ROUTES, registerPresenceRoutes } from './api-presence.js';
 import { GLOBAL_FEED_ROUTES, registerGlobalFeedRoutes } from './api-global-feed.js';
+import { TODO_ROUTES, registerTodoRoutes } from './api-todo.js';
 
 export const ROUTES = [
   { method: 'GET', pattern: /^\/api\/v1\/health$/, name: 'health' },
@@ -66,7 +67,7 @@ export const ROUTES = [
   { method: 'GET', pattern: /^\/api\/v1\/notifications$/, name: 'notifications' },
   { method: 'POST', pattern: /^\/api\/v1\/notifications\/([^/]+)\/action$/, name: 'notificationAction' },
   ...SEARCH_ROUTES, ...REALTIME_LLM_ROUTES, ...BATCH2_ROUTES, ...CHANNEL_FEED_ROUTES,
-  ...UX_V6_ROUTES, ...UX_V7_ROUTES, ...PRESENCE_ROUTES, ...GLOBAL_FEED_ROUTES, ...PASSPORT_ENRICH_ROUTES,
+  ...UX_V6_ROUTES, ...UX_V7_ROUTES, ...PRESENCE_ROUTES, ...GLOBAL_FEED_ROUTES, ...PASSPORT_ENRICH_ROUTES, ...TODO_ROUTES,
 ];
 
 export function matchRoute(pathname, method) {
@@ -265,6 +266,6 @@ export function createHandlers(deps) {
     },
     ...registerSearchRoutes(deps), ...registerRealtimeLlmRoutes(deps), ...registerBatch2Routes(deps),
     ...registerChannelFeedRoutes(deps), ...registerUxV6Routes(deps), ...registerUxV7Routes(deps),
-    ...registerPresenceRoutes(deps), ...registerGlobalFeedRoutes(deps), ...registerPassportEnrichRoutes(deps), // enrich: assertLlmReady → 409 (UX-v20 REQ-05)
+    ...registerPresenceRoutes(deps), ...registerGlobalFeedRoutes(deps), ...registerPassportEnrichRoutes(deps), ...registerTodoRoutes(deps), // enrich: assertLlmReady → 409 (UX-v20 REQ-05)
   };
 }

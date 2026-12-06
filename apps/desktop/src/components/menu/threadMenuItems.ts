@@ -3,10 +3,11 @@
 import type { MenuActionItem, MenuSeparatorItem } from './MenuSurface';
 import { formatLlmReason } from '../../lib/statusLabels';
 import { apiFetch } from '../../api/client';
+import { getCachedTodoForThread, toggleThreadTodo } from '../../api/todo';
 import { enrichThreadPassport, explainThread } from '../../api/threads';
 import {
   applyMuteWithUndo, applyThreadTriageWithUndo, appendReplyQuoteToDraft,
-  buildSafePermalink, copyToClipboardSafe, openSafeExternal,
+  buildSafePermalink, copyToClipboardSafe, openSafeExternal, UNDO_WINDOW_MS,
   type MenuMuteScope, type ThreadMenuAction, type UndoNoticeFn,
 } from './menuActions';
 import { resolveTriageExplainText } from '../threadHeaderModel';
@@ -124,8 +125,24 @@ function buildTriageItems({ threadId, pinned = false, status, lastIsMe, needsRep
     id: 'quote-to-draft', label: 'Цитировать в черновик',
     onSelect: () => { appendReplyQuoteToDraft(threadId, quoteAuthor ?? '', quoteText); onNotice?.('Цитата добавлена в локальный черновик'); },
   }] : [];
+  const inTodo = pinned || Boolean(getCachedTodoForThread(threadId));
+  const todoItem: ThreadMenuItem = {
+    id: 'pin-toggle',
+    testId: 'thread-menu-todo',
+    label: inTodo ? 'Убрать из ToDo' : 'Добавить в ToDo',
+    onSelect: () => {
+      void toggleThreadTodo(threadId, inTodo).then((res) => {
+        onReload?.();
+        onUndoNotice?.({
+          message: res.inTodo ? 'Добавлено в ToDo' : 'Убрано из ToDo',
+          durationMs: UNDO_WINDOW_MS,
+          onUndo: () => { void toggleThreadTodo(threadId, res.inTodo).then(() => onReload?.()).catch(() => {}); },
+        });
+      }).catch(() => onNotice?.('Не удалось обновить ToDo'));
+    },
+  };
   return [
-    triage('pin-toggle', pinned ? 'Открепить' : 'Закрепить (локально)', pinned ? 'unpin' : 'pin'),
+    todoItem,
     ...quote, { kind: 'separator', id: 'sep-triage' },
     triage('answered', 'Ответил', 'answered', replyGuard),
     triage('no-reply', 'Без ответа', 'no_reply_needed', replyGuard),

@@ -1,6 +1,6 @@
 {
   "name": "mostiq",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Mostiq («Мостик»): AI-native desktop клиент Mattermost с локальным ядром mostiq-core",
@@ -18,7 +18,10 @@
     "test:core": "node --test packages/mostiq-core/test/*.test.js",
     "test:core:watch": "node --test --watch packages/mostiq-core/test/*.test.js",
     "check:invariants": "node scripts/check-invariants.mjs",
-    "ui:smoke": "node apps/desktop/electron/test/ui-smoke.mjs"
+    "ui:smoke": "node apps/desktop/electron/test/ui-smoke.mjs",
+    "scan:secrets": "node scripts/scan-secrets.mjs",
+    "build:mac": "node scripts/build-mac-app.mjs",
+    "release:mac": "node scripts/release-mac.mjs"
   },
   "dependencies": {},
   "devDependencies": {}

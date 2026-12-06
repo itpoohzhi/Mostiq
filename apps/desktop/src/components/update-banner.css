@@ -1,0 +1,6 @@
+.update-banner { flex: 0 0 auto; display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--border-subtle); background: var(--surface-secondary); color: var(--text-primary); font-size: 13px; }
+.update-banner-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); flex-wrap: wrap; }
+.update-banner button { color: var(--text-link); background: var(--surface-secondary); border: 0; cursor: pointer; }
+.update-banner input { color: var(--text-primary); background: var(--surface-input); border: 1px solid var(--border-default); min-width: 0; }
+.update-banner button:focus-visible, .update-banner input:focus-visible { outline: 2px solid var(--border-focus); }
+@media (max-width: 700px) { .update-banner { flex-wrap: wrap; } }

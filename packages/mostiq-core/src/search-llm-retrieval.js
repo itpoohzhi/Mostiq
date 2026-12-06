@@ -3,11 +3,39 @@
 import { DEFAULT_SEARCH_ASSIST_TIMEOUT_MS, isFastReasoningMode } from './llm-reasoning.js';
 import { createSearchDeadlineBudget, classifyLlmError } from './search-assist.js';
 import { planQueries } from './search-llm-plan.js';
-import { collectCandidates, buildCandidateLines } from './search-llm-candidates.js';
-import { selectCandidates, parseSelection, applySelection } from './search-llm-select.js';
+import { selectCandidates, parseSelection, applySelection, compactCandidateLines } from './search-llm-select.js';
 import { str } from './util.js';
 
 const DISABLED_ERROR = { code: 'LLM_DISABLED', message: 'LLM-клиент не настроен' };
+const MAX_FTS_CANDIDATES = 15;
+
+// Быстрый сбор кандидатов только через FTS5 (без 6 неиндексированных LIKE-сканов по threads/passports).
+async function collectFtsCandidates({ db, query, queries = [], searchFn, channelId = null, signal = null, hydrate = null }) {
+  const terms = [...new Set([str(query).trim(), ...queries].filter(Boolean))];
+  const gather = () => {
+    const lists = terms.map((term) => {
+      let groups = [];
+      try { groups = searchFn(db, term, { limit: 12, channelId, signal }).groups || []; } catch { groups = []; }
+      return groups.flatMap(({ matches, ...group }) => (matches || []).map((match) => ({ id: str(match.post_id), group, match, term })));
+    });
+    const out = new Map();
+    for (let i = 0; out.size < MAX_FTS_CANDIDATES && lists.some((l) => i < l.length); i += 1) {
+      for (const list of lists) {
+        const item = list[i];
+        if (!item?.id) continue;
+        if (out.has(item.id)) out.get(item.id).found_by.push(item.term);
+        else if (out.size < MAX_FTS_CANDIDATES) out.set(item.id, { ...item, found_by: [item.term] });
+      }
+    }
+    return [...out.values()];
+  };
+  let candidates = gather();
+  if (typeof hydrate === 'function' && candidates.length) {
+    const info = await hydrate(candidates.map((c) => ({ ...c.group, matches: [c.match] })));
+    if (info?.resolved > 0) candidates = gather();
+  }
+  return candidates;
+}
 
 /** Базовые поля ответа без LLM (llm=0): мгновенный FTS. */
 export const FTS_LLM_FIELDS = {
@@ -45,8 +73,8 @@ export async function searchWithLlmRetrieval({
     } catch (err) { return fallback(err); }
     state.queries = plan.queries;
     state.model = plan.model || model;
-    const all = await collectCandidates({ db, query, queries: plan.queries, searchFn, channelId, signal: budget.signal, hydrate });
-    const { lines, shown } = buildCandidateLines(all);
+    const all = await collectFtsCandidates({ db, query, queries: plan.queries, searchFn, channelId, signal: budget.signal, hydrate });
+    const { lines, shown } = compactCandidateLines(all, { maxCount: MAX_FTS_CANDIDATES, maxTotalChars: 3000 });
     state.candidates = shown.length;
     if (!shown.length) return done({ llm_status: 'skipped', llm_error: null });
     let reply;

@@ -7,9 +7,9 @@ import GlobalFeedView from '../components/feed/GlobalFeedView';
 
 const feed = vi.hoisted(() => ({
   items: [{ id: 'm1', text: 'Текст', author: 'Анна', ts: 1, channel_id: 'ch1' }],
-  filters: { channels: [], users: [] }, pendingNewCount: 0, loading: false, error: null, hasMore: false,
-  setAtTop: vi.fn(), refresh: vi.fn(), addChannelFilter: vi.fn(), removeChannelFilter: vi.fn(),
-  addUserFilter: vi.fn(), removeUserFilter: vi.fn(), clearFilters: vi.fn(), loadMore: vi.fn(),
+  filters: { channels: [], users: [] }, appendCount: 0, loading: false, error: null, hasMore: false,
+  refresh: vi.fn(), addChannelFilter: vi.fn(), removeChannelFilter: vi.fn(),
+  addUserFilter: vi.fn(), removeUserFilter: vi.fn(), clearFilters: vi.fn(), loadMore: vi.fn(), loadOlder: vi.fn(),
 }));
 vi.mock('../hooks/useGlobalFeed', () => ({ useGlobalFeed: () => feed }));
 vi.mock('../components/feed/GlobalFeedFilterBar', () => ({ GlobalFeedFilterBar: () => null }));
@@ -51,17 +51,16 @@ describe('UX-v19: переход к актуальному краю ленты',
     expect(screen.getByTestId('jump-to-bottom-pill')).toBeTruthy();
   });
 
-  it('GlobalFeedView показывает ↑ при pendingNewCount=0 и возвращает к новым', async () => {
+  it('GlobalFeedView (новые внизу) показывает ↓ К новым при отрыве от низа и возвращает вниз', async () => {
     const { container } = render(<GlobalFeedView onOpenThread={vi.fn()} />);
-    await waitFor(() => expect(feed.setAtTop).toHaveBeenCalledWith(true));
     const scroll = container.querySelector('.global-feed-scroll') as HTMLDivElement;
+    await waitFor(() => expect(scroll.scrollTop).toBe(1000));
     scroll.scrollTop = 300;
     fireEvent.scroll(scroll);
-    expect(screen.getByTestId('jump-to-bottom-pill').textContent).toBe('↑ К новым');
+    expect(screen.getByTestId('jump-to-bottom-pill').textContent).toBe('↓ К новым');
     fireEvent.click(screen.getByTestId('jump-to-bottom-pill'));
-    expect(scroll.scrollTop).toBe(0);
+    expect(scroll.scrollTop).toBe(1000);
     expect(screen.queryByTestId('jump-to-bottom-pill')).toBeNull();
-    expect(feed.refresh).toHaveBeenCalled();
     scroll.scrollTop = 300;
     act(() => resize.forEach(callback => callback()));
     expect(screen.getByTestId('jump-to-bottom-pill')).toBeTruthy();

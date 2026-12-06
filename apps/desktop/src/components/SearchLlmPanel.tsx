@@ -4,7 +4,7 @@ import { llmReasonText } from '../lib/searchCardFormat';
 import { CompactMarkdown } from './feed/CompactMarkdown';
 import '../styles/search-llm.css';
 
-export type SearchLlmStatus = 'off' | 'loading' | 'ok' | 'fallback' | 'disabled' | 'skipped';
+export type SearchLlmStatus = 'off' | 'loading' | 'ok' | 'semantic_only' | 'fallback' | 'disabled' | 'skipped';
 
 /** Состояние LLM-ассистента поиска, независимое от FTS-результатов. */
 export interface SearchLlmInfo {
@@ -75,6 +75,7 @@ export default function SearchLlmPanel({ info, pendingInput = false }: { info: S
       <section className="search-llm search-llm--ok" data-testid="search-llm-answer" aria-label="Ответ LLM-ассистента">
         <header className="search-llm__head">
           <strong className="search-llm__title">LLM-ассистент</strong>
+          <span className="search-llm__badge" data-testid="search-llm-status">Готово</span>
           {retrieval && (
             <span className="search-llm__badge search-llm__badge--retrieval" data-testid="search-llm-retrieval-badge">{retrievalBadge(info)}</span>
           )}
@@ -92,6 +93,13 @@ export default function SearchLlmPanel({ info, pendingInput = false }: { info: S
         )}
         {info.answer && <div className="search-llm__body"><CompactMarkdown text={info.answer} interactive={false} /></div>}
       </section>
+    );
+  }
+  if (info.status === 'semantic_only') {
+    return (
+      <div className="search-llm search-llm--warn" role="note" data-testid="search-llm-status">
+        Показаны семантические и полнотекстовые совпадения
+      </div>
     );
   }
   if (info.status === 'fallback' || info.status === 'disabled') {

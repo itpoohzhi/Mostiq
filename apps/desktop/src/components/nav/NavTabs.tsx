@@ -14,11 +14,14 @@ export interface TabsProps {
   onToggleChannels?: () => void;
   onOpenSearch?: () => void;
   onOpenFeed?: () => void;
+  todoCount?: number;
   threadFilters?: ThreadFilterTabsProps;
 }
 
 interface TabButtonProps {
   label: string;
+  badge?: number;
+  tabKey: string;
   active: boolean;
   focusable: boolean;
   className: string;
@@ -28,16 +31,17 @@ interface TabButtonProps {
   onKeyDown: (e: KeyboardEvent<HTMLButtonElement>) => void;
 }
 
-function TabButton({ label, active, focusable, className, testId, buttonRef, onClick, onKeyDown }: TabButtonProps) {
+function TabButton({ label, badge, tabKey, active, focusable, className, testId, buttonRef, onClick, onKeyDown }: TabButtonProps) {
   return (
     <button ref={buttonRef} type="button" role="tab" data-testid={testId} aria-selected={active} tabIndex={focusable ? 0 : -1} className={className} style={{ whiteSpace: 'nowrap', flexShrink: 0 }} onClick={onClick} onKeyDown={onKeyDown}>
       {label}
+      {badge != null && badge > 0 && <span className="tab-badge" data-testid={`nav-tab-${tabKey}-badge`}>{badge}</span>}
     </button>
   );
 }
 
 /** Triage navigation tabs: Каналы №0, «Треды» в TABS, Поиск и адаптивное меню «Ещё ▾». */
-export function NavTabs({ value, navMode = 'inbox', onChange, onToggleChannels, onOpenSearch, onOpenFeed, threadFilters }: TabsProps) {
+export function NavTabs({ value, navMode = 'inbox', onChange, onToggleChannels, onOpenSearch, onOpenFeed, todoCount, threadFilters }: TabsProps) {
   const tabsRef = useRef<HTMLDivElement | null>(null);
   const moreBtnRef = useRef<HTMLButtonElement | null>(null);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -47,8 +51,8 @@ export function NavTabs({ value, navMode = 'inbox', onChange, onToggleChannels, 
 
   const channelsActive = Boolean(onToggleChannels) && navMode === 'channels';
   const allItems = useMemo<NavItem[]>(
-    () => buildNavItems({ value, navMode, onChange, onToggleChannels, onOpenSearch, onOpenFeed }),
-    [value, navMode, onChange, onToggleChannels, onOpenSearch, onOpenFeed],
+    () => buildNavItems({ value, navMode, onChange, onToggleChannels, onOpenSearch, onOpenFeed, todoCount }),
+    [value, navMode, onChange, onToggleChannels, onOpenSearch, onOpenFeed, todoCount],
   );
 
   useLayoutEffect(() => {
@@ -98,7 +102,7 @@ export function NavTabs({ value, navMode = 'inbox', onChange, onToggleChannels, 
         <Fragment key={tab.key}>
           {tab.isDividerBefore && index > 0 && <span className="tabs-divider" aria-hidden="true" />}
           <TabButton
-            label={tab.label} active={tab.active} focusable={tab.active || (!hasSelected && index === 0)} testId={tab.testId}
+            label={tab.label} badge={tab.badge} tabKey={tab.key} active={tab.active} focusable={tab.active || (!hasSelected && index === 0)} testId={tab.testId}
             className={tab.isChannels ? (tab.active ? 'tab tab-active tab-channels' : 'tab tab-channels') : (tab.active ? 'tab tab-active' : 'tab')}
             buttonRef={(el) => { tabRefs.current[index] = el; if (el) { const w = el.offsetWidth || Math.round(el.getBoundingClientRect().width); if (w > 0) tabWidthsRef.current[tab.key] = w; } }}
             onClick={tab.onSelect} onKeyDown={(e) => onKey(index, e)}

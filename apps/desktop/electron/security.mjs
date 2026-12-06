@@ -3,8 +3,11 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { isLoopbackAddress } from '../../../packages/mostiq-core/src/egress-policy.js';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { resolveAppPaths } from './paths.mjs';
+const electronDir = path.dirname(fileURLToPath(import.meta.url));
+const corePaths = resolveAppPaths({ isPackaged: Boolean(process.resourcesPath && fs.existsSync(path.join(process.resourcesPath, 'packages/mostiq-core'))), resourcesPath: process.resourcesPath, electronDir });
+const { isLoopbackAddress } = await import(pathToFileURL(path.join(corePaths.coreDir, 'src/egress-policy.js')).href);
 
 export const CORE_HOST = '127.0.0.1';
 export const DEFAULT_CORE_PORT = 8787;
@@ -22,7 +25,7 @@ const GENERIC_FORBIDDEN_WRITE_PATHS = Object.freeze([
   /^\/api\/v1\/mm\/send(?:\/.*)?$/,
 ]);
 export const TOKEN_FILES = ['api-token', 'api.token'];
-export const REQUEST_FILTER_URLS = ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'];
+export const REQUEST_FILTER_URLS = ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*', 'file://*/*'];
 
 export const WEB_PREFERENCES = {
   contextIsolation: true,
@@ -36,7 +39,7 @@ export const WEB_PREFERENCES = {
   spellcheck: false,
 };
 
-const LOOPBACK_PROTOCOLS = new Set(['http:', 'https:', 'ws:', 'wss:']);
+const LOOPBACK_PROTOCOLS = new Set(['http:', 'ws:']);
 const CLOUD_PATTERNS = [
   /мой\s*диск/iu,
   /my\s*drive/iu,
@@ -74,8 +77,19 @@ export function isLoopbackUrl(raw, options = {}) {
 }
 
 // Обработчик session.webRequest.onBeforeRequest: всё, кроме разрешённых loopback-портов, отменяется.
-export function createBeforeRequestHandler({ allowedPorts = [DEFAULT_CORE_PORT] } = {}) {
-  return (details, callback) => callback({ cancel: !isLoopbackUrl(details && details.url, { allowedPorts }) });
+export function createBeforeRequestHandler({ allowedPorts = [DEFAULT_CORE_PORT], distDir = '' } = {}) {
+  return (details, callback) => {
+    let allowed = false;
+    try {
+      const url = new URL(details.url);
+      if (url.protocol === 'devtools:') allowed = true;
+      else if (url.protocol === 'file:' && distDir) {
+        const base = pathToFileURL(path.resolve(distDir) + path.sep).href;
+        allowed = url.href.startsWith(base) && !url.search && !url.hostname;
+      } else allowed = url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) && isLoopbackUrl(url.href, { allowedPorts });
+    } catch { /* некорректный адрес запрещён */ }
+    callback({ cancel: !allowed });
+  };
 }
 
 // Внешние ссылки из рендерера: https: либо строго loopback http:, без учётных данных и длиной <= 2048.

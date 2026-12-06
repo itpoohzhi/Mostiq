@@ -21,7 +21,17 @@ function parseFeedQuery(query) {
   if (!['all', 'channels', 'dm'].includes(channelType)) throw fail(400, 'INVALID_CHANNEL_TYPE', `Недопустимый channel_type: ${channelType}`);
   const rawTs = query.get('before_ts');
   const beforeTs = rawTs === null || rawTs === '' ? null : clampInt(rawTs, 0, Number.MAX_SAFE_INTEGER, 0);
+  // order=asc|desc (по умолчанию desc — обратная совместимость); after=<create_at>:<id> — догон после разрыва SSE.
+  const order = str(query.get('order'), 'desc').toLowerCase();
+  if (!['asc', 'desc'].includes(order)) throw fail(400, 'INVALID_ORDER', `Недопустимый order: ${order}`);
+  const after = str(query.get('after')).trim();
+  const afterSep = after.indexOf(':');
+  const afterRaw = afterSep < 0 ? after : after.slice(0, afterSep);
+  if (after && !/^\d{1,16}$/.test(afterRaw)) throw fail(400, 'INVALID_AFTER', 'Некорректный after: ожидается «<create_at>:<id>»');
+  const afterId = after && afterSep >= 0 ? after.slice(afterSep + 1) : '';
+  if (afterId && !SAFE_ID_RE.test(afterId)) throw fail(400, 'INVALID_AFTER', 'Некорректный идентификатор в after');
   return {
+    order, afterTs: after ? Number(afterRaw) : null, afterId: afterId || null,
     channelIds: filterIds(query, 'channel_ids'), userIds: filterIds(query, 'user_ids'),
     excludeChannelIds: filterIds(query, 'exclude_channel_ids'), excludeUserIds: filterIds(query, 'exclude_user_ids'),
     limit: clampInt(query.get('limit') ?? 50, 1, GLOBAL_FEED_MAX_LIMIT, 50),

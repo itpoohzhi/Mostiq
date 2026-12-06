@@ -1,5 +1,5 @@
 // AD-002 (REQ-02, REQ-07): чистая модель NavTabs без DOM/React.
-// Порядок: Лента | Каналы | Треды | @Упоминания | Активные | Закреплённые | Поиск.
+// Порядок: Лента | Каналы | Треды | @Упоминания | Активные | ToDo | Поиск.
 // Покрывается unit-тестами без моков DOM; константы ширины используются и в NavTabs.tsx.
 import { TABS, type TabKey } from '../../api/types';
 import type { NavMode } from '../../hooks/useThreadSession';
@@ -10,6 +10,7 @@ export interface NavItem {
   isDividerBefore: boolean;
   isChannels: boolean;
   active: boolean;
+  badge?: number;
   testId?: string;
   onSelect: () => void;
 }
@@ -23,6 +24,7 @@ export interface BuildNavItemsArgs {
   onToggleChannels?: () => void;
   onOpenSearch?: () => void;
   onOpenFeed?: () => void;
+  todoCount?: number;
 }
 
 export const DEFAULT_UI_TAB: TabKey = 'mentions';
@@ -32,6 +34,7 @@ export function normalizeThreadsMode(raw?: string | null): 'all_threads' | 'crt'
   return raw === 'crt' ? 'crt' : DEFAULT_THREADS_MODE;
 }
 export function normalizeUiTab(raw?: string | null): TabKey {
+  if (raw === 'pinned') return 'todo';
   return TABS.find((tab) => tab.key === raw)?.key ?? DEFAULT_UI_TAB;
 }
 
@@ -59,6 +62,7 @@ export function buildNavItems(args: BuildNavItemsArgs): NavItem[] {
       isDividerBefore: hasChannels && idx === 0,
       isChannels: false,
       active: navMode === 'inbox' && value === t.key,
+      badge: t.key === 'todo' && args.todoCount && args.todoCount > 0 ? args.todoCount : undefined,
       testId: `nav-tab-${t.key}`,
       onSelect: () => onChange(t.key),
     });

@@ -32,7 +32,7 @@ export function registerChannelFeedRoutes(deps = {}) {
     postPreview: async ({ params }) => ok(await getPostPreview(db, dataDir, decodeSeg(params[0]), { fetchImpl: deps.fetchImpl })),
     channelPosts: async ({ params, query }) => {
       const chId = decodeSeg(params[0]);
-      const opts = { limit: clampInt(query.get('limit') ?? 50, 1, 200, 50), before: num(query.get('before'), 0), after: num(query.get('after'), 0), aroundPostId: str(query.get('around_post_id')).trim() };
+      const opts = { limit: clampInt(query.get('limit') ?? 50, 1, 200, 50), before: num(query.get('before'), 0), after: num(query.get('after'), 0), aroundPostId: str(query.get('around_post_id') || query.get('around')).trim() };
       let data = listChannelPosts(db, chId, opts);
       const missingIds = [...new Set((data.posts || []).flatMap((p) => [ ...(p.user_id && p.hydrate_state === 'pending' ? [p.user_id] : []), ...(p.thread_participants || []).filter((u) => u.id && !u.name && !u.username).map((u) => u.id) ]))];
       if (missingIds.length && await ensureMissingUsersInDb(db, dataDir, missingIds, { fetchImpl: deps.fetchImpl })) {

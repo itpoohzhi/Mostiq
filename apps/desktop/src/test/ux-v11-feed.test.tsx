@@ -36,8 +36,8 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-describe('UX-v11/v12: общая лента', () => {
-  it('передаёт обратную совместимость и channel_ids/user_ids (CSV, дедуп, пропуск пустых)', async () => {
+describe('UX-v11/v12/v21: общая лента (новые внизу)', () => {
+  it('передаёт обратную совместимость, order/after и channel_ids/user_ids (CSV, дедуп, пропуск пустых)', async () => {
     await fetchGlobalFeed({ before_ts: 1000, before_id: 'a/b', channel_type: 'dm', include_muted: true, team_id: 'team', q: 'срок' });
     const legacyUrl = new URL(request.mock.calls[0][0] as string, 'http://localhost');
     expect(legacyUrl.pathname).toBe('/feed');
@@ -47,15 +47,21 @@ describe('UX-v11/v12: общая лента', () => {
     const filterUrl = new URL(request.mock.calls[1][0] as string, 'http://localhost');
     expect(filterUrl.searchParams.get('channel_ids')).toBe('c1,c2');
     expect(filterUrl.searchParams.has('user_ids')).toBe(false);
+
+    await fetchGlobalFeed({ order: 'asc', after: '1000:a' });
+    const ascUrl = new URL(request.mock.calls[2][0] as string, 'http://localhost');
+    expect(Object.fromEntries(ascUrl.searchParams)).toEqual({ order: 'asc', after: '1000:a' });
   });
 
-  it('догружает по курсору без дублей, сбрасывает страницы при смене фильтра и сохраняет фильтры в localStorage', async () => {
+  it('догружает историю сверху по курсору без дублей, сбрасывает страницы при смене фильтра и сохраняет фильтры', async () => {
     const hook = renderHook(() => useGlobalFeed());
     await waitFor(() => expect(hook.result.current.items).toHaveLength(1));
+    expect(request.mock.calls[0][0]).toContain('order=asc');
     request.mockResolvedValueOnce({ items: [post('a'), post('b', 900)], has_more: false, next_cursor: null });
     await act(() => hook.result.current.loadMore());
-    expect(hook.result.current.items.map((p) => p.id)).toEqual(['a', 'b']);
+    expect(hook.result.current.items.map((p) => p.id)).toEqual(['b', 'a']);
     expect(request.mock.calls[1][0]).toContain('before_ts=1000&before_id=a');
+    expect(hook.result.current.hasMore).toBe(false);
 
     act(() => hook.result.current.addChannelFilter('ch-1'));
     await waitFor(() => expect(hook.result.current.items).toHaveLength(1));
@@ -100,142 +106,56 @@ describe('UX-v11/v12: общая лента', () => {
     rafSpy.mockRestore();
   });
 
-  it('мягко добавляет новые посты наверх при pagesLoaded > 1, сохраняя историю и порядок ts DESC, id DESC', async () => {
+  it('posts.created догоняет хвост через after и добавляет новые посты в конец, сохраняя историю', async () => {
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { cb(0); return 1; });
+    const onAppend = vi.fn();
     request.mockResolvedValueOnce({ items: [post('m2', 2000)], has_more: true, next_cursor: { before_ts: 2000, before_id: 'm2' } });
-    const hook = renderHook(() => useGlobalFeed());
+    const hook = renderHook(() => useGlobalFeed(null, { onAppend }));
     await waitFor(() => expect(hook.result.current.loading).toBe(false));
     request.mockResolvedValueOnce({ items: [post('m1', 1000)], has_more: true, next_cursor: { before_ts: 1000, before_id: 'm1' } });
     await act(() => hook.result.current.loadMore());
-    expect(hook.result.current.items.map((p) => p.id)).toEqual(['m2', 'm1']);
+    expect(hook.result.current.items.map((p) => p.id)).toEqual(['m1', 'm2']);
 
-    request.mockResolvedValueOnce({ items: [{ ...post('m2', 2000), text: 'Обновлено m2' }, post('m3', 3000), post('m4', 3000)], has_more: false, next_cursor: null });
+    request.mockResolvedValueOnce({ items: [post('m2', 2000), post('m3', 3000), post('m4', 3000)], has_more: false, next_cursor: null, next_after: null });
     act(() => events.forEach((cb) => cb({ type: 'posts.created', post_id: 'm4' })));
-    await waitFor(() => expect(hook.result.current.items.map((p) => p.id)).toEqual(['m4', 'm3', 'm2', 'm1']));
-    expect(hook.result.current.items.find((p) => p.id === 'm2')?.text).toBe('Обновлено m2');
+    await waitFor(() => expect(hook.result.current.items.map((p) => p.id)).toEqual(['m1', 'm2', 'm3', 'm4']));
+    expect(request.mock.calls.at(-1)?.[0]).toContain('after=2000%3Am2');
     expect(hook.result.current.hasMore).toBe(true);
+    expect(onAppend).toHaveBeenCalledWith(2, { own: false });
+    expect(hook.result.current.appendCount).toBe(2);
   });
 
-  it('не дренирует отложенный posts.created после loadMore при atTop=false и выполняет prepend при setAtTop(true)', async () => {
-    let resolveLoadMore!: (value: unknown) => void;
-    request.mockResolvedValueOnce({ items: [post('p2', 2000)], has_more: true, next_cursor: { before_ts: 2000, before_id: 'p2' } });
-    const hook = renderHook(() => useGlobalFeed());
-    await waitFor(() => expect(hook.result.current.loading).toBe(false));
-
-    request.mockImplementationOnce(() => new Promise((done) => { resolveLoadMore = done; }));
-    let loadMorePromise!: Promise<void>;
-    act(() => { hook.result.current.setAtTop(false); loadMorePromise = hook.result.current.loadMore(); });
-    expect(hook.result.current.loading).toBe(true);
-    act(() => events.forEach((cb) => cb({ type: 'posts.created', post_id: 'p3' })));
-    expect(request).toHaveBeenCalledTimes(2);
-    expect(hook.result.current.pendingNewCount).toBe(1);
-
-    await act(async () => { resolveLoadMore({ items: [post('p1', 1000)], has_more: true, next_cursor: { before_ts: 1000, before_id: 'p1' } }); await loadMorePromise; });
-    expect(hook.result.current.loading).toBe(false);
-    expect(request).toHaveBeenCalledTimes(2);
-    expect(hook.result.current.pendingNewCount).toBe(1);
-    expect(hook.result.current.items.map((p) => p.id)).toEqual(['p2', 'p1']);
-
-    request.mockResolvedValueOnce({ items: [post('p3', 3000), post('p2', 2000)], has_more: false, next_cursor: null });
-    act(() => hook.result.current.setAtTop(true));
-    await waitFor(() => expect(hook.result.current.items.map((p) => p.id)).toEqual(['p3', 'p2', 'p1']));
-    expect(request).toHaveBeenCalledTimes(3);
-    expect(hook.result.current.hasMore).toBe(true);
-    expect(hook.result.current.pendingNewCount).toBe(0);
-  });
-
-  it('коалесит posts.created и reaction.updated во время loadMore при atTop=false в один replace после setAtTop(true)', async () => {
-    let resolveLoadMore!: (value: unknown) => void;
-    request.mockResolvedValueOnce({ items: [post('p2', 2000)], has_more: true, next_cursor: { before_ts: 2000, before_id: 'p2' } });
-    const hook = renderHook(() => useGlobalFeed());
-    await waitFor(() => expect(hook.result.current.loading).toBe(false));
-
-    request.mockImplementationOnce(() => new Promise((done) => { resolveLoadMore = done; }));
-    let loadMorePromise!: Promise<void>;
-    act(() => { hook.result.current.setAtTop(false); loadMorePromise = hook.result.current.loadMore(); });
-    act(() => { events.forEach((cb) => cb({ type: 'posts.created', post_id: 'p3' })); events.forEach((cb) => cb({ type: 'reaction.updated' })); });
-    await act(async () => { resolveLoadMore({ items: [post('p1', 1000)], has_more: true, next_cursor: { before_ts: 1000, before_id: 'p1' } }); await loadMorePromise; });
-    expect(request).toHaveBeenCalledTimes(2);
-    expect(hook.result.current.pendingNewCount).toBe(1);
-
-    request.mockResolvedValueOnce({ items: [post('p3', 3000)], has_more: false, next_cursor: null });
-    act(() => hook.result.current.setAtTop(true));
-    await waitFor(() => expect(hook.result.current.items.map((p) => p.id)).toEqual(['p3']));
-    expect(request).toHaveBeenCalledTimes(3);
-    expect(hook.result.current.hasMore).toBe(false);
-    expect(hook.result.current.pendingNewCount).toBe(0);
-  });
-
-  it('сбрасывает pendingNewCount при prepend и сохраняет догруженные страницы при pagesLoaded > 1 (F-014)', async () => {
+  it('помечает собственные посты (own) и не дублирует уже известные', async () => {
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { cb(0); return 1; });
-    request.mockResolvedValueOnce({ items: [post('p2', 2000)], has_more: true, next_cursor: { before_ts: 2000, before_id: 'p2' } });
-    const hook = renderHook(() => useGlobalFeed());
-    await waitFor(() => expect(hook.result.current.loading).toBe(false));
-    request.mockResolvedValueOnce({ items: [post('p1', 1000)], has_more: true, next_cursor: { before_ts: 1000, before_id: 'p1' } });
-    await act(() => hook.result.current.loadMore());
-
-    request.mockResolvedValueOnce({ items: [post('p3', 3000), post('p2', 2000)], has_more: false, next_cursor: null });
-    act(() => events.forEach((cb) => cb({ type: 'posts.created', post_id: 'p3' })));
-    await waitFor(() => expect(hook.result.current.items.map((p) => p.id)).toEqual(['p3', 'p2', 'p1']));
-    expect(hook.result.current.hasMore).toBe(true);
-    expect(hook.result.current.pendingNewCount).toBe(0);
+    const onAppend = vi.fn();
+    const hook = renderHook(() => useGlobalFeed(null, { meUserId: 'me', onAppend }));
+    await waitFor(() => expect(hook.result.current.items).toHaveLength(1));
+    request.mockResolvedValueOnce({ items: [post('a'), { ...post('mine', 2000), user_id: 'me' }], has_more: false, next_cursor: null });
+    act(() => events.forEach((cb) => cb({ type: 'posts.created', post_id: 'mine' })));
+    await waitFor(() => expect(hook.result.current.items.map((p) => p.id)).toEqual(['a', 'mine']));
+    expect(onAppend).toHaveBeenCalledTimes(1);
+    expect(onAppend).toHaveBeenCalledWith(1, { own: true });
   });
 
-  it('сохраняет pendingNewCount для SSE при atTop=false во время in-flight prepend и догружает после setAtTop(true) (F-014)', async () => {
-    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { cb(0); return 1; });
-    request.mockResolvedValueOnce({ items: [post('p2', 2000)], has_more: true, next_cursor: { before_ts: 2000, before_id: 'p2' } });
-    const hook = renderHook(() => useGlobalFeed());
-    await waitFor(() => expect(hook.result.current.loading).toBe(false));
-    request.mockResolvedValueOnce({ items: [post('p1', 1000)], has_more: true, next_cursor: { before_ts: 1000, before_id: 'p1' } });
-    await act(() => hook.result.current.loadMore());
-
-    let resolvePrepend!: (value: unknown) => void;
-    request.mockImplementationOnce(() => new Promise((done) => { resolvePrepend = done; }));
-    act(() => events.forEach((cb) => cb({ type: 'posts.created', post_id: 'p3' })));
-    expect(request).toHaveBeenCalledTimes(3);
-
-    act(() => { hook.result.current.setAtTop(false); events.forEach((cb) => cb({ type: 'posts.created', post_id: 'p4' })); });
-    expect(hook.result.current.pendingNewCount).toBe(1);
-
-    await act(async () => { resolvePrepend({ items: [post('p3', 3000), post('p2', 2000)], has_more: false, next_cursor: null }); });
-    expect(hook.result.current.items.map((p) => p.id)).toEqual(['p3', 'p2', 'p1']);
-    expect(request).toHaveBeenCalledTimes(3);
-    expect(hook.result.current.pendingNewCount).toBe(1);
-
-    request.mockResolvedValueOnce({ items: [post('p4', 4000), post('p3', 3000)], has_more: false, next_cursor: null });
-    act(() => hook.result.current.setAtTop(true));
-    await waitFor(() => expect(hook.result.current.items.map((p) => p.id)).toEqual(['p4', 'p3', 'p2', 'p1']));
-    expect(request).toHaveBeenCalledTimes(4);
-    expect(hook.result.current.hasMore).toBe(true);
-    expect(hook.result.current.pendingNewCount).toBe(0);
-  });
-
-  it('при atTop=false копит счётчик и автообновляется при возврате наверх; коалесит refresh во время busy', async () => {
+  it('коалесит SSE во время in-flight запроса в одно отложенное обновление', async () => {
     const frames: FrameRequestCallback[] = [];
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { frames.push(cb); return frames.length; });
     const hook = renderHook(() => useGlobalFeed());
     await waitFor(() => expect(hook.result.current.loading).toBe(false));
 
-    act(() => { hook.result.current.setAtTop(false); events.forEach((cb) => cb({ type: 'posts.created', post_id: 'new' })); });
-    expect(hook.result.current.pendingNewCount).toBe(1);
-    expect(request).toHaveBeenCalledTimes(1);
-
-    request.mockResolvedValueOnce({ items: [post('new', 2000), post('a')], has_more: false, next_cursor: null });
-    act(() => hook.result.current.setAtTop(true));
-    await waitFor(() => expect(hook.result.current.pendingNewCount).toBe(0));
-    expect(request).toHaveBeenCalledTimes(2);
-
     let resolve!: (value: unknown) => void;
     request.mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
+    request.mockResolvedValueOnce({ items: [post('a'), post('b', 2000)], has_more: false, next_cursor: null });
     act(() => { events.forEach((cb) => cb({ type: 'posts.created' })); frames.shift()!(0); });
-    expect(request).toHaveBeenCalledTimes(3);
+    expect(request).toHaveBeenCalledTimes(2);
     act(() => { for (let i = 0; i < 2; i += 1) { events.forEach((cb) => cb({ type: 'reaction.updated' })); frames.shift()!(0); } });
-    expect(request).toHaveBeenCalledTimes(3);
-    await act(async () => { resolve({ items: [post('b')], has_more: false, next_cursor: null }); });
-    await waitFor(() => expect(request).toHaveBeenCalledTimes(4));
+    expect(request).toHaveBeenCalledTimes(2);
+    await act(async () => { resolve({ items: [post('b', 2000)], has_more: false, next_cursor: null }); });
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(hook.result.current.items.map((p) => p.id)).toEqual(['a', 'b']));
   });
 
-  it('рендерит фильтр + по каналам и авторам, удаляет старые кнопки, поддерживает порог скролла и виртуализацию', async () => {
+  it('рендерит фильтр + по каналам и авторам, сентинел истории сверху, виртуализацию', async () => {
     const channel = vi.fn(), thread = vi.fn();
     const mentionContext: MentionInteraction = {
       channels: [{ id: 'ch-1', type: 'O', name: 'dev', display_name: 'Разработка', threads_count: 1, unread_count: 0 }, { id: 'dm-1', type: 'D', name: 'dm', display_name: 'Пётр', threads_count: 1, unread_count: 0 }],
@@ -250,6 +170,8 @@ describe('UX-v11/v12: общая лента', () => {
     expect(screen.getByTestId('global-feed-filter-exclude').textContent).toBe('− Исключить');
     expect(virtual.measure).toHaveBeenCalled();
     expect(virtual.options).toHaveBeenLastCalledWith(expect.objectContaining({ count: 1, getItemKey: expect.any(Function) }));
+    const scroller = view.container.querySelector('.global-feed-scroll') as HTMLDivElement;
+    expect(scroller.firstElementChild?.getAttribute('data-testid')).toBe('global-feed-load-more-sentinel');
     fireEvent.click(screen.getByText('#Разработка')); expect(channel).toHaveBeenCalledWith('ch'); expect(thread).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('feed-row-open-thread')); expect(thread).toHaveBeenCalledWith('root', 'a');
 
@@ -273,15 +195,6 @@ describe('UX-v11/v12: общая лента', () => {
     await waitFor(() => expect(request.mock.calls.at(-1)?.[0]).not.toContain('user_ids='));
     fireEvent.click(screen.getByTestId('global-feed-clear-filters'));
     await waitFor(() => expect(request.mock.calls.at(-1)?.[0]).not.toContain('channel_ids='));
-
-    const scroller = view.container.querySelector('.global-feed-scroll') as HTMLDivElement;
-    const callsBefore = request.mock.calls.length;
-    fireEvent.scroll(scroller, { target: { scrollTop: 120 } });
-    act(() => events.forEach((cb) => cb({ type: 'posts.created', post_id: 'late' })));
-    expect(screen.getByText('Новые сообщения (1) ↑')).toBeTruthy();
-    fireEvent.scroll(scroller, { target: { scrollTop: 12 } });
-    await waitFor(() => expect(request.mock.calls.length).toBeGreaterThan(callsBefore));
-    await waitFor(() => expect(screen.queryByText('Новые сообщения (1) ↑')).toBeNull());
   });
 
   it('global-feed.css задаёт padding-inline/box-sizing для карточек и не содержит цветовых литералов', () => {
