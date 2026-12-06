@@ -28,9 +28,10 @@ export function resolveEffectiveReasoningEffort(globalEffort, searchEffort = nul
   return normalizeReasoningEffort(globalEffort, { fallback: DEFAULT_GLOBAL_REASONING_EFFORT });
 }
 
-// 'off' уходит как 'off' ('none' не отключает reasoning в Cloud.ru), 'auto' — параметр не отправляется.
-export function toWireReasoningEffort(mode, _baseUrl = '') {
+// Cloud.ru получает 'off', LiteLLM/GigaGateway — 'none'; 'auto' не отправляется.
+export function toWireReasoningEffort(mode, baseUrl = '') {
   const norm = normalizeReasoningEffort(mode, { fallback: 'off' });
+  if (norm === 'off' && /gigagateway|\/litellm(\/|$)/i.test(String(baseUrl || ''))) return 'none';
   return norm === 'auto' ? undefined : norm;
 }
 
@@ -45,7 +46,7 @@ export function isEffortHttp400Error(status, bodyText = '') {
   if (code !== 400 && code !== 422) return false;
   const text = String(bodyText || '');
   const mentionsEffort = /reasoning[_ ]?effort|\beffort\b|reasoning/i.test(text);
-  const mentionsUnsupported = /unsupported|unknown|unrecognized|invalid|not\s+supported/i.test(text);
+  const mentionsUnsupported = /unsupported|unknown|unrecognized|invalid|not\s+supported|literal_error|input\s+should\s+be|not\s+allowed/i.test(text);
   return mentionsEffort && mentionsUnsupported;
 }
 export const isEffortUnsupportedError = isEffortHttp400Error;

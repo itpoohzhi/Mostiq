@@ -11,6 +11,7 @@ import { ingestBundle } from '../src/ingest.js';
 import { setAppSetting } from '../src/notification-settings.js';
 import { normalizeKeychainUrlKey } from '../src/keychain-darwin.js';
 import { writeSecretFile } from '../src/secret-store.js';
+import { toWireReasoningEffort, isEffortHttp400Error } from '../src/llm-reasoning.js';
 import { testDb, T0 } from './helpers.js';
 
 const BASE = 'https://gigagateway.eye.salute.ru/litellm/v1';
@@ -52,6 +53,39 @@ function seed(ctx, llm = {}) {
   ingestBundle(ctx.db, bundle([post('p1', 'Когда будет деплой на прод?', T0 + 10), post('p2', 'Деплой завтра утром', T0 + 20)]), { now: T0 + 1000 });
   setAppSetting(ctx.db, 'llm_settings', { base_url: BASE, model: 'web-access/deepseek/deepseek-v4.1-flash-1017', ...llm }, T0);
 }
+
+test('reasoning off: GigaGateway/LiteLLM получает none, Cloud.ru и пустой URL — off', () => {
+  assert.equal(toWireReasoningEffort('off', BASE), 'none');
+  assert.equal(toWireReasoningEffort('off', 'https://proxy.example/litellm/v1'), 'none');
+  assert.equal(toWireReasoningEffort('off', 'https://foundation-models.api.cloud.ru/v1'), 'off');
+  assert.equal(toWireReasoningEffort('off', ''), 'off');
+  assert.equal(toWireReasoningEffort('auto', BASE), undefined);
+});
+
+test('HTTP 422: Pydantic/LiteLLM validation требует упоминания reasoning effort', () => {
+  const body = '{"detail":[{"type":"literal_error","loc":["body","reasoning_effort"],"msg":"Input should be ..."}]}';
+  assert.equal(isEffortHttp400Error(422, body), true);
+  for (const message of ['literal_error', 'Input should be none', 'not allowed']) {
+    assert.equal(isEffortHttp400Error(422, `reasoning_effort: ${message}`), true);
+    assert.equal(isEffortHttp400Error(422, `model: ${message}`), false);
+  }
+});
+
+test('llm=1: поиск через GigaGateway отправляет reasoning_effort none и получает ok', async (t) => {
+  const ctx = testDb(); t.after(ctx.close); seed(ctx, { reasoning_effort: 'off' });
+  const requests = [];
+  const fetchImpl = async (url, init) => {
+    requests.push({ url: String(url), body: JSON.parse(init.body) });
+    return chatFetch('{"answer":"Деплой завтра [2]","expanded_query":null}')(url, init);
+  };
+  const res = await call(makeDeps(ctx, { fetchImpl }), 'q=деплой&llm=1');
+  assert.equal(res.body.llm_status, 'ok');
+  assert.ok(requests.length > 0);
+  for (const request of requests) {
+    assert.equal(request.url, `${BASE}/chat/completions`);
+    assert.equal(request.body.reasoning_effort, 'none');
+  }
+});
 
 test('llm=1: токен читается по ключу base_url, enabled не задан → ассистент отвечает', async (t) => {
   const ctx = testDb(); t.after(ctx.close); seed(ctx);

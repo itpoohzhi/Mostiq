@@ -130,7 +130,7 @@ export function createLlmClient({
       const key = await readKey();
       if (key) headers.authorization = `Bearer ${key}`;
       const effectiveEffort = resolveEffectiveReasoningEffort(globalEffort, callEffort ?? reasoningEffort);
-      const wireEffort = toWireReasoningEffort(effectiveEffort);
+      const wireEffort = toWireReasoningEffort(effectiveEffort, base);
       const payload = {
         model: resolvedModel, messages, temperature, max_tokens: num(maxTokens, 4096), stream: false,
       };
