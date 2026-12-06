@@ -16,6 +16,18 @@
 .global-feed-clear-btn:hover:not(:disabled) { background: var(--hover-bg); }
 .global-feed-add-btn[data-mode=exclude]:hover { color: var(--danger-text); }
 .global-feed-clear-btn { color: var(--text-secondary); background: transparent; }
+/* Сброс всегда в DOM: без активных фильтров приглушён и недоступен (Minimal Chrome, без рамок). */
+.global-feed-clear-btn:disabled { color: var(--text-muted); opacity: 0.5; cursor: default; }
+.global-feed-filter-bar > .global-feed-filter-anchor { display: inline-flex; align-items: center; gap: var(--space-1); }
+/* Полоса контекста ответа над текстом: «↳ в треде: …» — кликабельный текст без рамки и фона. */
+button.global-feed-reply-context {
+  display: block; width: 100%; max-width: 100%; min-height: 0; margin: 0 0 var(--space-1); padding: 0 var(--space-1);
+  border: 0; border-radius: 0; background: transparent; color: var(--text-secondary);
+  font: inherit; font-size: var(--caption-size); text-align: left; cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+button.global-feed-reply-context:hover:not(:disabled) { background: transparent; color: var(--text-link); text-decoration: underline; }
+button.global-feed-reply-context:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; border-radius: 2px; }
 .global-feed-chip {
   display: inline-flex; align-items: center; gap: var(--space-1); padding: 3px 6px; min-height: 0;
   border-radius: 0; border: none;

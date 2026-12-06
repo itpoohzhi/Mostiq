@@ -3,6 +3,7 @@ import type { MentionInteraction, ThreadMessage } from '../api';
 import { buildGroupedFeed, type GroupedFeedItem, type SelfState } from '../lib/feedGrouping';
 import { useAutoLoadTop } from '../hooks/useAutoLoadTop';
 import { useScrollAnchor } from '../hooks/useScrollAnchor';
+import { useStickToBottom } from '../hooks/useStickToBottom';
 import { JumpToBottomPill } from './feed/FeedExtras';
 import { MessageBubble } from './feed/MessageBubble';
 import { PostRowMenu } from './feed/PostRowMenu';
@@ -95,7 +96,19 @@ export default function MessageFeed({
     if (frame === null) checkPosition();
     return () => { if (frame !== null) cancelAnimationFrame(frame); };
   }, [checkPosition, threadId, items.length, totalSize, highlightMessageId, scrollNonce]);
-  const showJumpToBottom = (!scrollAnchor.atBottom || Boolean(hasMoreAfter)) && items.length > 0;
+  // Автоскролл всех лент чата: pinned прилипает к низу на SSE-append и росте высоты, иначе копит «N новых».
+  const stick = useStickToBottom({ scrollRef, totalSize, itemCount: items.length, resetKey: threadId, focusPostId: highlightMessageId, scrollNonce });
+  const { onAppend } = stick;
+  const appendBaseRef = useRef<{ key: string; ids: Set<string>; lastTs: number }>({ key: '', ids: new Set(), lastTs: 0 });
+  useEffect(() => {
+    const key = `${threadId ?? ''}|${highlightMessageId ?? ''}`, prev = appendBaseRef.current;
+    if (prev.key === key && prev.ids.size > 0) {
+      const fresh = messages.filter((m) => !prev.ids.has(m.id) && m.ts >= prev.lastTs);
+      if (fresh.length > 0) onAppend(fresh.length, { own: fresh.some((m) => m.is_me === true || Boolean(meUserId && m.user_id === meUserId)) });
+    }
+    appendBaseRef.current = { key, ids: new Set(messages.map((m) => m.id)), lastTs: messages.at(-1)?.ts ?? 0 };
+  }, [messages, threadId, highlightMessageId, meUserId, onAppend]);
+  const showJumpToBottom = (!scrollAnchor.atBottom || stick.unreadCount > 0 || Boolean(hasMoreAfter)) && items.length > 0;
   const { undo, emitUndo, triggerUndo } = useLocalUndo(onUndoNotice);
   useEffect(() => { setJumpTargetId(null); setReactionPickerPostId(null); }, [threadId, highlightMessageId, scrollNonce]);
   const handleJump = useCallback((targetId: string) => {
@@ -109,7 +122,7 @@ export default function MessageFeed({
   }, [onOpenReactionPicker]);
   const activeHighlightId = jumpTargetId ?? highlightMessageId;
   return (
-    <div ref={scrollRef} className="feed-scroll" aria-label="Лента сообщений" data-testid="message-feed-scroll" onScroll={() => { stickyDay.onScroll(); scrollAnchor.handleScroll(); }}>
+    <div ref={scrollRef} className="feed-scroll" aria-label="Лента сообщений" data-testid="message-feed-scroll" onScroll={() => { stickyDay.onScroll(); scrollAnchor.handleScroll(); stick.handleScroll(); }}>
       <SelfUnknownBanner meUserId={meUserId} onConnectMm={onConnectMm ?? NOOP} />
       {hasMoreBefore && onLoadMore ? <div ref={sentinelRef} className="feed-top-sentinel" data-testid="feed-top-sentinel" data-total-posts={totalPosts ?? undefined} data-loading={loadingMore ? 'true' : undefined} aria-hidden="true" /> : null}
       {loadingMore ? <div className="feed-top-status" role="status" data-testid="feed-top-loading">Загрузка истории…</div> : null}
@@ -135,7 +148,7 @@ export default function MessageFeed({
         </div>
       )}
       {undo && (<div className="toast" role="status" data-testid="msg-undo-toast" style={UNDO_TOAST_STYLE}><span className="toast__body">{undo.message}</span><button type="button" className="btn-secondary" data-testid="msg-undo-btn" onClick={triggerUndo}>Отменить</button></div>)}
-      <JumpToBottomPill visible={showJumpToBottom} onClick={() => { scrollAnchor.scrollToBottom(); if (hasMoreAfter) onLoadAfter?.(); }} />
+      <JumpToBottomPill visible={showJumpToBottom} unreadCount={stick.unreadCount} onClick={() => { stick.scrollToBottom(); scrollAnchor.scrollToBottom(); if (hasMoreAfter) onLoadAfter?.(); }} />
     </div>
   );
 }

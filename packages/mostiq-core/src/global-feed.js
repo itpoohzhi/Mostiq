@@ -11,6 +11,8 @@ import { clampInt, lower, num, parseJson, preview, str } from './util.js';
 
 export const GLOBAL_FEED_MAX_LIMIT = 200; // тот же потолок, что у ленты канала (listChannelPosts)
 export const GLOBAL_FEED_CHANNEL_TYPES = ['all', 'channels', 'dm'];
+export const GLOBAL_FEED_ORDERS = ['desc', 'asc'];
+const THREAD_TITLE_MAX = 120; // длина заголовка треда в контекстной полосе ответа
 const MAX_SCAN_BATCHES = 20; // защита от полного скана БД, когда почти всё скрыто mute-правилами
 const MAX_SEARCH_LEN = 200;
 
@@ -18,7 +20,7 @@ const hasTable = (db, name) => Boolean(db.prepare("SELECT 1 AS ok FROM sqlite_ma
 const escapeLike = (s) => s.replace(/[\\%_]/g, (ch) => `\\${ch}`);
 
 // Условия WHERE + аргументы: фильтры канала, команды, типа, поиска и keyset-курсора.
-function buildWhere({ teamId, includeMuted, channelType, search, beforeTs, beforeId, channelIds, userIds, excludeChannelIds, excludeUserIds }) {
+function buildWhere({ teamId, includeMuted, channelType, search, beforeTs, beforeId, afterTs = null, afterId = null, channelIds, userIds, excludeChannelIds, excludeUserIds }) {
   const where = ["NOT (p.type LIKE 'system\\_%' ESCAPE '\\')"]; // системные join/leave в ленту не попадают
   const args = [];
   const selected = [];
@@ -46,26 +48,38 @@ function buildWhere({ teamId, includeMuted, channelType, search, beforeTs, befor
     where.push('p.create_at < ?');
     args.push(beforeTs);
   }
+  // after-курсор (догон после разрыва SSE): строго новее (create_at, id).
+  if (afterTs !== null && afterId) {
+    where.push('(p.create_at > ? OR (p.create_at = ? AND p.id > ?))');
+    args.push(afterTs, afterTs, afterId);
+  } else if (afterTs !== null) {
+    where.push('p.create_at > ?');
+    args.push(afterTs);
+  }
   return { sql: where.join(' AND '), args };
 }
 
-function fetchBatch(db, filter, cursor, batch) {
-  const { sql, args } = buildWhere({ ...filter, beforeTs: cursor.ts, beforeId: cursor.id });
+function fetchBatch(db, filter, cursor, batch, forward = false) {
+  const { sql, args } = buildWhere({ ...filter, ...(forward ? { afterTs: cursor.ts, afterId: cursor.id } : { beforeTs: cursor.ts, beforeId: cursor.id }) });
+  const dir = forward ? 'ASC' : 'DESC';
+  // LEFT JOIN (не INNER): у части тредов корневого поста нет в локальной БД — ответ нельзя терять.
   return db.prepare(`
     SELECT p.*, COALESCE(t.reply_count, 0) AS thread_reply_count,
+           t.title AS thread_title_raw, rp.message AS root_message, rp.user_id AS root_user_id,
            c.name AS ch_name, c.display_name AS ch_display_name, c.resolved_display_name AS ch_resolved,
            c.type AS ch_type, c.team_id AS ch_team_id, c.peer_user_id AS ch_peer_user_id
     FROM posts p
     LEFT JOIN channels c ON c.id = p.channel_id
     LEFT JOIN threads t ON t.id = p.thread_id
+    LEFT JOIN posts rp ON rp.id = p.thread_id AND p.thread_id <> p.id
     WHERE ${sql}
-    ORDER BY p.create_at DESC, p.id DESC
+    ORDER BY p.create_at ${dir}, p.id ${dir}
     LIMIT ?
   `).all(...args, batch);
 }
 
 function loadUsers(db, rows) {
-  const ids = [...new Set(rows.map((r) => str(r.user_id)).filter(Boolean))];
+  const ids = [...new Set(rows.flatMap((r) => [str(r.user_id), str(r.root_user_id)]).filter(Boolean))];
   if (!ids.length || !hasTable(db, 'users')) return new Map();
   const marks = ids.map(() => '?').join(',');
   return new Map(db.prepare(`SELECT * FROM users WHERE id IN (${marks})`).all(...ids).map((u) => [str(u.id), u]));
@@ -84,6 +98,20 @@ function channelMeta(db, row, meId, cache) {
   return meta;
 }
 
+// Контекст ответа: заголовок треда (threads.title → текст корня, ≤120) и автор корня.
+function threadContext(p, usersById) {
+  const id = str(p.id);
+  const rootId = resolvePostRootId(p);
+  const title = str(p.thread_title_raw).trim() || preview(p.root_message, THREAD_TITLE_MAX);
+  const rootUser = usersById.get(str(p.root_user_id));
+  const rootAuthor = rootUser ? (userDisplayName(rootUser) || str(rootUser.username)) : '';
+  return {
+    is_reply: Boolean(rootId && rootId !== id),
+    thread_title: title ? title.slice(0, THREAD_TITLE_MAX) : null,
+    root_author: rootAuthor || null,
+  };
+}
+
 function mapFeedPost(p, { usersById, replyMeta, reactionsMap, meId, chMeta }) {
   const uid = str(p.user_id);
   const userRow = usersById.get(uid);
@@ -98,6 +126,7 @@ function mapFeedPost(p, { usersById, replyMeta, reactionsMap, meId, chMeta }) {
     seq: num(p.seq),
     thread_id: str(p.thread_id) || str(p.id),
     root_id: resolvePostRootId(p),
+    ...threadContext(p, usersById),
     channel_id: str(p.channel_id),
     ...chMeta,
     user_id: uid,
@@ -135,7 +164,7 @@ function makeMuteCheck(db, now) {
 }
 
 export function listGlobalFeed(db, {
-  limit = 50, beforeTs = null, beforeId = null, teamId = null, includeMuted = false,
+  limit = 50, beforeTs = null, beforeId = null, afterTs = null, afterId = null, order = 'desc', teamId = null, includeMuted = false,
   channelType = 'all', search = '', meId = null, now = Date.now(), channelIds = [], userIds = [], excludeChannelIds = [], excludeUserIds = [],
 } = {}) {
   const max = clampInt(limit, 1, GLOBAL_FEED_MAX_LIMIT, 50);
@@ -148,11 +177,16 @@ export function listGlobalFeed(db, {
   };
   const isMuted = filter.includeMuted ? () => false : makeMuteCheck(db, now);
   const batch = Math.min(max * 3, 600);
-  let cursor = { ts: beforeTs === null || beforeTs === undefined || beforeTs === '' ? null : num(beforeTs, 0), id: str(beforeId).trim() || null };
+  const isEmpty = (v) => v === null || v === undefined || v === '';
+  const forward = !isEmpty(afterTs); // after-режим: посты строго после курсора, всегда ASC
+  const asc = forward || order === 'asc';
+  let cursor = forward
+    ? { ts: num(afterTs, 0), id: str(afterId).trim() || null }
+    : { ts: isEmpty(beforeTs) ? null : num(beforeTs, 0), id: str(beforeId).trim() || null };
   const kept = [];
   let exhausted = false;
   for (let i = 0; i < MAX_SCAN_BATCHES && kept.length <= max; i += 1) {
-    const raw = fetchBatch(db, filter, cursor, batch);
+    const raw = fetchBatch(db, filter, cursor, batch, forward);
     for (const row of raw) {
       cursor = { ts: num(row.create_at), id: str(row.id) };
       if (!isMuted(row)) kept.push(row);
@@ -165,7 +199,7 @@ export function listGlobalFeed(db, {
   // overflow → курсор по последнему отданному посту; упёрлись в лимит скана → по последнему просмотренному.
   const hasMore = overflow || !exhausted;
   const last = rows[rows.length - 1];
-  const nextCursor = hasMore
+  const nextCursor = hasMore && !forward
     ? (overflow ? { before_ts: num(last.create_at), before_id: str(last.id) } : { before_ts: cursor.ts, before_id: cursor.id })
     : null;
 
@@ -174,5 +208,8 @@ export function listGlobalFeed(db, {
   const reactionsMap = getReactionsByPostIds(db, rows.map((r) => r.id), me);
   const cache = new Map();
   const items = rows.map((p) => mapFeedPost(p, { usersById, replyMeta, reactionsMap, meId: me, chMeta: channelMeta(db, p, me, cache) }));
-  return { items, has_more: hasMore, next_cursor: nextCursor, me_user_id: me || null };
+  // order=asc: выборка по-прежнему идёт от новых к старым (next_cursor = самый старый пост среза), затем разворот.
+  if (asc && !forward) items.reverse();
+  const nextAfter = forward && hasMore ? { after_ts: num(last.create_at), after_id: str(last.id) } : null;
+  return { items, has_more: hasMore, next_cursor: nextCursor, ...(forward ? { next_after: nextAfter } : {}), order: asc ? 'asc' : 'desc', me_user_id: me || null };
 }
