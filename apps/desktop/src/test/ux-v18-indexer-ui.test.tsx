@@ -7,6 +7,7 @@ import type { IndexerStatus, IndexProgressV18 } from '../api/batch2';
 import { useIndexProgress } from '../hooks/useIndexProgress';
 import { IndexerStatusLine, formatAgo } from '../components/settings/IndexerStatusLine';
 import IndexerAndHomeSettings from '../components/settings/IndexerAndHomeSettings';
+import { IndexerPill } from '../components/IndexerPill';
 
 afterEach(() => { cleanup(); delete window.mmApi; });
 
@@ -31,6 +32,31 @@ function Probe({ initial = null }: { initial?: IndexProgressV18 | null }) {
   return <pre data-testid="probe">{JSON.stringify(progress)}</pre>;
 }
 const probe = () => JSON.parse(screen.getByTestId('probe').textContent || 'null') as IndexProgressV18 | null;
+
+describe('IndexerPill: завершение индексации (F-001)', () => {
+  it('показывает 0% и пустую полосу при discovery с 0/0 каналов', () => {
+    const { container } = render(<IndexerPill progress={{
+      phase: 'discovering', mode: 'backfill', done_channels: 0, total_channels: 0, degraded_channels: 0,
+    }} />);
+    expect(screen.getByRole('status').textContent).toBe('Индексация 0/0 · 0%');
+    expect(screen.getByRole('status').textContent).not.toContain('100%');
+    expect(container.querySelector<HTMLElement>('.indexer-pill__fill')?.style.width).toBe('0%');
+  });
+
+  it('не сообщает актуальность начального idle с 0/0 каналов', () => {
+    render(<IndexerPill progress={{ mode: 'idle', done_channels: 0, total_channels: 0, degraded_channels: 0 }} />);
+    expect(screen.getByRole('status').textContent).not.toContain('Индекс актуален');
+  });
+
+  it('показывает 100% при 5/5 без ошибок и актуальность после перехода в idle', () => {
+    const progress = { done_channels: 5, total_channels: 5, degraded_channels: 0 };
+    const { container, rerender } = render(<IndexerPill progress={{ ...progress, mode: 'backfill' }} />);
+    expect(screen.getByRole('status').textContent).toBe('Индексация 5/5 · 100%');
+    expect(container.querySelector<HTMLElement>('.indexer-pill__fill')?.style.width).toBe('100%');
+    rerender(<IndexerPill progress={{ ...progress, mode: 'idle' }} />);
+    expect(screen.getByRole('status').textContent).toContain('Индекс актуален');
+  });
+});
 
 describe('useIndexProgress (UX-v18)', () => {
   it('сохраняет legacy-поля и добавляет mode / degraded / incremental / worker / fts только когда они пришли', () => {

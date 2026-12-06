@@ -29,7 +29,7 @@ export function IndexerPill({ progress }: IndexerPillProps) {
 
   const { phase, mode, done_channels: done, total_channels: total } = progress;
   const degraded = progress.degraded_channels ?? 0;
-  const complete = done === total && degraded === 0;
+  const complete = total > 0 && done >= total && degraded === 0;
   const rawPercent = progress.percent ?? (total > 0 ? done / total * 100 : 0);
   const percent = complete ? 100 : Math.min(99, Math.max(0, Math.round(Number.isFinite(rawPercent) ? rawPercent : 0)));
   const waiting = phase === 'waiting_session';
