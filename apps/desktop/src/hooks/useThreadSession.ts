@@ -4,7 +4,8 @@ import { refreshCrtProjection } from '../api/batch2';
 import { useSearchState } from './useSearchState';
 import { getActiveTeamIdSnapshot, subscribeActiveTeam } from '../lib/activeTeam';
 import { parseNavigateChannelEvent, parseNavigateEvent } from '../lib/navTarget';
-import { clearThreadUnreadInList, markThreadViewedRequest } from '../lib/threadView';
+import { markThreadViewedRequest } from '../lib/threadView';
+import { createViewedGuard } from './viewedGuard';
 import { EMPTY_CRT, buildThreadsInboxPath, formatCrtStatus, mergeMessagesUnique, mergePassport, parseThreadsPage, type CrtMeta, type NavMode, type ThreadsViewMode } from './threadSessionHelpers';
 
 export type { NavMode, ThreadsViewMode };
@@ -86,14 +87,16 @@ function useInboxAndThread(tab: TabKey, threadsMode: ThreadsViewMode, crtTab: 'a
   const [target, setTarget] = useState<{ messageId: string | null; nonce: number }>({ messageId: null, nonce: 0 });
   const autoEnrichedRef = useRef<Set<string>>(new Set());
   const selectedIdRef = useRef<string | null>(null); selectedIdRef.current = selectedId;
+  const viewedGuard = useRef(createViewedGuard()).current; // in-flight GET /inbox не воскрешает unread просмотренного (RC-4)
 
   useEffect(() => {
-    let alive = true;
+    let alive = true; const reqSeq = viewedGuard.nextRequest();
     const applyList = (list: ThreadSummary[], meta: CrtMeta) => {
       if (!alive) return;
-      setError(null); setThreads(list); setCrtMeta(meta);
+      setError(null); setThreads(viewedGuard.apply(list, reqSeq)); setCrtMeta(meta);
       setSelectedId((prev) => {
-        if (prev && (list.some((item) => item.id === prev) || pinnedThreadIdRef.current === prev)) return prev;
+        // В «Непрочитанных» просмотренный тред пропадает из списка — не уводим выбор от читаемого треда.
+        if (prev && (list.some((item) => item.id === prev) || pinnedThreadIdRef.current === prev || (tab === 'threads' && crtTab === 'unreads'))) return prev;
         const first = list[0];
         if (first) setTarget((t) => ({ messageId: first.focus_post_id ?? first.target_message_id ?? null, nonce: t.nonce + 1 }));
         return first?.id ?? null;
@@ -113,8 +116,8 @@ function useInboxAndThread(tab: TabKey, threadsMode: ThreadsViewMode, crtTab: 'a
     try {
       const byCursor = threadsMode === 'crt' && Boolean(crtMeta.nextCursor);
       const path = buildThreadsInboxPath({ mode: threadsMode, crtTab, teamId: activeTeamId, cursor: byCursor ? crtMeta.nextCursor : null, offset: threads.length, limit: byCursor ? 200 : 500 });
-      const parsed = parseThreadsPage(await apiFetch<unknown>(path), threadsMode);
-      setThreads((prev) => { const seen = new Set(prev.map((t) => t.id)); return [...prev, ...parsed.threads.filter((t) => t.id && !seen.has(t.id))]; });
+      const seq = viewedGuard.nextRequest(), parsed = parseThreadsPage(await apiFetch<unknown>(path), threadsMode);
+      setThreads((prev) => { const seen = new Set(prev.map((t) => t.id)); return [...prev, ...viewedGuard.apply(parsed.threads.filter((t) => t.id && !seen.has(t.id)), seq)]; });
       setCrtMeta(parsed.meta);
     } catch (err) { setError(String(err)); } finally { setThreadsLoadingMore(false); }
   }, [tab, threadsMode, crtTab, activeTeamId, threads.length, threadsLoadingMore, crtMeta.hasMore, crtMeta.nextCursor]);
@@ -144,7 +147,7 @@ function useInboxAndThread(tab: TabKey, threadsMode: ThreadsViewMode, crtTab: 'a
     return () => { alive = false; };
   }, [selectedId, reloadKey, threadReloadKey, autoEnrichEnabled, target.messageId, target.nonce]);
 
-  return { threads, threadsRef, setThreads, crtMeta, setCrtMeta, threadsLoadingMore, loadMoreThreads, selectedId, setSelectedId, selectedIdRef, detail, setDetail, passport, setPassport, target, setTarget };
+  return { viewedGuard, threads, threadsRef, setThreads, crtMeta, setCrtMeta, threadsLoadingMore, loadMoreThreads, selectedId, setSelectedId, selectedIdRef, detail, setDetail, passport, setPassport, target, setTarget };
 }
 
 function useSessionActions(data: ReturnType<typeof useInboxAndThread>, setNotifications: Setter<NotificationItem[]>, setNotice: Setter<string | null>, setError: Setter<string | null>, setReloadKey: Setter<number>, setThreadsMode: Setter<ThreadsViewMode>) {
@@ -201,9 +204,10 @@ function useSessionActions(data: ReturnType<typeof useInboxAndThread>, setNotifi
   return { enriching, loadingMore, crtRefreshing, savePassport, enrich, triage, dismissNotification, refreshCrt, loadMoreMessages, loadAfterMessages };
 }
 
+// UX-v19 REQ-06: вкладка по умолчанию «@Упоминания», тумблер CRT выключен (all_threads, aria-pressed=false).
 export function useThreadSession(onOpenSearch?: () => void, options?: ThreadSessionOptions) {
   const activeTeamId = useSyncExternalStore(subscribeActiveTeam, getActiveTeamIdSnapshot, () => '');
-  const [tab, setTab] = useState<TabKey>('needs_reply'), [threadsMode, setThreadsMode] = useState<ThreadsViewMode>('crt'), [crtTab, setCrtTab] = useState<'all' | 'unreads' | 'favorites'>('all'), [navMode, setNavMode] = useState<NavMode>('inbox');
+  const [tab, setTab] = useState<TabKey>('mentions'), [threadsMode, setThreadsMode] = useState<ThreadsViewMode>('all_threads'), [crtTab, setCrtTab] = useState<'all' | 'unreads' | 'favorites'>('all'), [navMode, setNavMode] = useState<NavMode>('inbox');
   const [cameFromSearch, setCameFromSearch] = useState(false), [notice, setNotice] = useState<string | null>(null), [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0), [threadReloadKey, setThreadReloadKey] = useState(0);
   const optionsRef = useRef(options); optionsRef.current = options;
@@ -218,8 +222,9 @@ export function useThreadSession(onOpenSearch?: () => void, options?: ThreadSess
   const markViewed = useCallback((threadId: string) => {
     const t = data.threadsRef.current.find((x) => x.id === threadId);
     if (((t?.unread_count ?? t?.unread ?? 0) as number) > 0) data.setCrtMeta((m) => (m.unreadTotal == null ? m : { ...m, unreadTotal: Math.max(0, m.unreadTotal - 1) }));
-    data.setThreads((prev) => clearThreadUnreadInList(prev, threadId));
-    void markThreadViewedRequest(threadId).catch(() => {});
+    data.viewedGuard.markThread(threadId, t?.channel_id, Boolean(t?.is_dm)); // ЛС: гасим все треды канала (RC-1)
+    data.setThreads((prev) => data.viewedGuard.apply(prev, 0));
+    void markThreadViewedRequest(threadId).then(() => data.viewedGuard.settle(threadId), () => data.viewedGuard.drop(threadId));
   }, [data.setThreads]);
   navToThreadRef.current = (threadId: string, postId?: string | null) => { pinnedThreadIdRef.current = threadId; setTab('threads'); setCrtTab('all'); setNavMode('inbox'); setCameFromSearch(false); optionsRef.current?.onExternalNavigateThread?.(); markViewed(threadId); data.setSelectedId(threadId); data.setTarget((t) => ({ messageId: postId ?? null, nonce: t.nonce + 1 })); };
   const setTabManual = useCallback((next: TabKey) => { pinnedThreadIdRef.current = null; setTab(next); }, []);

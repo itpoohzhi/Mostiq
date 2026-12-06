@@ -53,7 +53,7 @@
 
 .feed-unread-divider__line { flex: 1; height: 1px; background: currentColor; opacity: 0.4; }
 
-.feed-jump-bottom { position: sticky; bottom: var(--space-3); align-self: center; margin: var(--space-2) auto 0; padding: 6px var(--space-3); border-radius: 999px; border: 1px solid var(--border-subtle); background: var(--surface-raised); color: var(--text-primary); font-size: 12px; font-weight: 600; box-shadow: var(--shadow-card); cursor: pointer; z-index: 6; }
+.feed-jump-bottom { display: block; width: max-content; max-width: 100%; position: sticky; bottom: var(--space-3); align-self: center; margin: var(--space-2) auto 0; padding: 6px var(--space-3); border-radius: 999px; border: 1px solid var(--border-subtle); background: var(--surface-raised); color: var(--text-primary); font-size: 12px; font-weight: 600; box-shadow: var(--shadow-card); cursor: pointer; z-index: 6; }
 
 .msg-hover-actions {
   position: absolute;

@@ -4,6 +4,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createHandlers, matchRoute } from './api.js';
+import { createReadStateHandlers } from './api-read-state.js';
 import { createIndexerService } from './indexer.js';
 import { bootIndexer } from './indexer-boot.js';
 import { createLlmClient } from './llm.js';
@@ -19,11 +20,13 @@ const SSE_PATHS = new Set(['/events/stream', '/api/v1/events/stream']);
 const MAX_BODY_BYTES = 1024 * 1024;
 const LOOPBACK_HOSTS = ['127.0.0.1', 'localhost', '::1'];
 
+// Паритет с apps/desktop/src/api/client.ts (SSE_EVENT_TYPES): тот же набор и порядок; проверяет sse-event-types.test.ts.
 export const SSE_EVENT_TYPES = [
-  'index.progress', 'mm.synced', 'mm.session.updated', 'hello', 'search.visited', 'passport.updated', 'passport.enriched',
-  'triage.updated', 'mute.created', 'mute.undone', 'settings.updated', 'notification.created', 'notification.action',
-  'posts.created', 'thread_updated', 'reaction.updated', 'channel_viewed', 'mm.realtime.status', 'llm.status',
-  'indexer.status', 'chat.updated',
+  'hello', 'search.visited', 'passport.updated', 'passport.enriched', 'triage.updated',
+  'mute.created', 'mute.undone', 'settings.updated', 'ui.settings.updated', 'ui.workspace.updated',
+  'notification.created', 'notification.action', 'posts.created', 'thread_updated', 'threads.updated', 'channels.updated',
+  'reaction.updated', 'channel_viewed', 'mm.realtime.status', 'mm.session.updated', 'mm.synced', 'core.ready',
+  'crt.updated', 'crt.refreshed', 'llm.status', 'indexer.status', 'index.progress', 'chat.updated',
 ];
 
 export function isAuthorized(req, token) {
@@ -199,7 +202,7 @@ export function createCoreServer({
     mmSendFetch, llmModelsFetch, fetchImpl, mmRealtime, indexer,
   };
   deps.llmMonitor = llmMonitor || getLlmMonitor(deps);
-  const handlers = createHandlers(deps);
+  const handlers = { ...createHandlers(deps), ...createReadStateHandlers(deps) }; // watermark-прочтение (UX-v19 REQ-05)
   handlers.health = wrapHealthHandler(handlers.health, deps);
   const server = http.createServer((req, res) => {
     handleRequest(req, res, { handlers, token, clients, deps }).catch((err) => {

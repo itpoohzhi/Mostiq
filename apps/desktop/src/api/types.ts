@@ -1,21 +1,26 @@
 import type { MessageLayout, UiTheme, UiThemeInput } from '../theme';
-export type TabKey = 'needs_reply' | 'mentions' | 'active' | 'pinned' | 'muted' | 'threads';
+export type TabKey = 'threads' | 'mentions' | 'active' | 'pinned';
+export type UiTabKey = TabKey;
+export type InboxBackendTab = TabKey | 'needs_reply' | 'muted';
+export type ThreadsMode = 'all_threads' | 'crt';
 export const TABS: { key: TabKey; label: string }[] = [
-  { key: 'needs_reply', label: 'Нужен ответ' },
+  { key: 'threads', label: 'Треды' },
   { key: 'mentions', label: '@Упоминания' },
   { key: 'active', label: 'Активные' },
   { key: 'pinned', label: 'Закреплённые' },
-  { key: 'muted', label: 'Замьюченные' },
-  { key: 'threads', label: 'Треды' },
 ];
+export { DEFAULT_UI_TAB, normalizeUiTab } from '../components/nav/navTabsModel';
 export interface RequestOptions { method?: string; body?: unknown; signal?: AbortSignal }
+
 export interface CoreStatus {
   state: 'starting' | 'ready' | 'stopped' | 'error'; port: number; pid: number | null; dataDir: string; restarts: number;
 }
+
 export interface CoreEvent {
   type: string; thread_id?: string; channel_id?: string; post_id?: string;
   title?: string; body?: string; priority?: 'low' | 'normal' | 'high'; scope?: string; settings?: unknown; rev?: number;
 }
+
 export interface MmBridge {
   request<T>(path: string, init?: RequestOptions): Promise<T>;
   requestBinary?: (path: string) => Promise<{ ok?: boolean; contentType?: string; base64?: string }>;
@@ -24,6 +29,7 @@ export interface MmBridge {
   toast?(payload: { title: string; body: string }): Promise<void> | void;
   mmReaction?(payload: { postId: string; emojiName: string; action: 'add' | 'remove' }): Promise<{ ok: boolean; reactions?: PostReactionSummary[]; cancelled?: boolean; error?: string; code?: string }>;
 }
+
 export interface ChannelSummary {
   id: string;
   team_id?: string;
@@ -40,6 +46,7 @@ export interface ChannelSummary {
   unread_count: number;
   last_post_at?: number;
 }
+
 export interface ChannelCategory {
   id: string;
   team_id?: string;
@@ -51,6 +58,7 @@ export interface ChannelCategory {
 }
 
 export interface PostReactionSummary { emoji_name: string; count: number; me: boolean; users?: string[]; first_at?: number; }
+
 export interface ThreadSummary {
   peer_user_id?: string | null; peer_name?: string | null; author_id?: string | null;
   passport_title?: string | null; subject?: string | null; title_locked?: boolean | number;
@@ -63,7 +71,6 @@ export interface ThreadSummary {
   last_is_me?: boolean; focus_post_id?: string | null; target_message_id?: string | null; mentions_count?: number;
   needs_reply?: boolean; needs_reply_code?: string | null; needs_reply_reason?: string | null;
 }
-
 /** Локальный справочник пользователей из SQLite `users` (GET /api/v1/users, 0 вызовов к MM). */
 export interface DirectoryUser {
   id: string;
@@ -176,7 +183,6 @@ export interface ThreadDetail {
 }
 
 export type ThreadView = ThreadDetail;
-
 /** Единый DTO контекста интерактива @упоминаний (AD-005): <=5 параметров у компонентов фида. */
 export interface MentionInteraction {
   /** Кэш локального справочника пользователей (useUsersDirectory). */
@@ -194,7 +200,6 @@ export interface MentionInteraction {
   /** Переход в тред по ссылке /pl/<postId> с безопасным внешним fallback. */
   onOpenPostLink?: (postId: string, externalUrl: string) => void;
 }
-
 export interface SearchHit {
   thread_id: string;
   thread_title: string;
@@ -209,7 +214,6 @@ export interface SearchHit {
   override_icon_url?: string | null; hydrate_state?: string | null; reply_count?: number | null;
   matches_count?: number; context?: string; context_ranges?: Array<[number, number]>;
 }
-
 export interface SearchVisited {
   thread_id: string;
   message_id?: string;
@@ -217,9 +221,7 @@ export interface SearchVisited {
   visit_count: number;
   last_query: string;
 }
-
 export type MuteScope = 'thread' | 'channel' | 'user' | 'keyword';
-
 export interface MuteRule {
   id: string;
   scope: MuteScope;
@@ -228,7 +230,6 @@ export interface MuteRule {
   reason?: string;
   audit_id?: string;
 }
-
 export interface DecisionTraceStep {
   step: string;
   rule_id?: string | null;
@@ -236,7 +237,6 @@ export interface DecisionTraceStep {
   matched?: boolean;
   detail?: string;
 }
-
 export interface ExplainResult {
   thread_id: string;
   decision: string;
@@ -244,14 +244,12 @@ export interface ExplainResult {
   audit_id?: string | null;
   trace: DecisionTraceStep[];
 }
-
 export interface ReplayResult {
   dry_run: boolean;
   affected: number;
   muted: number; restored: number;
   samples: { thread_id: string; title: string; decision: string }[];
 }
-
 export interface ChannelNotificationSetting {
   channel_id: string;
   channel_name?: string;
@@ -259,14 +257,11 @@ export interface ChannelNotificationSetting {
   mentions_only?: boolean;
   alert_level?: string;
 }
-
 export interface NotificationSettings {
   enabled: boolean; channels: ChannelNotificationSetting[]; alert_channels?: string[]; toast_font_size?: number;
 }
-
 export type ReasoningMode = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'auto';
 export type RightPanelTab = 'passport' | 'chat';
-
 export interface WorkspaceSettings {
   left_width: number; right_width: number; right_panel_open: boolean; active_right_tab: RightPanelTab;
 }
@@ -283,7 +278,6 @@ export interface LlmSettingsUpdate {
   provider?: string; model?: string; base_url?: string; enabled?: boolean; timeout_ms?: number;
   reasoning_effort?: ReasoningMode; search_reasoning_effort?: ReasoningMode | null; token?: string;
 }
-
 export type { MessageLayout, UiTheme, UiThemeInput };
 export * from "./appearanceTypes";
 export * from "./chatTypes";
@@ -294,7 +288,6 @@ export interface NotificationItem {
   id: string; thread_id: string; title: string; body: string; priority: 'low' | 'normal' | 'high';
 }
 export interface ExternalOpenResponse { ok: boolean; error_code?: string }
-
 declare global {
   interface Window {
     mmApi?: MmBridge;

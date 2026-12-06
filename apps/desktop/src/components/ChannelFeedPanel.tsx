@@ -3,6 +3,7 @@ import type { ChannelSummary, MentionInteraction } from '../api/types';
 import type { MmSendResult } from '../api/realtimeTypes';
 import { resolvePostContext } from '../api/channelFeed';
 import { useChannelFeed } from '../hooks/useChannelFeed';
+import { useMarkViewed } from '../hooks/useMarkViewed';
 import { resolveBotIdentity } from '../lib/botIdentity';
 import { displayChannelLabel } from '../lib/displayLabel';
 import { CompactMarkdown } from './feed/CompactMarkdown';
@@ -53,6 +54,8 @@ export function ChannelFeedPanel({
   peerName = null,
 }: ChannelFeedPanelProps) {
   const feed = useChannelFeed(channel.id, aroundPostId);
+  const { viewChannel } = useMarkViewed();
+  useEffect(() => { void viewChannel(channel.id); }, [channel.id, viewChannel]); // один POST на визит канала/ЛС (дедуп в readState)
   const [draft, setDraft] = useState('');
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {

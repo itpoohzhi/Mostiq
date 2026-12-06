@@ -35,12 +35,13 @@ export interface ThreadsPathArgs {
   limit?: number;
 }
 
-/** REQ-08/AD-002: UI всегда просит tab=threads; режим all_threads → source=local (обход CRT). */
+/** REQ-08/AD-002: UI всегда просит tab=threads; режим all_threads → source=local (обход CRT).
+ *  UX-v19 REQ-06: crt_tab (Все/Непрочитанные/Избранные) работает в ОБОИХ режимах: source=local&crt_tab=… */
 export function buildThreadsInboxPath({ mode, crtTab = 'all', teamId, cursor, offset, limit }: ThreadsPathArgs): string {
   const q = new URLSearchParams({ tab: 'threads' });
   if (mode === 'all_threads') q.set('source', 'local');
   if (teamId) q.set('team_id', teamId);
-  if (mode === 'crt' && crtTab !== 'all') q.set('crt_tab', crtTab);
+  if (crtTab !== 'all') q.set('crt_tab', crtTab);
   if (mode === 'crt' && cursor) q.set('cursor', cursor);
   else if (offset != null) q.set('offset', String(offset));
   if (limit != null) q.set('limit', String(limit));

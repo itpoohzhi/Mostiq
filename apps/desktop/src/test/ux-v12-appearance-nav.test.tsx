@@ -169,7 +169,7 @@ describe('REQ-10: parseNavigateChannelEvent и анти-гонка useThreadSess
     window.mmApi = {
       request: vi.fn(async (path: string) => {
         if (path.startsWith('/inbox')) {
-          return { threads: [{ id: 'th-default', title: 'Обычный тред' }], total: 1, has_more: false };
+          return { threads: [{ id: 'th-default', title: 'Обычный тред' }], total: 1, has_more: false, generated_at: 1 };
         }
         if (path.startsWith('/threads/')) {
           const id = path.split('/')[2].split('?')[0];

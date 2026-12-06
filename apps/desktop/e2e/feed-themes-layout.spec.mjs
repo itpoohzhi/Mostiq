@@ -181,7 +181,13 @@ export async function runFeedThemesLayoutSpec(page, options = {}) {
       if ((await page.locator('[data-testid="sticky-passport"]').count()) !== 0) {
         throw new Error('StickyPassport must not render');
       }
-      if (i === 0) await checkCenterSearchAndPassport(page);
+      if (i === 0) {
+        const mentions = page.getByTestId('nav-tab-mentions');
+        if (await mentions.getAttribute('aria-selected') !== 'true') throw new Error('UX-v19: mentions must be the default inbox tab');
+        const removed = await page.locator('[data-testid="nav-tab-needs_reply"], [data-testid="nav-tab-muted"]').count();
+        if (removed) throw new Error('UX-v19: removed inbox tabs must not render');
+        await checkCenterSearchAndPassport(page);
+      }
       const assertUxDensityAndLayout = async (p, label) => {
         const err = await p.evaluate((lbl) => {
           if (document.querySelector('section.notifications, [data-testid="notification-toast"]')) return `${lbl}: unexpected notification`;

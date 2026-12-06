@@ -19,9 +19,18 @@ export function clampToastFontSize(value) {
   return Math.min(MAX_TOAST_FONT_SIZE, Math.max(MIN_TOAST_FONT_SIZE, Math.round(n)));
 }
 
-export function computeToastHeight(fontSize = DEFAULT_TOAST_FONT_SIZE, { hasAttachments = false } = {}) {
-  const fs = clampToastFontSize(fontSize);
-  return 144 + Math.ceil(fs * 4.05) + (hasAttachments ? 18 : 0);
+// Размеры совпадают с CSS: отступы, бейдж, двухстрочный заголовок, мета, тело и футер.
+export const TOAST_GEOMETRY = Object.freeze({
+  padding: 24, left: 18, border: 4, right: CLOSE_PAD_RIGHT + CLOSE_SIZE + 8, avatar: 32,
+  top: 18, headerGap: 4, row: 20, rowGap: 3, bodyGap: 6, footer: 20, attachment: 18,
+  titleLineHeight: 1.25, bodyLineHeight: 1.35,
+});
+export function computeToastHeight(fontSize = DEFAULT_TOAST_FONT_SIZE, { hasAttachments = false, hasChannel = false, hasThread = false } = {}) {
+  const fs = clampToastFontSize(fontSize), g = TOAST_GEOMETRY;
+  const rows = Number(hasChannel) + Number(hasThread);
+  return g.padding + g.top + Math.max(g.avatar, Math.ceil(fs * g.titleLineHeight * 2)) + g.headerGap
+    + (rows ? rows * g.row + (rows - 1) * g.rowGap + g.bodyGap : 0)
+    + Math.ceil(fs * g.bodyLineHeight * 3) + g.footer + (hasAttachments ? g.attachment : 0);
 }
 
 export const TOAST_HEIGHT = computeToastHeight(DEFAULT_TOAST_FONT_SIZE);
@@ -33,21 +42,19 @@ export function computeToastLayout(opts = {}) {
   const fs = clampToastFontSize(opts?.fontSize);
   const height = Number.isFinite(Number(opts?.height)) && Number(opts.height) > 0
     ? Number(opts.height)
-    : computeToastHeight(fs, { hasAttachments: Boolean(opts?.hasAttachments) });
+    : computeToastHeight(fs, { hasAttachments: Boolean(opts?.hasAttachments), hasChannel: Boolean(opts?.hasChannel), hasThread: Boolean(opts?.hasThread) });
   const closeRect = {
     x: Math.max(0, width - CLOSE_PAD_RIGHT - CLOSE_SIZE),
     y: CLOSE_PAD_TOP,
     width: CLOSE_SIZE,
     height: CLOSE_SIZE,
   };
-  const headerHeight = 34;
-  const navHeight = 24;
-  const navY = 12 + 16 + 34 + 6;
+  const headerHeight = Math.max(TOAST_GEOMETRY.avatar, Math.ceil(fs * TOAST_GEOMETRY.titleLineHeight * 2));
+  const navHeight = TOAST_GEOMETRY.row;
+  const navY = TOAST_GEOMETRY.padding / 2 + TOAST_GEOMETRY.top + headerHeight + TOAST_GEOMETRY.headerGap;
   let channelRect = null;
   if (opts?.hasChannel) {
-    const len = Math.max(0, Number(opts.channelTextLen) || 0);
-    const pillW = Math.min(168, Math.max(76, Math.round(len * (fs * 0.56) + 22)));
-    channelRect = { x: 18, y: navY, width: pillW, height: navHeight };
+    channelRect = { x: TOAST_GEOMETRY.left, y: navY, width: Math.max(0, width - TOAST_GEOMETRY.left - TOAST_GEOMETRY.right), height: navHeight };
   }
   return {
     width,

@@ -10,6 +10,20 @@ import { boolInt, clampInt, fail, newId, num, str } from './util.js';
 export const MAX_CRT_ENTRIES = 20_000;
 export const CRT_SNAPSHOT_TTL_MS = 10 * 60 * 1000;
 
+// RC-3: серверные unread принимаем только для активности новее local_read_at (строки, треда или канала).
+const READ_WM = `MAX(mm_crt_threads.local_read_at,
+  COALESCE((SELECT t.local_read_at FROM threads t WHERE t.id = mm_crt_threads.thread_id), 0),
+  COALESCE((SELECT c.local_read_at FROM channels c WHERE c.id = mm_crt_threads.channel_id), 0))`;
+const FRESH = `(${READ_WM} = 0 OR MAX(excluded.last_reply_at, excluded.last_post_at, excluded.activity_at) > ${READ_WM})`;
+
+// Новые строки (INSERT без конфликта) тоже не воскрешают unread у уже прочитанных треда/канала.
+const OWN_WM = `MAX(local_read_at, COALESCE((SELECT t.local_read_at FROM threads t WHERE t.id = mm_crt_threads.thread_id), 0), COALESCE((SELECT c.local_read_at FROM channels c WHERE c.id = mm_crt_threads.channel_id), 0))`;
+const CRT_INSERT_GUARD_SQL = `
+UPDATE mm_crt_threads SET unread = 0, unread_replies = 0, unread_mentions = 0, local_read_at = ${OWN_WM}
+WHERE projection_seq = ? AND (unread_replies > 0 OR unread_mentions > 0)
+  AND ${OWN_WM} > 0 AND MAX(last_reply_at, last_post_at, activity_at) <= ${OWN_WM}
+`;
+
 const CRT_UPSERT_SQL = `
 INSERT INTO mm_crt_threads (
   thread_id, team_id, channel_id, root_post_id, reply_count,
@@ -25,9 +39,10 @@ ON CONFLICT(thread_id) DO UPDATE SET
   last_reply_at = excluded.last_reply_at,
   last_post_at = excluded.last_post_at,
   activity_at = excluded.last_post_at,
-  unread = excluded.unread_replies + excluded.unread_mentions,
-  unread_replies = excluded.unread_replies,
-  unread_mentions = excluded.unread_mentions,
+  unread = CASE WHEN ${FRESH} THEN excluded.unread_replies + excluded.unread_mentions ELSE 0 END,
+  unread_replies = CASE WHEN ${FRESH} THEN excluded.unread_replies ELSE 0 END,
+  unread_mentions = CASE WHEN ${FRESH} THEN excluded.unread_mentions ELSE 0 END,
+  local_read_at = MAX(mm_crt_threads.local_read_at, excluded.local_read_at),
   projection_seq = excluded.projection_seq,
   updated_at = excluded.updated_at
 `;
@@ -113,6 +128,7 @@ export function materializeCrtThreads(db, items, { posts = [], channels = [], te
         row.unread, row.unread_replies, row.unread_mentions, seq, at,
       );
     }
+    db.prepare(CRT_INSERT_GUARD_SQL).run(seq);
     db.prepare(`
       DELETE FROM mm_crt_threads
       WHERE thread_id NOT IN (
@@ -246,10 +262,12 @@ export function queryCrtThreadsPage(db, {
   };
 }
 
-export function markCrtThreadViewed(db, threadId) {
+export function markCrtThreadViewed(db, threadId, now = Date.now()) {
   const id = str(threadId).trim();
   if (!id || !db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mm_crt_threads'").get()) return false;
-  return num(db.prepare('UPDATE mm_crt_threads SET unread = 0, unread_replies = 0, unread_mentions = 0 WHERE thread_id = ? AND (unread <> 0 OR unread_replies <> 0 OR unread_mentions <> 0)').run(id)?.changes, 0) > 0;
+  const wasUnread = Boolean(db.prepare('SELECT 1 FROM mm_crt_threads WHERE thread_id = ? AND (unread <> 0 OR unread_replies <> 0 OR unread_mentions <> 0)').get(id));
+  db.prepare('UPDATE mm_crt_threads SET unread = 0, unread_replies = 0, unread_mentions = 0, local_read_at = MAX(local_read_at, last_reply_at, last_post_at, ?) WHERE thread_id = ?').run(Math.trunc(num(now, Date.now())), id);
+  return wasUnread;
 }
 
 export function syncCrtFollow(db, threadId, flag, now) {

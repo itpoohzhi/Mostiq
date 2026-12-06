@@ -1,5 +1,6 @@
 import { apiFetch } from './client';
 import type { SearchHit, SearchVisited } from './types';
+import type { SearchHitExtra, SearchLlmError, SearchLlmMode, SearchMessagesResult } from './searchTypes';
 import { isRawTechnicalId } from '../lib/displayLabel';
 
 function list<T>(payload: unknown, keys: string[]): T[] {
@@ -11,28 +12,9 @@ function list<T>(payload: unknown, keys: string[]): T[] {
   return [];
 }
 
-/** Структурная причина отказа LLM-ассистента (REQ-03): code — LLM_NO_TOKEN, LLM_AUTH, LLM_TIMEOUT… */
-export interface SearchLlmError { code: string; message: string }
-
-/** Аддитивные поля хита ядра UX-v18 (все опциональны ради старых ответов). */
-export interface SearchHitExtra {
-  is_root?: boolean;
-  match_kind?: 'phrase' | 'all_terms' | 'expanded' | string;
-  author_initial?: string | null;
-}
-
-export interface SearchMessagesResult {
-  hits: Array<SearchHit & SearchHitExtra>;
-  llm_answer: string | null;
-  llm_status?: string;
-  llm_error?: SearchLlmError | null;
-  expanded_query?: string | null;
-  llm_model?: string | null;
-  llm_fast_mode?: boolean;
-  llm_latency_ms?: number;
-  partial_results?: boolean;
-  search_aborted_reason?: string | null;
-}
+export type {
+  SearchLlmError, SearchHitExtra, SearchMessagesResult, SearchHitV19, SearchResponseV19, SearchLlmMode,
+} from './searchTypes';
 
 type Rec = Record<string, unknown>;
 
@@ -43,6 +25,11 @@ function pickLlmError(value: unknown): SearchLlmError | null {
 }
 
 const nullableStr = (v: unknown): string | null => (typeof v === 'string' ? v : null);
+const LLM_MODES: SearchLlmMode[] = ['fts', 'retrieval', 'assist'];
+const pickMode = (v: unknown): SearchLlmMode | undefined => LLM_MODES.find((m) => m === v);
+const optNum = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+const pickQueries = (v: unknown): string[] | undefined => (
+  Array.isArray(v) ? v.filter((q): q is string => typeof q === 'string' && q.trim().length > 0) : undefined);
 const optBool = (v: unknown): boolean | undefined => (v == null ? undefined : Boolean(v));
 
 /** Имя автора: сырой user_id и технические ID никогда не попадают в `author`. */
@@ -66,6 +53,10 @@ export function mapSearchMatchToHit(group: Rec, match: Rec, index: number): Sear
     is_root: typeof match.is_root === 'boolean' ? match.is_root : undefined,
     match_kind: nullableStr(match.match_kind) ?? undefined,
     author_initial: nullableStr(match.author_initial),
+    user_id: nullableStr(match.user_id)?.trim() || undefined,
+    llm_selected: match.llm_selected === true ? true : undefined,
+    llm_rank: optNum(match.llm_rank),
+    llm_reason: typeof match.llm_reason === 'string' && match.llm_reason.trim() ? match.llm_reason.trim() : undefined,
     thread_id: String(group.thread_id ?? ''),
     thread_title: String(group.title ?? group.thread_id ?? ''),
     message_id: String(match.post_id ?? match.id ?? index),
@@ -119,7 +110,11 @@ export async function searchMessages(
   const llm_error = pickLlmError(record.llm_error);
   const expanded_query = typeof record.expanded_query === 'string' && record.expanded_query ? record.expanded_query : null;
   const llm_model = typeof record.llm_model === 'string' && record.llm_model ? record.llm_model : null;
-  const extra = { llm_answer, llm_status, llm_error, expanded_query, llm_model, llm_fast_mode, llm_latency_ms, partial_results, search_aborted_reason };
+  const extra = {
+    llm_answer, llm_status, llm_error, expanded_query, llm_model, llm_fast_mode, llm_latency_ms, partial_results, search_aborted_reason,
+    llm_mode: pickMode(record.llm_mode), llm_queries: pickQueries(record.llm_queries),
+    llm_candidates_count: optNum(record.llm_candidates_count), llm_selected_count: optNum(record.llm_selected_count),
+  };
   // groups несут контекст канала/автора — они приоритетнее плоского hits ядра UX-v18.
   const direct = Array.isArray(record.groups) && record.groups.length ? [] : list<SearchHit>(raw, ['hits', 'results', 'items']);
   if (direct.length && (direct[0].message_id || direct[0].snippet)) return { hits: direct, ...extra };

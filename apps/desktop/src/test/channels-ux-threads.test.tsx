@@ -41,7 +41,7 @@ describe('NavTabs: «Каналы» на 1-м месте, «Треды» и «П
     fireEvent.click(tabs[1]);
     expect(onToggle).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(tabs[1], { key: 'ArrowRight' });
-    expect(onChange).toHaveBeenCalledWith('needs_reply');
+    expect(onChange).toHaveBeenCalledWith('threads');
     expect(container.querySelectorAll('button button')).toHaveLength(0);
     expect(fetchSpy).not.toHaveBeenCalled();
   });

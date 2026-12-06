@@ -1,9 +1,10 @@
-import { useMemo, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { resolveBotIdentity } from '../../lib/botIdentity';
 import { extractReplyQuote } from '../../lib/replyQuote';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { MentionInteraction } from '../../api/types';
 import { useGlobalFeed } from '../../hooks/useGlobalFeed';
+import { JumpToBottomPill } from './FeedExtras';
 import { MessageBubble } from './MessageBubble';
 import { GlobalFeedFilterBar } from './GlobalFeedFilterBar';
 import { getActiveTeamIdSnapshot, subscribeActiveTeam } from '../../lib/activeTeam';
@@ -30,6 +31,19 @@ export default function GlobalFeedView({ teamId, mmUrl, meUserId, onOpenThread, 
   const activeTeam = useSyncExternalStore(subscribeActiveTeam, getActiveTeamIdSnapshot);
   const feed = useGlobalFeed(teamId ?? activeTeam);
   const scroll = useRef<HTMLDivElement>(null);
+  const [atLatest, setAtLatest] = useState(true);
+  const checkPosition = useCallback(() => {
+    const latest = (scroll.current?.scrollTop ?? 0) <= 48;
+    setAtLatest(latest);
+    feed.setAtTop(latest);
+  }, [feed.setAtTop]);
+  useEffect(() => {
+    const frame = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(checkPosition) : null;
+    if (frame === null) checkPosition();
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(checkPosition) : null;
+    if (scroll.current) observer?.observe(scroll.current);
+    return () => { if (frame !== null) cancelAnimationFrame(frame); observer?.disconnect(); };
+  }, [checkPosition, feed.items.length]);
   const postsById = useMemo(() => new Map(feed.items.map((item) => [item.id, item])), [feed.items]);
   const virtualizer = useVirtualizer({
     count: feed.items.length,
@@ -39,7 +53,8 @@ export default function GlobalFeedView({ teamId, mmUrl, meUserId, onOpenThread, 
     getItemKey: (index) => feed.items[index].id,
   });
   const jumpToNew = () => {
-    scroll.current?.scrollTo({ top: 0 });
+    if (scroll.current) scroll.current.scrollTop = 0;
+    setAtLatest(true);
     feed.setAtTop(true);
     void feed.refresh();
   };
@@ -67,7 +82,7 @@ export default function GlobalFeedView({ teamId, mmUrl, meUserId, onOpenThread, 
       <div
         ref={scroll}
         className="global-feed-scroll"
-        onScroll={(e) => feed.setAtTop(e.currentTarget.scrollTop <= 16)}
+        onScroll={checkPosition}
         aria-busy={feed.loading}
       >
         <div className="global-feed-track" style={{ height: virtualizer.getTotalSize() }}>
@@ -137,6 +152,7 @@ export default function GlobalFeedView({ teamId, mmUrl, meUserId, onOpenThread, 
           </button>
         )}
         {feed.loading && <p role="status">Загрузка…</p>}
+        <JumpToBottomPill visible={!atLatest && feed.items.length > 0} unreadCount={feed.pendingNewCount} direction="up" onClick={jumpToNew} />
       </div>
     </section>
   );

@@ -1,35 +1,26 @@
-// Локальное обнуление счётчика непрочитанных треда (0 запросов в корпоративный MM).
-import { markCrtThreadViewed } from './crt-projection.js';
-import { fail, num, str } from './util.js';
+// Локальное обнуление счётчика непрочитанных треда (0 запросов в корпоративный MM): watermark local_read_at.
+import { markThreadViewed as applyThreadWatermark } from './read-watermark.js';
 
-export function markThreadViewed(db, threadId, { emit } = {}) {
-  const id = str(threadId).trim();
-  if (!id) throw fail(400, 'THREAD_ID_REQUIRED', 'Обязателен thread_id');
-  const row = db.prepare('SELECT id, channel_id, unread_count FROM threads WHERE id = ?').get(id);
-  if (!row) throw fail(404, 'THREAD_NOT_FOUND', `Тред ${id} не найден`);
+export { markChannelViewed } from './read-watermark.js';
 
-  const wasUnread = Math.max(0, num(row.unread_count, 0));
-  const channelId = str(row.channel_id);
-  const ch = channelId ? db.prepare('SELECT team_id FROM channels WHERE id = ?').get(channelId) : null;
-  const teamId = str(ch?.team_id);
-
-  if (wasUnread > 0) {
-    db.prepare('UPDATE threads SET unread_count = 0 WHERE id = ?').run(id);
-  }
-  const crtUpdated = markCrtThreadViewed(db, id);
-
-  if (typeof emit === 'function' && (wasUnread > 0 || crtUpdated)) {
-    const payload = { thread_id: id, channel_id: channelId, team_id: teamId, unread_count: 0 };
+export function markThreadViewed(db, threadId, { emit, upTo = 0, now = Date.now() } = {}) {
+  const res = applyThreadWatermark(db, threadId, { upTo, now });
+  if (typeof emit === 'function' && (res.channel_unread > 0 || res.crt_updated)) {
+    const payload = { thread_id: res.thread_id, channel_id: res.channel_id, team_id: res.team_id, unread_count: 0 };
     emit('thread.updated', payload);
     emit('thread_updated', payload);
+    emit('threads.updated', payload);
+    if (res.is_dm) emit('channels.updated', { channel_id: res.channel_id, team_id: res.team_id });
   }
   return {
     ok: true,
-    thread_id: id,
-    channel_id: channelId,
-    team_id: teamId,
+    thread_id: res.thread_id,
+    channel_id: res.channel_id,
+    team_id: res.team_id,
     unread_count: 0,
-    was_unread: wasUnread,
-    crt_updated: Boolean(crtUpdated),
+    was_unread: res.was_unread,
+    crt_updated: res.crt_updated,
+    is_dm: res.is_dm,
+    local_read_at: res.local_read_at,
   };
 }

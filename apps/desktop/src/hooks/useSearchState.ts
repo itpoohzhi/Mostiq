@@ -31,6 +31,9 @@ export function mergeHits(base: SearchHitItem[], extra: SearchHitItem[]): Search
   return [...base, ...extra.filter((h) => !seen.has(h.message_id))];
 }
 
+/** Ответ — реальный LLM-отбор из БД: режим retrieval и хотя бы один отобранный хит. */
+export const isCurated = (data: SearchMessagesResult): boolean => data.llm_mode === 'retrieval' && (data.llm_selected_count ?? 0) > 0;
+
 /**
  * Двухфазный поиск: мгновенный FTS (llm=0) рендерится сразу, LLM-ассистент (llm=1) приходит отдельным запросом
  * и дополняет ответ/расширенный запрос/дополнительные хиты, не блокируя и не скрывая FTS-результаты.
@@ -42,6 +45,9 @@ export function useSearchState(onOpenSearch: (() => void) | undefined, onNavigat
   const [visitedIds, setVisitedIds] = useState<Record<string, boolean>>({});
   const [fts, setFts] = useState<{ hits: SearchHitItem[]; loading: boolean; error: string | null }>({ hits: [], loading: false, error: null });
   const [extraHits, setExtraHits] = useState<SearchHitItem[]>([]);
+  /** Выдача, отобранная LLM из БД (llm_mode=retrieval): при наличии заменяет FTS-хиты и счётчик. */
+  const [curated, setCurated] = useState<SearchHitItem[] | null>(null);
+  const llmSeqRef = useRef(0);
   const [llm, setLlm] = useState<SearchLlmInfo & { fastMode: boolean }>({ ...OFF, fastMode: false });
   const userChoseRef = useRef(readStoredLlm() !== null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -84,24 +90,30 @@ export function useSearchState(onOpenSearch: (() => void) | undefined, onNavigat
     return () => { alive = false; clearTimeout(timer); controller?.abort(); };
   }, [searchQuery]);
 
-  // Фаза 2: LLM-ассистент отдельным запросом; тоггл мгновенный и не перезапускает FTS.
+  // Фаза 2: LLM-поиск отдельным запросом; тоггл мгновенный и не перезапускает FTS.
+  // retrieval с ≥ 1 отобранным хитом ЗАМЕНЯЕТ выдачу FTS; assist/fallback оставляют FTS (assist добавляет новые хиты).
   useEffect(() => {
     const trimmed = searchQuery.trim();
-    setExtraHits([]);
+    const seq = ++llmSeqRef.current;
+    setExtraHits([]); setCurated(null);
     if (!searchLlm || trimmed.length < 2) { setLlm({ ...OFF, fastMode: false }); return undefined; }
     let alive = true;
+    const current = () => alive && seq === llmSeqRef.current;
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     setLlm({ status: 'loading', fastMode: false });
     const timer = setTimeout(() => {
       const abortTimer = setTimeout(() => controller?.abort(), LLM_CLIENT_TIMEOUT_MS);
       searchFn()(trimmed, { llm: true, signal: controller?.signal }).then((data) => {
-        if (!alive) return;
-        setExtraHits((data.hits ?? []) as SearchHitItem[]);
+        if (!current()) return;
+        const hits = (data.hits ?? []) as SearchHitItem[];
+        if (isCurated(data) && hits.length > 0) { setCurated(hits); setExtraHits([]); } else { setCurated(null); setExtraHits(hits); }
         const status = (data.llm_status as SearchLlmInfo['status'] | undefined) ?? (data.llm_answer ? 'ok' : 'skipped');
         setLlm({ status, answer: data.llm_answer, error: data.llm_error ?? null, expandedQuery: data.expanded_query ?? null,
-          model: data.llm_model ?? null, latencyMs: data.llm_latency_ms ?? null, fastMode: Boolean(data.llm_fast_mode) });
+          model: data.llm_model ?? null, latencyMs: data.llm_latency_ms ?? null, fastMode: Boolean(data.llm_fast_mode),
+          mode: data.llm_mode, queries: data.llm_queries ?? [], candidatesCount: data.llm_candidates_count ?? null,
+          selectedCount: data.llm_selected_count ?? null });
       }).catch((err) => {
-        if (!alive) return;
+        if (!current()) return;
         const timedOut = isAbort(err);
         setLlm({ status: 'fallback', fastMode: false, error: { code: timedOut ? 'LLM_TIMEOUT' : 'LLM_NETWORK', message: timedOut ? '' : String(err) } });
       }).finally(() => clearTimeout(abortTimer));
@@ -117,9 +129,9 @@ export function useSearchState(onOpenSearch: (() => void) | undefined, onNavigat
   }, [onNavigateHit, searchQuery]);
 
   const { fastMode, ...searchLlmInfo } = llm;
-  const hits = extraHits.length ? mergeHits(fts.hits, extraHits) : fts.hits;
+  const hits = curated ?? (extraHits.length ? mergeHits(fts.hits, extraHits) : fts.hits);
   return {
-    searchQuery, setSearchQuery, searchLlm, setSearchLlm, searchHits: hits, searchLlmAnswer: searchLlmInfo.answer ?? null,
+    searchQuery, setSearchQuery, searchLlm, setSearchLlm, searchHits: hits, searchTotalHits: hits.length, searchCurated: curated !== null, searchLlmAnswer: searchLlmInfo.answer ?? null,
     searchLlmInfo, searchFastMode: fastMode, searchLatencyMs: searchLlmInfo.latencyMs ?? null, visitedIds,
     searchLoading: fts.loading, searchError: fts.error, searchFocusSignal, searchInputRef, openSearch, handleSelectHit,
   };

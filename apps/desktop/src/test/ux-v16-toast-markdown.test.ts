@@ -4,9 +4,9 @@ import { replaceToastEmojis, wrapToastEmojiGlyphs } from '../../electron/toast-e
 import { normalizeToastPayload, renderToastHtml } from '../../electron/toast-html.mjs';
 import { renderToastInlineMarkdown, sliceToastText, stripToastMarkdown } from '../../electron/toast-markdown.mjs';
 
-const pill = (html: string) => html.match(/<div class="toast-thread-pill">([\s\S]*?)<\/div>/)?.[1] ?? '';
+const pill = (html: string) => html.match(/<div class="toast-thread-row" data-testid="toast-thread-row">([\s\S]*?)<\/div>/)?.[1] ?? '';
 const text = (html: string) => html.match(/<div class="text">([\s\S]*?)<\/div>/)?.[1] ?? '';
-const title = (html: string) => html.match(/<div class="title">([\s\S]*?)<\/div>/)?.[1] ?? '';
+const title = (html: string) => html.match(/<div class="title" data-testid="toast-title">([\s\S]*?)<\/div>/)?.[1] ?? '';
 
 describe('ux-v16 toast markdown + emoji', () => {
   it('рендерит полный inline-Markdown с :emoji:', () => {

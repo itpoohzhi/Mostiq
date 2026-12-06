@@ -18,31 +18,31 @@ afterEach(() => {
 
 describe('Триаж, Workspace и Side Panel вкладки', () => {
 
-  it('показывает Каналы №1, 6 вкладок inbox (с Треды) и Поиск в NavTabs; TopBar без ThemeQuickToggle; Паспорт справа', async () => {
+  it('показывает Каналы №1, 4 вкладки inbox (Треды первой) и Поиск в NavTabs; TopBar без ThemeQuickToggle; Паспорт справа', async () => {
     const mock = renderApp();
     const navTabs = within(document.querySelector('.tabs') as HTMLElement).getAllByRole('tab');
     expect(navTabs.map((t) => t.textContent)).toEqual([
-      'Лента', 'Каналы', 'Нужен ответ', '@Упоминания', 'Активные', 'Закреплённые', 'Замьюченные', 'Треды', 'Поиск',
+      'Лента', 'Каналы', 'Треды', '@Упоминания', 'Активные', 'Закреплённые', 'Поиск',
     ]);
     expect(navTabs[0].getAttribute('data-testid')).toBe('nav-tab-feed');
     expect(navTabs[0].getAttribute('aria-selected')).toBe('false');
-    expect(screen.getByTestId('nav-tab-needs_reply').getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByTestId('nav-tab-mentions').getAttribute('aria-selected')).toBe('true');
     expect(screen.queryByTestId('theme-quick-toggle')).toBeNull();
     const sidePanel = screen.getByTestId('side-panel');
     const sideTabs = within(sidePanel).getAllByRole('tab');
     expect(sideTabs.map((t) => t.textContent)).toEqual(['Паспорт', 'Чат с моделью']);
     expect(sideTabs[0].getAttribute('aria-selected')).toBe('true');
     expect(screen.queryByTestId('sticky-passport')).toBeNull();
-    fireEvent.click(screen.getByRole('tab', { name: 'Замьюченные' }));
-    await waitFor(() => expect(mock.calls.some((c) => c.path === '/inbox?tab=muted')).toBe(true));
-    expect(screen.getByRole('tab', { name: 'Замьюченные' }).getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(screen.getByRole('tab', { name: 'Закреплённые' }));
+    await waitFor(() => expect(mock.calls.some((c) => c.path === '/inbox?tab=pinned')).toBe(true));
+    expect(screen.getByRole('tab', { name: 'Закреплённые' }).getAttribute('aria-selected')).toBe('true');
   });
 
-  it('вкладка «Треды» шлёт GET /inbox?tab=threads и не фильтрует треды локально', async () => {
+  it('вкладка «Треды» шлёт GET /inbox?tab=threads&source=local (CRT выключен) и не фильтрует треды локально', async () => {
     const mock = renderApp();
     await screen.findByTestId('slim-thread-header');
     fireEvent.click(screen.getByTestId('nav-tab-threads'));
-    await waitFor(() => expect(mock.calls.some((c) => c.method === 'GET' && c.path === '/inbox?tab=threads')).toBe(true));
+    await waitFor(() => expect(mock.calls.some((c) => c.method === 'GET' && c.path === '/inbox?tab=threads&source=local')).toBe(true));
     expect(screen.getByTestId('nav-tab-threads').getAttribute('aria-selected')).toBe('true');
     expect(mock.calls.filter((c) => c.method !== 'GET' && c.path.startsWith('/inbox'))).toHaveLength(0);
   });

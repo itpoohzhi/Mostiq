@@ -1,8 +1,8 @@
 // Real-time клиент Mattermost WebSocket: auth challenge, upsert/delete/viewed, backoff reconnect, catch-up sync.
-import { getMeta } from './db.js';
 import { readSecretFile } from './secret-store.js';
 import { assertSafeMmUrl, getMmSession, syncMmReadOnly } from './mm-session.js';
-import { upsertMmPost, deleteMmPost, markChannelViewed, normalizeMmPost } from './mm-post-upsert.js';
+import { upsertMmPost, deleteMmPost, normalizeMmPost } from './mm-post-upsert.js';
+import { REALTIME_READ_EVENTS, handleRealtimeReadEvent, readMeId } from './mm-realtime-unread.js';
 import { handleRealtimeReactionEvent } from './mm-realtime-reactions.js';
 import { extractWebhookMeta, resolvePostActor } from './reply-meta.js';
 import { userDisplayName } from './normalize.js';
@@ -202,7 +202,7 @@ export class MmRealtimeClient {
     if (event === 'posted') return this.#onPosted(msg.data);
     if (event === 'post_edited') return this.#onPostEdited(msg.data);
     if (event === 'post_deleted') return this.#onPostDeleted(msg.data);
-    if (event === 'channel_viewed') return this.#onChannelViewed(msg);
+    if (REALTIME_READ_EVENTS.has(event)) return void handleRealtimeReadEvent(this.#db, msg, { now: this.#now(), emit: this.#emit });
     if (event === 'reaction_added') return handleRealtimeReactionEvent(this.#db, { kind: 'add', data: msg.data, meId: this.#meId(), nowMs: this.#now(), emit: this.#emit });
     if (event === 'reaction_removed') return handleRealtimeReactionEvent(this.#db, { kind: 'remove', data: msg.data, meId: this.#meId(), nowMs: this.#now(), emit: this.#emit });
   }
@@ -227,7 +227,7 @@ export class MmRealtimeClient {
   }
 
   #meId() {
-    return this.#db ? str(getMeta(this.#db, 'me_user_id')) : '';
+    return readMeId(this.#db); // канонический readMeUserId: свои посты не бывают непрочитанными
   }
 
   #enrichNotificationInput(data, norm, res) {
@@ -259,6 +259,7 @@ export class MmRealtimeClient {
     if (this.#emit) {
       this.#emit('posts.created', { post_id: res.post_id, thread_id: res.thread_id, channel_id: res.channel_id, user_id: norm?.user_id || '' });
       this.#emit('thread_updated', { thread_id: res.thread_id, channel_id: res.channel_id });
+      this.#emit('channels.updated', { channel_id: res.channel_id }); // бейджи непрочитанных каналов (SSE-паритет)
     }
     if (res.inserted && norm && (!meId || norm.user_id !== meId)) {
       const onNotify = this.#emitNotificationCreated
@@ -283,16 +284,7 @@ export class MmRealtimeClient {
     const res = deleteMmPost(this.#db, data.post, { now });
     if (res.deleted && this.#emit) {
       this.#emit('thread_updated', { thread_id: res.thread_id, channel_id: res.channel_id, post_id: res.post_id, deleted: true });
-    }
-  }
-
-  #onChannelViewed(msg) {
-    if (!this.#db) return;
-    const channelId = str(msg.data?.channel_id || msg.broadcast?.channel_id).trim();
-    if (!channelId) return;
-    const res = markChannelViewed(this.#db, channelId, { now: this.#now() });
-    if (res.ok && res.updated_threads > 0 && this.#emit) {
-      this.#emit('channel_viewed', { channel_id: res.channel_id, updated_threads: res.updated_threads });
+      this.#emit('channels.updated', { channel_id: res.channel_id });
     }
   }
 }

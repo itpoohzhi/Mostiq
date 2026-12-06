@@ -1,3 +1,6 @@
+import type { ReactNode } from 'react';
+import { useProxyIcon } from '../hooks/useAvatar';
+import { Avatar } from './avatar/Avatar';
 import { CompactMarkdown } from './feed/CompactMarkdown';
 import {
   displayThreadTitle, formatPlaceBadge, resolveAuthorDisplay, type AuthorDisplayInput,
@@ -73,14 +76,25 @@ function BotIcon() {
   );
 }
 
-/** Аватар 24 px: иконка бота либо инициал автора («?» для незагруженного). Без запросов за картинкой. */
+/**
+ * Аватар 24 px (UX-v19): реальный <Avatar> человека при наличии user_id, иконка бота (proxy-icon → BotIcon),
+ * иначе инициал автора («?» для незагруженного) — без запросов за картинкой.
+ */
 function HitAvatar({ hit, name }: { hit: SearchHitItem; name: string }) {
+  const botIcon = useProxyIcon(hit.is_bot ? hit.override_icon_url ?? undefined : undefined);
+  const userId = (hit.user_id ?? '').trim();
   const initial = hit.author_initial || authorInitial(name, hit.author_username);
-  return (
-    <span className={hit.is_bot ? 'search-hit__avatar is-bot' : 'search-hit__avatar'} aria-hidden="true" data-testid="search-hit-avatar">
-      {hit.is_bot ? <BotIcon /> : initial}
-    </span>
-  );
+  const human = !hit.is_bot && userId.length > 0;
+  const cls = ['search-hit__avatar', hit.is_bot ? 'is-bot' : '', human || botIcon.url ? 'has-media' : ''].filter(Boolean).join(' ');
+  let content: ReactNode = initial;
+  if (hit.is_bot) {
+    content = botIcon.url
+      ? <img src={botIcon.url} alt="" width={24} height={24} className="search-hit__avatar-img" referrerPolicy="no-referrer" draggable={false} />
+      : <BotIcon />;
+  } else if (human) {
+    content = <Avatar userId={userId} name={name || hit.author_username || undefined} size={24} />;
+  }
+  return <span className={cls} aria-hidden="true" data-testid="search-hit-avatar">{content}</span>;
 }
 
 /** Автор хита: честное имя, @логин, бейдж BOT; пустой блок не рендерится. */
@@ -137,13 +151,19 @@ function HitBody({ hit }: { hit: SearchHitItem }) {
   const segments = parseSnippetSegments(hit);
   if (!segments.length) return null;
   if (segments.length === 1 && !segments[0].mark) {
-    return <span className="search-hit__body"><CompactMarkdown text={segments[0].text} interactive={false} /></span>;
+    return (
+      <span className="search-hit__body search-hit-snippet" data-testid="search-hit-snippet">
+        <span className="search-hit__flow"><CompactMarkdown text={segments[0].text} interactive={false} /></span>
+      </span>
+    );
   }
   return (
-    <span className="search-hit__body">
-      {segments.map((seg, i) => (seg.mark
-        ? <mark key={i} className="search-mark">{seg.text}</mark>
-        : <span key={i} className="search-seg"><CompactMarkdown text={seg.text} interactive={false} /></span>))}
+    <span className="search-hit__body search-hit-snippet" data-testid="search-hit-snippet">
+      <span className="search-hit__flow">
+        {segments.map((seg, i) => (seg.mark
+          ? <mark key={i} className="search-mark">{seg.text}</mark>
+          : <span key={i} className="search-seg"><CompactMarkdown text={seg.text} interactive={false} /></span>))}
+      </span>
     </span>
   );
 }
@@ -192,6 +212,9 @@ export default function SearchResultCard({ threadId, title, hits, visitedIds = {
               >
                 <HitHead hit={hit} visited={visited} />
                 <HitBody hit={hit} />
+                {hit.llm_reason && (
+                  <span className="search-hit__llm-reason" data-testid="search-hit-llm-reason">✦ {hit.llm_reason}</span>
+                )}
               </button>
             </li>
           );

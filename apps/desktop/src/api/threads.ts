@@ -120,10 +120,12 @@ export interface InboxPage {
 }
 
 export async function fetchInbox(
-  tab: TabKey = 'needs_reply',
-  options: { offset?: number; limit?: number; teamId?: string; signal?: AbortSignal } = {},
+  tab: TabKey = 'mentions',
+  options: { offset?: number; limit?: number; teamId?: string; source?: 'local' | 'crt'; crtTab?: 'all' | 'unreads' | 'favorites'; signal?: AbortSignal } = {},
 ): Promise<InboxPage> {
   const params = new URLSearchParams({ tab });
+  if (options.source) params.set('source', options.source);
+  if (options.crtTab) params.set('crt_tab', options.crtTab);
   const offset = Math.max(0, Math.floor(options.offset ?? 0));
   if (offset > 0) params.set('offset', String(offset));
   if (options.limit != null && options.limit > 0) params.set('limit', String(Math.floor(options.limit)));
@@ -141,15 +143,13 @@ export async function fetchInbox(
   if ('counters' in record || 'generated_at' in record) return { threads, ...paging };
 
   const hasCustomTabs = threads.some((t) => t.muted || t.pinned || Boolean(t.mentions_count));
-  if (!hasCustomTabs && tab !== 'muted' && tab !== 'pinned' && tab !== 'mentions') {
+  if (!hasCustomTabs && tab !== 'pinned' && tab !== 'mentions') {
     return { threads, ...paging };
   }
   const filtered = threads.filter((thread) => {
-    if (tab === 'muted') return thread.muted;
     if (thread.muted) return false;
     if (tab === 'pinned') return thread.pinned || thread.triage_status === 'pinned';
     if (tab === 'mentions') return thread.triage_status === 'mention' || Boolean(thread.mentions_count);
-    if (tab === 'needs_reply') return ['needs_reply', 'new', 'inbox'].includes(thread.triage_status ?? '');
     return true;
   });
   return { threads: filtered, ...paging };
