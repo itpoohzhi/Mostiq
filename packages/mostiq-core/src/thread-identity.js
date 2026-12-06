@@ -3,7 +3,7 @@
 import { RAW_DM_RE, isRawId } from './author-label.js';
 import { userDisplayName } from './normalize.js';
 import { extractWebhookMeta, resolvePostActor } from './reply-meta.js';
-import { hasUsersTable, resolveChannelDisplay } from './passport-auto.js';
+import { hasUsersTable, resolveChannelDisplay, rootTitleText } from './passport-auto.js';
 import { alertThreadTitle } from './thread-title-alert.js';
 import { num, preview, str } from './util.js';
 
@@ -59,7 +59,7 @@ export function threadIdentityFields(db, { t, channel, meId = '', passport = nul
   const manual = passport && num(passport.title_locked) && str(passport.title);
   const label = usableLabel(channelLabel) || usableLabel(resolveChannelDisplay(db, channel, meId, peerName || '')) || (isDm ? 'Личные сообщения' : 'Канал');
   // Заголовок канального треда — строго из первого (корневого) сообщения, не из последнего ответа.
-  const channelTitle = str(passport?.title) || usableLabel(t.title) || alertThreadTitle(first, label) || preview(first?.message, 80) || 'Тред без заголовка';
+  const channelTitle = (passport?.title_source === 'llm' ? str(passport.title) : '') || rootTitleText(first, 160) || str(passport?.title) || usableLabel(t.title) || alertThreadTitle(first, label) || 'Тред без заголовка';
   return {
     is_dm: isDm, peer_user_id: peerId, peer_name: peerName,
     author_id: webhook.from_webhook ? null : authorId || null,

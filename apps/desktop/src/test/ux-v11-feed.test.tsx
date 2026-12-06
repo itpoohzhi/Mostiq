@@ -245,15 +245,18 @@ describe('UX-v11/v12: общая лента', () => {
     await waitFor(() => expect(screen.getByText('Текст a')).toBeTruthy());
 
     for (const oldLabel of ['Все', 'Каналы', 'Личные', 'Показать замьюченные', 'Обновить']) expect(screen.queryByText(oldLabel)).toBeNull();
+    expect(screen.getByTestId('global-feed-filter-bar')).toBeTruthy();
+    expect(screen.getByTestId('global-feed-filter-add').textContent).toBe('+ Показывать');
+    expect(screen.getByTestId('global-feed-filter-exclude').textContent).toBe('− Исключить');
     expect(virtual.measure).toHaveBeenCalled();
     expect(virtual.options).toHaveBeenLastCalledWith(expect.objectContaining({ count: 1, getItemKey: expect.any(Function) }));
     fireEvent.click(screen.getByText('#Разработка')); expect(channel).toHaveBeenCalledWith('ch'); expect(thread).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('feed-row-open-thread')); expect(thread).toHaveBeenCalledWith('root', 'a');
 
-    fireEvent.click(screen.getByTestId('global-feed-add-filter')); expect(screen.getByTestId('global-feed-filter-input')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('global-feed-filter-add')); expect(screen.getByTestId('global-feed-filter-input')).toBeTruthy();
     fireEvent.keyDown(document, { key: 'Escape' }); expect(screen.queryByTestId('global-feed-filter-input')).toBeNull();
 
-    fireEvent.click(screen.getByTestId('global-feed-add-filter'));
+    fireEvent.click(screen.getByTestId('global-feed-filter-add'));
     const input = screen.getByTestId('global-feed-filter-input');
     fireEvent.change(input, { target: { value: 'иван' } });
     fireEvent.click(screen.getByText('Иванов Иван'));

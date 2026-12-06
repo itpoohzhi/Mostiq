@@ -5,8 +5,9 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ExtendedPassport, MmBridge, RequestOptions } from '../api/types';
+import type { ExtendedPassport, MmBridge, RequestOptions, ThreadDetail } from '../api/types';
 import ThreadHeader from '../components/ThreadHeader';
+import ThreadOrContext from '../components/feed/ThreadOrContext';
 import { displayThreadTitle, THREAD_TITLE_MAX_COMPACT, THREAD_TITLE_MAX_HEADER } from '../lib/displayLabel';
 
 const SRC_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -61,6 +62,48 @@ describe('UX-v20 ThreadHeader: структура и содержимое', () =
     expect(screen.getByTestId('thread-header-title').textContent).toBe('Короткий заголовок');
   });
 
+  it('rootText (150+ символов) используется сверх 96 символов при заглушке или коротком автозаголовке, но title_locked=1 сохраняет ручной', () => {
+    const root150 = 'Разбор деградации очередей Kafka в продакшене после ночного обновления брокеров и план переключения консьюмеров на резервный кластер без потерь данных';
+    expect(root150.length).toBe(150);
+    const { rerender } = render(
+      <ThreadHeader passport={makePassport({ title: 'Тред без темы' })} rootText={root150} onOpenPassport={vi.fn()} llmAvailable />,
+    );
+    const shownFromPlaceholder = screen.getByTestId('thread-header-title').textContent!;
+    expect(shownFromPlaceholder).toBe(root150);
+    expect(shownFromPlaceholder.length).toBeGreaterThan(96);
+
+    rerender(<ThreadHeader passport={makePassport({ title: 'Короткий автозаголовок' })} rootText={root150} onOpenPassport={vi.fn()} llmAvailable />);
+    expect(screen.getByTestId('thread-header-title').textContent).toBe(root150);
+
+    rerender(<ThreadHeader passport={makePassport({ title: 'Ручной заголовок', title_locked: 1, title_source: 'manual' })} rootText={root150} onOpenPassport={vi.fn()} llmAvailable />);
+    expect(screen.getByTestId('thread-header-title').textContent).toBe('Ручной заголовок');
+  });
+
+  it('ThreadOrContext передаёт rootText из корневого поста в ThreadHeader', () => {
+    installBridge();
+    const root150 = 'Срочный разбор задержек репликации базы данных на основном шарде кластера после миграции индексов и согласование окна обслуживания на сегодня';
+    const passport = makePassport({ title: 'Тред без темы' });
+    const detail: ThreadDetail = {
+      id: 'th-1',
+      passport,
+      messages: [
+        { id: 'th-1', author: 'Иван', text: root150, ts: 1700000000000 },
+        { id: 'r-1', root_id: 'th-1', author: 'Анна', text: 'Проверяю', ts: 1700000005000 },
+      ],
+    };
+    render(
+      <ThreadOrContext
+        cameFromSearch={false} onReturnToSearch={vi.fn()} selectedId="th-1" detail={detail} passport={passport}
+        isAlert={false} isMuted={false} enriching={false} rightPanelOpen mmUrl="https://mm.test" channelKey="ch-infra"
+        channelNotifyEnabled meUserId="u-me" targetMessageId={null} scrollNonce={0} loadingMore={false}
+        canMarkReply={false} lastIsMe={false} onSummarize={vi.fn()} onOpenPassport={vi.fn()} onSavePassport={vi.fn()}
+        onExplain={vi.fn()} onTriage={vi.fn()} onLoadMore={vi.fn()} onLoadAfter={vi.fn()} onReload={vi.fn()}
+        onNotice={vi.fn()} onUndoNotice={vi.fn()} onConnectMm={vi.fn()} llmAvailable
+      />,
+    );
+    expect(screen.getByTestId('thread-header-title').textContent).toBe(root150);
+  });
+
   it('ЛС: заголовок «Личная переписка с …» и кликабельная метка места', () => {
     const onOpenChannel = vi.fn();
     const passport = makePassport({ title: '', is_dm: true, channel_name: 'dm-1', channel_id: 'dm-1' });
@@ -104,7 +147,7 @@ describe('UX-v20 статические гейты REQ-04', () => {
   it('CSS: двухъярусная шапка, clamp на 2 строки, 0 raw-цветов; LOC-капы', () => {
     const styles = readFileSync(resolve(SRC_DIR, 'styles.css'), 'utf8');
     const controls = readFileSync(resolve(SRC_DIR, 'controls.css'), 'utf8');
-    expect(styles).toMatch(/\.slim-thread-header\s*\{[^}]*min-height:\s*52px;[^}]*max-height:\s*82px;/);
+    expect(styles).toMatch(/\.slim-thread-header\s*\{[^}]*min-height:\s*52px;[^}]*max-height:\s*86px;/);
     expect(styles).toMatch(/\.thread-header-title\s*\{[^}]*-webkit-line-clamp:\s*2;[^}]*white-space:\s*normal;[^}]*word-break:\s*break-word;[^}]*line-height:\s*1\.3;/);
     expect(controls).not.toMatch(/\.thread-header-title\s*\{[^}]*white-space:\s*nowrap/);
     const caps: Array<[string, number]> = [

@@ -201,7 +201,7 @@ describe('UX-v13 Wave 3 (REQ-01..REQ-10)', () => {
 
   it('REQ-08: ThreadChatPanel показывает «Чат с моделью по треду» и «Чат с моделью по диалогу»', () => {
     const view = render(<ThreadChatPanel scopeKind="thread" scopeId="th-1" />);
-    expect(screen.getByTestId('thread-chat-toggle').textContent).toContain('Чат с моделью по треду');
+    expect(screen.getByTestId('thread-chat-toggle').textContent).toContain('Чат с моделью');
     view.rerender(<ThreadChatPanel scopeKind="dm" scopeId="dm-1" />);
     expect(screen.getByTestId('thread-chat-toggle').textContent).toContain('Чат с моделью по диалогу');
   });

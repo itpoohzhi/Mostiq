@@ -62,8 +62,10 @@ it('переключает режим в поповере и показывае�
   };
   const view = render(<View />);
   await waitFor(() => expect(hook.result.current.loading).toBe(false));
-  fireEvent.click(screen.getByTestId('global-feed-add-filter'));
-  fireEvent.click(screen.getByTestId('global-feed-mode-exclude'));
+  expect(screen.getByTestId('global-feed-filter-add').textContent).toBe('+ Показывать');
+  expect(screen.getByTestId('global-feed-filter-exclude').textContent).toBe('− Исключить');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  fireEvent.click(screen.getByTestId('global-feed-filter-exclude'));
   expect(screen.getByTestId('global-feed-mode-exclude').getAttribute('aria-checked')).toBe('true');
   fireEvent.click(screen.getByText('#Разработка'));
   view.rerender(<View />);
@@ -77,4 +79,11 @@ it('переключает режим в поповере и показывае�
   fireEvent.click(screen.getByText('anna'));
   view.rerender(<View />);
   expect(screen.getByTestId('global-feed-chip-exclude-user-anna')).toBeTruthy();
+  fireEvent.change(screen.getByTestId('global-feed-filter-input'), { target: { value: '+anna' } });
+  expect(screen.getByTestId('global-feed-mode-include').getAttribute('aria-checked')).toBe('true');
+  expect(screen.getByText('anna')).toBeTruthy();
+  fireEvent.click(screen.getByText('Сбросить'));
+  view.rerender(<View />);
+  expect(screen.queryByTestId('global-feed-chip-exclude-user-anna')).toBeNull();
+  await waitFor(() => expect(hook.result.current.loading).toBe(false));
 });

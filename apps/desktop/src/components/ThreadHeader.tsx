@@ -25,12 +25,29 @@ export interface ThreadHeaderProps {
   pinned?: boolean; channelNotifyEnabled?: boolean; quoteAuthor?: string; quoteText?: string;
   onReload?: () => void; onNotice?: (message: string) => void; onUndoNotice?: UndoNoticeFn;
   scrolled?: boolean;
+  /** Полный текст корневого поста для 2-строчной шапки, если автопаспорт пуст или короче. */
+  rootText?: string | null;
   /** Имя собеседника для заголовка личной переписки. */
   peerName?: string | null;
   customStatus?: CustomStatusDto | null;
   /** SSOT доступности LLM от родителя; без него шапка подписывается сама. */
   llmAvailable?: boolean;
   llmStatusReason?: string | null;
+}
+
+const PLACEHOLDER_TITLE_RE = /^(?:тред без темы|без темы|тред без заголовка|без заголовка)$/i;
+function cleanHeaderCandidate(value?: string | null): string {
+  const text = typeof value === 'string' ? value.trim() : '';
+  return text && !PLACEHOLDER_TITLE_RE.test(text) ? text : '';
+}
+function resolveHeaderTitleSource(passport: ExtendedPassport, rootText?: string | null): string {
+  const locked = Boolean(passport.title_locked);
+  const pTitle = cleanHeaderCandidate(passport.title);
+  if (locked || passport.is_dm) return pTitle || (locked && typeof passport.title === 'string' ? passport.title.trim() : '');
+  const rText = cleanHeaderCandidate(rootText ?? (passport as ExtendedPassport & { root_text?: string | null }).root_text);
+  if (!pTitle) return rText;
+  if (!rText || passport.title_source === 'llm') return pTitle;
+  return rText.length > pTitle.length ? rText : pTitle;
 }
 
 export default function ThreadHeader(props: ThreadHeaderProps) {
@@ -51,8 +68,9 @@ export default function ThreadHeader(props: ThreadHeaderProps) {
 
   const locked = Boolean(passport.title_locked);
   const peerName = props.peerName ?? (passport as ExtendedPassport & { peer_name?: string | null }).peer_name ?? null;
-  const title = displayThreadTitle({ passport_title: passport.title, is_dm: passport.is_dm, peer_name: peerName }, { maxLen: THREAD_TITLE_MAX_HEADER });
-  const fullTitle = normalizeThreadSubject(passport.title, { maxLen: THREAD_TITLE_MAX_HEADER, fallback: title }).full || title;
+  const titleSource = resolveHeaderTitleSource(passport, props.rootText);
+  const title = displayThreadTitle({ passport_title: titleSource, is_dm: passport.is_dm, peer_name: peerName }, { maxLen: THREAD_TITLE_MAX_HEADER });
+  const fullTitle = normalizeThreadSubject(titleSource, { maxLen: THREAD_TITLE_MAX_HEADER, fallback: title }).full || title;
   const place = formatPlaceBadge(passport);
   const statusMeta = formatThreadStatusLabel(passport.status);
   const explainText = resolveTriageExplainText({ status: passport.status, lastIsMe, needsReplyReason });

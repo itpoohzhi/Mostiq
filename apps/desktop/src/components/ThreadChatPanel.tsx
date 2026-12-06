@@ -9,7 +9,6 @@ import { ChatMessageItem, ChatRichText } from './chat/ChatMessageItem';
 import IceChatComposer from './chat/IceChatComposer';
 import ThreadChatSteps from './chat/ThreadChatSteps';
 import { DotMenu } from './menu/DotMenu';
-import { LlmTokenButton } from './settings/LlmTokenModal';
 
 export interface ThreadChatPanelProps {
   defaultOpen?: boolean;
@@ -19,12 +18,13 @@ export interface ThreadChatPanelProps {
   scopeLabel?: string | null;
   llmAvailable?: boolean;
   llmStatusReason?: string | null;
+  onOpenSettings?: () => void;
   onSelectThread?: (threadId: string) => void;
   onNotice?: (message: string) => void;
 }
 
 const SCOPE_LABELS: Record<ChatScopeKind, string> = {
-  thread: 'Чат с моделью по треду', dm: 'Чат с моделью по диалогу',
+  thread: 'Чат с моделью', dm: 'Чат с моделью по диалогу',
   channel: 'Чат с моделью по каналу', global: 'Чат с моделью по workspace',
 };
 const QUICK_PROMPTS = ['Кратко суть треда', 'Задачи и ответственные', 'Черновик ответа'] as const;
@@ -59,7 +59,7 @@ function mergeTurn(previous: ChatActiveTurn | null, incoming: ChatActiveTurn): C
 
 export default function ThreadChatPanel({
   defaultOpen = false, scopeKind, scopeId: rawScopeId, channelId = null, scopeLabel = null,
-  llmAvailable = true, llmStatusReason = null, onSelectThread, onNotice,
+  llmAvailable = true, llmStatusReason = null, onOpenSettings, onSelectThread, onNotice,
 }: ThreadChatPanelProps) {
   const scopeId = rawScopeId ?? (scopeKind === 'global' ? 'workspace' : null);
   const [open, setOpen] = useState(() => defaultOpen || (typeof window === 'undefined' ? true : window.innerHeight >= 640));
@@ -136,8 +136,10 @@ export default function ThreadChatPanel({
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages.length, activeTurn?.steps.length, activeTurn?.status]);
 
-  const llmHint = !llmAvailable ? formatLlmReason(llmStatusReason, 'LLM недоступен — отправка и компактизация отключены') : undefined;
+  const offlineReason = !llmAvailable && llmStatusReason ? formatLlmReason(llmStatusReason, '') : '';
+  const llmHint = !llmAvailable ? (offlineReason || 'LLM недоступен — отправка и компактизация отключены') : undefined;
   const llmBlocked = !llmAvailable || busy || activeTurn?.status === 'running' || !scopeId;
+  const showEmptyOffline = !llmAvailable && messages.length === 0 && !activeTurn;
 
   const runAction = async (fn: () => Promise<void>) => {
     setBusy(true); setError(null);
@@ -208,7 +210,7 @@ export default function ThreadChatPanel({
         >
           <span aria-hidden="true">{open ? '▾' : '▸'}</span>{' '}
           <span className="ice-chat-head__kind">{SCOPE_LABELS[scopeKind]}</span>
-          {scopeLabel && <span className="muted-text ice-chat-head__scope" data-testid="chat-scope-label" title={scopeLabel}>{scopeLabel}</span>}
+          {scopeKind !== 'thread' && scopeLabel && <span className="muted-text ice-chat-head__scope" data-testid="chat-scope-label" title={scopeLabel}>{scopeLabel}</span>}
         </button>
         {scopeId && (
           <DotMenu
@@ -225,10 +227,14 @@ export default function ThreadChatPanel({
       <div id={bodyId} className="settings-accordion__body" hidden={!open}>
         {!scopeId ? <p className="empty">Выберите тред или диалог для чата</p> : (
           <div className="ice-chat-shell">
-            {(llmHint || error || summaryText || !llmAvailable) && (
+            {((!showEmptyOffline && llmHint) || error || summaryText) && (
               <div className="ice-chat-notices">
-                <LlmTokenButton available={llmAvailable} reason={llmStatusReason} />
-                {llmHint && <p className="muted-text ice-llm-hint" data-testid="chat-llm-hint">{llmHint}</p>}
+                {!showEmptyOffline && llmHint && (
+                  <p className="muted-text ice-llm-hint" data-testid="chat-llm-hint">
+                    {llmHint}
+                    {onOpenSettings && <>{' '}<button type="button" className="ice-inline-link" data-testid="chat-open-settings" onClick={onOpenSettings}>Открыть настройки</button></>}
+                  </p>
+                )}
                 {error && <p role="alert" className="error ice-chat-error" data-testid="chat-error">{error}</p>}
                 {summaryText && (
                   <details className="passport-block ice-summary" data-testid="chat-summary" open>
@@ -243,7 +249,10 @@ export default function ThreadChatPanel({
                 <div className={`ice-empty-state${llmAvailable ? '' : ' ice-empty-state--offline'}`} data-testid="chat-empty-state">
                   <span className="ice-empty-state__icon" aria-hidden="true">✦</span>
                   {!llmAvailable ? (
-                    <p className="empty ice-empty-state__title" data-testid="chat-offline-state">Чат с моделью отключён — подключите LLM в настройках</p>
+                    <div className="ice-offline-block" data-testid="chat-offline-state">
+                      <p className="empty ice-empty-state__title">{offlineReason ? `Чат с моделью отключён — ${offlineReason}` : 'Чат с моделью отключён — подключите LLM в настройках'}</p>
+                      {onOpenSettings && <button type="button" className="ice-inline-link" data-testid="chat-open-settings" onClick={onOpenSettings}>Открыть настройки</button>}
+                    </div>
                   ) : (
                     <>
                       <p className="empty ice-empty-state__title">Сообщений пока нет</p>

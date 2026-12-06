@@ -32,8 +32,10 @@
 .passport-head__title { flex: 1 1 auto; min-width: 0; font-size: 13px; color: var(--text-primary); }
 .passport-collapse {
   width: 24px; min-height: 24px; height: 24px; padding: 0; flex: 0 0 auto;
-  background: transparent; border: none; color: var(--text-secondary); cursor: pointer;
+  background: transparent; border: none; border-radius: 0; color: var(--text-secondary); cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
 }
+.passport-collapse:hover:not(:disabled) { background: transparent; color: var(--text-primary); }
 .passport-source-chip {
   flex: 0 0 auto; padding: 0 var(--space-2); border-radius: var(--radius-pill);
   background: var(--badge-neutral-bg); color: var(--badge-neutral-fg); font-size: 11px; line-height: 18px;
