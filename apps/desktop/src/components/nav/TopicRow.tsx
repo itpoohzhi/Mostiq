@@ -6,7 +6,7 @@ import { type SidebarMode, type ThreadSummary } from '../../api';
 import { displayPeerName, displayThreadTitle, isRawTechnicalId } from '../../lib/displayLabel';
 import { formatTopicTimestamp } from '../../lib/formatTopicTime';
 import { resolveUnreadCount } from '../../lib/unreadCount';
-import { Avatar } from './PeerAvatar';
+import { ThreadAvatar } from '../avatar/ThreadAvatar';
 import { SIDEBAR_ROW_SPEC } from './ThreadRow';
 import { RowMetaFooter } from './RowMetaFooter';
 import { RowNotifyToggles } from './RowNotifyToggles';
@@ -54,7 +54,7 @@ export const TopicRowItem = memo(function TopicRowItem({ topic, selected, onSele
   return (
     <div className={selected ? 'rail-row rail-row-grid thread-item thread-item-active' : 'rail-row rail-row-grid thread-item'} data-row-key={`topic-${topic.id}`} data-sidebar-mode={mode} style={{ height: `${topicHeight}px`, minHeight: `${topicHeight}px` }}>
       <button type="button" data-testid={`channel-topic-${topic.id}`} className="rail-row__open topic-row__open" aria-current={selected} title={title} onClick={() => onSelect(topic.id)}>
-        <RowTitlePreview avatar={<Avatar userId={topic.peer_user_id || topic.author_id || undefined} displayName={displayPeerName(topic.is_dm ? topic.peer_name : topic.peer_name || topic.author_name) || title} fallbackName={title} size={24} />} title={title} preview={preview} previewLines={previewLines} previewClassName="thread-preview topic-preview" />
+        <RowTitlePreview avatar={<ThreadAvatar isBot={topic.is_bot} fromWebhook={topic.from_webhook} overrideIconUrl={topic.override_icon_url} isDm={Boolean(topic.is_dm || topic.channel_type === 'D')} userId={topic.peer_user_id || topic.author_id || undefined} displayName={displayPeerName(topic.is_dm ? topic.peer_name : topic.peer_name || topic.author_name) || title} fallbackName={title} />} title={title} preview={preview} previewLines={previewLines} previewClassName="thread-preview topic-preview" />
         <RowMetaFooter rowId={topic.id} unread={unread} timeLabel={timeLabel} timeDateTime={dateTime} timeClassName="topic-time tabular-nums" />
       </button>
       <div className="rail-row__actions">

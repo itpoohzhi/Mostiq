@@ -1,3 +1,4 @@
+import { useAutoLoadBottom } from '../../hooks/useAutoLoadBottom';
 import { useEffect, useState } from 'react';
 import type { ChannelSummary, ExtendedPassport, MentionInteraction, ThreadDetail, ThreadSummary } from '../../api';
 import type { MmSendResult } from '../../api/realtimeTypes';
@@ -46,6 +47,7 @@ export interface ThreadOrContextProps {
   onUndoNotice: UndoNoticeFn;
   onConnectMm: () => void;
   mmConnected?: boolean;
+  llmAvailable?: boolean; llmStatusReason?: string | null;
   onSent?: (result: MmSendResult) => void;
   mentionContext?: MentionInteraction;
   pendingReplyTarget?: ComposerReplyTarget | null;
@@ -57,6 +59,8 @@ function focusComposerInput(): void {
   if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
   else run();
 }
+
+const messageScrollBefore = (node: HTMLDivElement) => node.previousElementSibling instanceof HTMLElement && node.previousElementSibling.classList.contains('feed-scroll') ? node.previousElementSibling : null;
 
 function syntheticChannel(props: ThreadOrContextProps): ChannelSummary {
   const passport = props.detail?.passport as ExtendedPassport | null | undefined;
@@ -89,6 +93,7 @@ export default function ThreadOrContext(props: ThreadOrContextProps) {
     focusComposerInput();
     props.onConsumePendingReplyTarget?.();
   }, [isChannelContext, props.pendingReplyTarget, props.selectedId, props.onConsumePendingReplyTarget]);
+  const sentinel = useAutoLoadBottom({ hasMore: detail?.has_more_after, loadingMore: props.loadingMore, onLoadMore: props.onLoadAfter, enabled: !isChannelContext, itemCount: detail?.messages.length, getScrollElement: messageScrollBefore, resetKey: selectedId });
   const returnBar = props.cameFromSearch ? (
     <div className="search-return-bar" data-testid="search-return-bar">
       <button type="button" className="btn-secondary slim-btn" onClick={props.onReturnToSearch}>← К результатам поиска</button>
@@ -117,6 +122,7 @@ export default function ThreadOrContext(props: ThreadOrContextProps) {
     <>
       {returnBar}
       <ThreadHeader
+        llmAvailable={props.llmAvailable} llmStatusReason={props.llmStatusReason}
         passport={passport} isAlert={props.isAlert} isMuted={props.isMuted} enriching={props.enriching}
         rightPanelOpen={props.rightPanelOpen} postsCount={detail?.total_posts} lastIsMe={props.lastIsMe}
         scrolled={feedScrolled} peerName={selectedThread?.peer_name} lastPostAt={lastMsg?.ts ?? selectedThread?.last_post_at}
@@ -146,11 +152,7 @@ export default function ThreadOrContext(props: ThreadOrContextProps) {
         }}
         mentionContext={props.mentionContext} onNotice={props.onNotice} onScrolledChange={setFeedScrolled}
       />
-      {detail?.has_more_after && (
-        <div className="feed-load-more feed-load-after">
-          <button type="button" data-testid="feed-load-after-btn" onClick={props.onLoadAfter} disabled={props.loadingMore}>{props.loadingMore ? 'Загрузка…' : 'Загрузить новее'}</button>
-        </div>
-      )}
+      <div ref={sentinel} style={{ minHeight: 1 }} className="feed-load-after" data-testid="feed-load-after-sentinel" role="status">{detail?.has_more_after && props.loadingMore ? 'Загрузка…' : null}</div>
       {selectedId && <DraftComposer threadId={selectedId} mmUrl={props.mmUrl} disabled={false} sendDisabled={props.mmConnected === false} replyTarget={replyTarget} onClearReplyTarget={() => setReplyTarget(null)} onSent={props.onSent} />}
     </>
   );

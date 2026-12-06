@@ -61,6 +61,7 @@ describe('useSearchState: LLM-выдача заменяет FTS', () => {
     const { result: hook } = renderHook(() => useSearchState(undefined, () => {}));
     act(() => hook.current.setSearchQuery('деплой'));
     await waitFor(() => expect(ids(hook)).toEqual(['a', 'b']));
+    act(() => hook.current.submitSearchNow()); // UX-v20: LLM стартует по Enter (либо после паузы ввода)
     await waitFor(() => expect(hook.current.searchLlmInfo.status).toBe('loading'));
     await act(async () => finish(curatedResult([hit('c', { llm_selected: true, llm_rank: 1, llm_reason: 'Потому что' }), hit('d')])));
     expect(ids(hook)).toEqual(['c', 'd']);
@@ -76,6 +77,8 @@ describe('useSearchState: LLM-выдача заменяет FTS', () => {
     mockSearch(async () => res);
     const { result: hook } = renderHook(() => useSearchState(undefined, () => {}));
     act(() => hook.current.setSearchQuery('деплой'));
+    await waitFor(() => expect(ids(hook)).toEqual(['a', 'b']));
+    act(() => hook.current.submitSearchNow());
     await waitFor(() => expect(hook.current.searchLlmInfo.status).toBe('ok'));
     expect(hook.current.searchCurated).toBe(false);
     expect(ids(hook)).toEqual(expected);
@@ -85,6 +88,7 @@ describe('useSearchState: LLM-выдача заменяет FTS', () => {
     mockSearch(async () => result([hit('a'), hit('b')], { llm_status: 'fallback', llm_mode: 'fts', llm_error: { code: 'LLM_EMPTY_SELECTION', message: 'm' } }));
     const { result: hook } = renderHook(() => useSearchState(undefined, () => {}));
     act(() => hook.current.setSearchQuery('деплой'));
+    act(() => hook.current.submitSearchNow());
     await waitFor(() => expect(hook.current.searchLlmInfo.status).toBe('fallback'));
     expect(hook.current.searchLlmInfo.error?.code).toBe('LLM_EMPTY_SELECTION');
     expect(hook.current.searchCurated).toBe(false);
@@ -95,6 +99,8 @@ describe('useSearchState: LLM-выдача заменяет FTS', () => {
     mockSearch(async () => curatedResult([hit('z')]));
     const { result: hook } = renderHook(() => useSearchState(undefined, () => {}));
     act(() => hook.current.setSearchQuery('деплой'));
+    await waitFor(() => expect(ids(hook)).toEqual(['a', 'b']));
+    act(() => hook.current.submitSearchNow());
     await waitFor(() => expect(ids(hook)).toEqual(['z']));
     act(() => hook.current.setSearchLlm(false));
     await waitFor(() => expect(hook.current.searchLlmInfo.status).toBe('off'));
@@ -107,8 +113,10 @@ describe('useSearchState: LLM-выдача заменяет FTS', () => {
     mockSearch((q) => new Promise((r) => { pending.set(q, r); }));
     const { result: hook } = renderHook(() => useSearchState(undefined, () => {}));
     act(() => hook.current.setSearchQuery('деплой'));
+    act(() => hook.current.submitSearchNow());
     await waitFor(() => expect(pending.has('деплой')).toBe(true));
     act(() => hook.current.setSearchQuery('релиз'));
+    act(() => hook.current.submitSearchNow());
     await waitFor(() => expect(pending.has('релиз')).toBe(true));
     await act(async () => pending.get('деплой')?.(curatedResult([hit('old')])));
     expect(hook.current.searchCurated).toBe(false);

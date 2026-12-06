@@ -1,3 +1,4 @@
+import { useAutoLoadBottom } from '../../hooks/useAutoLoadBottom';
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { observeElementRect as defaultObserveElementRect, useVirtualizer } from '@tanstack/react-virtual';
 import { type ThreadSummary } from '../../api';
@@ -17,6 +18,7 @@ export interface ThreadListProps {
   onShowAll?: () => void;
   onClearQuery?: () => void;
   loading?: boolean;
+  hasMore?: boolean; loadingMore?: boolean; onLoadMore?: () => void | Promise<void>; totalCount?: number | null;
 }
 
 const INITIAL_RECT = { width: 220, height: 680 };
@@ -84,7 +86,7 @@ function useLayoutRemeasure(ref: RefObject<HTMLElement | null>, measure: () => v
 }
 
 /** Virtualized thread list with stable offsets and sibling row actions. */
-export function ThreadList({ threads, selectedId, onSelect, threadMenu, onShowTechDetails, emptyReason = 'all', query, onShowAll, onClearQuery, loading }: ThreadListProps) {
+export function ThreadList({ threads, selectedId, onSelect, threadMenu, onShowTechDetails, emptyReason = 'all', query, onShowAll, onClearQuery, loading, hasMore, loadingMore, onLoadMore, totalCount }: ThreadListProps) {
   const listRef = useRef<HTMLElement>(null);
   const virtualizer = useVirtualizer({
     count: threads.length,
@@ -101,8 +103,10 @@ export function ThreadList({ threads, selectedId, onSelect, threadMenu, onShowTe
   });
   useLayoutRemeasure(listRef, () => remeasureVirtualContainer(virtualizer, listRef.current));
 
+  const rows = virtualizer.getVirtualItems();
+  const sentinel = useAutoLoadBottom({ hasMore, loadingMore, onLoadMore, itemCount: threads.length, edgeVisible: (rows.at(-1)?.index ?? -1) >= threads.length - 1, resetKey: `${emptyReason}:${query ?? ''}:${threads[0]?.id ?? ''}` });
   return (
-    <aside ref={listRef} className="thread-list" aria-label="Треды">
+    <aside ref={listRef} className="thread-list" aria-label="Треды" aria-busy={loadingMore || loading}>
       {threads.length === 0 ? (loading ? (
         <div data-testid="threads-skeleton" aria-busy="true">
           {[0, 1, 2].map((i) => <div key={i} className="skeleton-row" aria-hidden="true" />)}
@@ -123,6 +127,7 @@ export function ThreadList({ threads, selectedId, onSelect, threadMenu, onShowTe
           })}
         </ul>
       )}
+      <div ref={sentinel} data-testid="threads-load-more-sentinel" style={{ minHeight: 1 }} className="muted-text" role="status" aria-live="polite">{loadingMore ? 'Загрузка…' : totalCount != null ? (hasMore ? `${threads.length} из ${totalCount}` : `Всего ${totalCount}`) : null}</div>
     </aside>
   );
 }

@@ -1,5 +1,5 @@
 import type { ExtendedPassport } from '../api';
-import { displayThreadTitle, formatPlaceBadge } from '../lib/displayLabel';
+import { displayThreadTitle, formatPlaceBadge, THREAD_TITLE_MAX_HEADER } from '../lib/displayLabel';
 import { formatThreadStatusLabel } from '../lib/statusLabels';
 import { AlertTriangleIcon, BellOffIcon, LockIcon, UnlockIcon } from './icons';
 import { CompactMarkdown } from './feed/CompactMarkdown';
@@ -28,11 +28,17 @@ export interface ThreadHeaderProps {
   /** Имя собеседника для заголовка личной переписки. */
   peerName?: string | null;
   customStatus?: CustomStatusDto | null;
+  /** SSOT доступности LLM от родителя; без него шапка подписывается сама. */
+  llmAvailable?: boolean;
+  llmStatusReason?: string | null;
 }
 
 export default function ThreadHeader(props: ThreadHeaderProps) {
   const { passport, isAlert, isMuted, rightPanelOpen, postsCount, lastIsMe, needsReplyReason, onTriage, onSummarize, onOpenPassport, onSavePassport, onExplain } = props;
-  const { llmAvailable, llmStatusReason } = useLlmAvailability();
+  // Если родитель передал статус LLM, собственный запрос/подписка не нужны (coreReady=false отключает хук).
+  const fallbackLlm = useLlmAvailability({ coreReady: props.llmAvailable === undefined });
+  const llmAvailable = props.llmAvailable ?? fallbackLlm.llmAvailable;
+  const llmStatusReason = props.llmAvailable !== undefined ? (props.llmStatusReason ?? null) : fallbackLlm.llmStatusReason;
   const scrolled = props.scrolled ? 'true' : undefined;
 
   if (!passport) {
@@ -45,8 +51,8 @@ export default function ThreadHeader(props: ThreadHeaderProps) {
 
   const locked = Boolean(passport.title_locked);
   const peerName = props.peerName ?? (passport as ExtendedPassport & { peer_name?: string | null }).peer_name ?? null;
-  const title = displayThreadTitle({ passport_title: passport.title, is_dm: passport.is_dm, peer_name: peerName });
-  const fullTitle = normalizeThreadSubject(passport.title, { maxLen: 64, fallback: title }).full || title;
+  const title = displayThreadTitle({ passport_title: passport.title, is_dm: passport.is_dm, peer_name: peerName }, { maxLen: THREAD_TITLE_MAX_HEADER });
+  const fullTitle = normalizeThreadSubject(passport.title, { maxLen: THREAD_TITLE_MAX_HEADER, fallback: title }).full || title;
   const place = formatPlaceBadge(passport);
   const statusMeta = formatThreadStatusLabel(passport.status);
   const explainText = resolveTriageExplainText({ status: passport.status, lastIsMe, needsReplyReason });
@@ -66,6 +72,21 @@ export default function ThreadHeader(props: ThreadHeaderProps) {
     onReload: props.onReload, onNotice: props.onNotice, onUndoNotice: props.onUndoNotice,
   });
 
+  const badges = (
+    <>
+      {isCriticalThreadStatus(passport.status) ? (
+        <span className={`status-pill status-pill--${statusMeta.tone}`} data-testid="thread-status-badge" title={explainText}>
+          {statusMeta.label}
+        </span>
+      ) : (
+        <span className={`status-dot status-dot--${statusMeta.tone}`} data-testid="thread-status-dot"
+          title={`${statusMeta.label} · ${explainText}`} aria-label={statusMeta.label} />
+      )}
+      {alertActive && <span className="badge badge-alert" data-testid="thread-header-alert-badge"><AlertTriangleIcon size={12} /><span>ALERT</span></span>}
+      {mutedActive && <span className="badge badge-muted" data-testid="thread-header-mute-badge"><BellOffIcon size={12} /><span>MUTE</span></span>}
+    </>
+  );
+
   return (
     <header className="thread-header slim-thread-header" data-testid="slim-thread-header" data-scrolled={scrolled ? 'true' : undefined}>
       <div className="slim-header-main" data-testid="thread-header-row">
@@ -78,29 +99,20 @@ export default function ThreadHeader(props: ThreadHeaderProps) {
           <CompactMarkdown text={title} interactive onNotice={props.onNotice} />
         </strong>
         <CustomStatusEmoji customStatus={props.customStatus} />
-        <ThreadHeaderMeta
-          place={place}
-          canOpenChannel={canOpenChannel}
-          onOpenPlace={() => props.onOpenChannel?.(targetChannelId)}
-          fixedTitle={locked}
-          lastPostAt={lastPostAt}
-          postsCount={resolvedCount}
-        />
-        {isCriticalThreadStatus(passport.status) ? (
-          <span className={`status-pill status-pill--${statusMeta.tone}`} data-testid="thread-status-badge" title={explainText}>
-            {statusMeta.label}
-          </span>
-        ) : (
-          <span className={`status-dot status-dot--${statusMeta.tone}`} data-testid="thread-status-dot"
-            title={`${statusMeta.label} · ${explainText}`} aria-label={statusMeta.label} />
-        )}
-        {alertActive && <span className="badge badge-alert" data-testid="thread-header-alert-badge"><AlertTriangleIcon size={12} /><span>ALERT</span></span>}
-        {mutedActive && <span className="badge badge-muted" data-testid="thread-header-mute-badge"><BellOffIcon size={12} /><span>MUTE</span></span>}
+        <div className="slim-header-actions">
+          <DotMenu items={menuItems} label="Меню чата" testId="chat-header-dot-menu"
+            menuTestId="chat-header-dot-menu-surface" className="thread-head__dot-trigger" bindRowContextMenu={false} />
+        </div>
       </div>
-      <div className="slim-header-actions">
-        <DotMenu items={menuItems} label="Меню чата" testId="chat-header-dot-menu"
-          menuTestId="chat-header-dot-menu-surface" className="thread-head__dot-trigger" bindRowContextMenu={false} />
-      </div>
+      <ThreadHeaderMeta
+        place={place}
+        canOpenChannel={canOpenChannel}
+        onOpenPlace={() => props.onOpenChannel?.(targetChannelId)}
+        fixedTitle={locked}
+        lastPostAt={lastPostAt}
+        postsCount={resolvedCount}
+        badges={badges}
+      />
     </header>
   );
 }

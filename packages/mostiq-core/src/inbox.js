@@ -113,7 +113,7 @@ function effectiveNotify(ch, decision, cfg) {
 function inboxItem(db, t, decision, triage, { meId = '', includeBursts = false, meUsername = '', now = Date.now(), mode = 'all', notifySettings = null } = {}) {
   const channel = db.prepare('SELECT * FROM channels WHERE id = ?').get(t.channel_id);
   const passport = getPassport(db, t.id);
-  const first = db.prepare('SELECT message, props_json, type FROM posts WHERE thread_id = ? ORDER BY create_at ASC, seq ASC LIMIT 1').get(t.id);
+  const first = db.prepare('SELECT message, props_json, type, user_id FROM posts WHERE thread_id = ? ORDER BY create_at ASC, seq ASC LIMIT 1').get(t.id);
   const last = db.prepare('SELECT message, user_id FROM posts WHERE thread_id = ? ORDER BY create_at DESC, seq DESC LIMIT 1').get(t.id);
   const author = hasUsersTable(db) ? db.prepare('SELECT * FROM users WHERE id = ?').get(t.author_id) : null;
   const authorLabel = resolvePostActor(first, userDisplayName(author)), webhook = extractWebhookMeta(first);
@@ -132,7 +132,7 @@ function inboxItem(db, t, decision, triage, { meId = '', includeBursts = false, 
   return {
     thread_id: t.id, channel_id: t.channel_id, channel_name: channelLabel,
     ...mergeThreadEffectiveNotify(db, t.id, effectiveNotify(channel, decision, notifySettings || getNotificationSettings(db))),
-    ...ident, resolved_display_name: channelLabel, author_id: str(t.author_id), author_name: resolvePostActor(first, ident.author_name || cleanLabel(authorLabel)), is_bot: webhook.is_bot || Boolean(author?.is_bot), override_icon_url: webhook.override_icon_url,
+    ...ident, resolved_display_name: channelLabel,
     subject: dropUnclosedMarkers(formatThreadSubject(rawTitle, { maxLen: 96, fallback: isDm ? 'Личный диалог' : 'Тред без заголовка' })),
     title_source: passport ? passport.title_source : 'auto', title_locked: passport ? passport.title_locked : 0,
     ...replyDto, reply_revision: num(triage.reply_revision ?? t.revision, 0),

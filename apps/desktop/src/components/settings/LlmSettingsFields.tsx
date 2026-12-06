@@ -6,7 +6,7 @@ import { formatLlmReason } from '../../lib/statusLabels';
 import LlmTokenModal, { LLM_PRESETS } from './LlmTokenModal';
 import LlmEffortSelect from './LlmEffortSelect';
 
-export interface LlmConfig { base_url: string; model: string; has_token: boolean; provider?: string; token_source?: 'keychain' | 'saved' | 'env' | 'gigagateway_key_file' | 'none'; auto_enrich_enabled: boolean; auto_enrich_interval_min: number; search_assist_enabled: boolean; reasoning_effort?: ReasoningMode; search_reasoning_effort?: ReasoningMode | null; passport_summary_posts?: number; }
+export interface LlmConfig { enabled?: boolean; base_url: string; model: string; has_token: boolean; provider?: string; token_source?: 'keychain' | 'saved' | 'env' | 'gigagateway_key_file' | 'none'; auto_enrich_enabled: boolean; auto_enrich_interval_min: number; search_assist_enabled: boolean; reasoning_effort?: ReasoningMode; search_reasoning_effort?: ReasoningMode | null; passport_summary_posts?: number; }
 
 /** Окно паспорта: последние 20..50 сообщений (AD-004, default 20). */
 export function clampPassportWindow(value: number): number {
@@ -46,11 +46,16 @@ function GatewayFields({ llm, tokenDraft, catalog, modelOptions, onChange, onTok
 interface Props { llm: LlmConfig; tokenDraft: string; availableModels?: string[]; testResult: string | null; onChange: (p: Partial<LlmConfig>) => void; onTokenChange: (v: string) => void; onSave: () => void; onTest: () => void; }
 
 /** LLM-поля настроек: пресет GigaGateway, живой каталог /v1/models без 404 ID, окно паспорта 20..50 и SSOT-статус доступности (AD-003/AD-004). */
+const settled = (reason: string): LlmModelsResponse => ({ ok: false, models: [], llm_available: false, llm_status_reason: reason });
+
 export default function LlmSettingsFields({ llm, tokenDraft, availableModels = [], testResult, onChange, onTokenChange, onSave, onTest }: Props) {
   const [tokenModalOpen, setTokenModalOpen] = useState(false);
   const [catalog, setCatalog] = useState<LlmModelsResponse | null>(null);
+  const enabled = llm.enabled !== false;
   useEffect(() => {
     let alive = true;
+    // UX-v20 REQ-05: выключенный LLM — исходящий /models не запрашивается; сбой запроса не оставляет «Проверка…» навсегда.
+    if (!enabled) { setCatalog(settled('LLM_DISABLED')); return undefined; }
     setCatalog(null);
     fetchLlmModels().then((res) => {
       if (!alive) return;
@@ -58,13 +63,17 @@ export default function LlmSettingsFields({ llm, tokenDraft, availableModels = [
       const ids = res.models.map((m) => m.id);
       // Без зашитого 404 ID: сохранённая модель, если есть в /models, иначе default_model ядра (saved -> Kimi-K2.6 -> первый доступный).
       if (ids.length && !ids.includes(llm.model)) onChange({ model: res.default_model || ids[0] });
-    }).catch(() => {});
+    }).catch(() => { if (alive) setCatalog(settled('LLM_UNREACHABLE')); });
     return () => { alive = false; };
-  }, [llm.base_url, llm.has_token]);
+  }, [llm.base_url, llm.has_token, enabled]);
   const modelOptions = Array.from(new Set([...(catalog?.models.map((m) => m.id) ?? []), ...availableModels, ...(llm.model ? [llm.model] : [])]));
   return (
     <section className="settings-section" data-testid="llm-settings" aria-labelledby="llm-settings-heading">
       <h3 id="llm-settings-heading" className="caption">LLM (GigaChat / Cloud.ru)</h3>
+      <label className="field-inline">
+        <input type="checkbox" data-testid="llm-enabled-toggle" aria-label="Включить LLM" checked={enabled} onChange={(e) => onChange({ enabled: e.target.checked })} />
+        Включить LLM
+      </label>
       <GatewayFields llm={llm} tokenDraft={tokenDraft} catalog={catalog} modelOptions={modelOptions} onChange={onChange} onTokenChange={onTokenChange} />
       <button type="button" onClick={() => setTokenModalOpen(true)}>Ввести / обновить токен…</button>
       {tokenModalOpen && <LlmTokenModal initialUrl={llm.base_url} initialModel={llm.model} onClose={() => setTokenModalOpen(false)} onSaved={(saved) => onChange(saved)} />}

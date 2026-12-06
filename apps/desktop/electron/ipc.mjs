@@ -36,7 +36,13 @@ export const CHANNELS = Object.freeze({
   setCustomStatus: 'mostiq:set-custom-status',
   toggleFavorite: 'mostiq:toggle-favorite',
   moveChannelCategory: 'mostiq:move-channel-category',
+  cancelRequest: 'mm:cancel-request',
 });
+
+// UX-v20 REQ-02: отменяемые запросы рендерера (requestId → AbortController в Main), не больше 32 активных.
+export const REQUEST_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
+export const MAX_ACTIVE_REQUESTS = 32;
+const validRequestId = (value) => (typeof value === 'string' && REQUEST_ID_RE.test(value) ? value : null);
 
 function isConnRefused(err) {
   return err?.code === 'ECONNREFUSED' || err?.cause?.code === 'ECONNREFUSED';
@@ -180,12 +186,43 @@ export function registerIpc({
 }) {
   const handle = (channel, fn) => ipcMain.handle(channel, (event, payload) => {
     if (!isTrustedSender(event)) throw new Error('Недоверенный отправитель IPC');
-    return fn(payload || {});
+    return fn(payload || {}, event);
   });
 
-  handle(CHANNELS.request, (payload) => {
+  // Активные отменяемые запросы: ключ `${webContentsId}:${requestId}` — чужой renderer не отменит чужой запрос.
+  const active = new Map();
+  const hookedSenders = new WeakSet();
+  const activeKey = (event, requestId) => `${event?.sender?.id ?? 0}:${requestId}`;
+  const abortSender = (prefix) => {
+    for (const [key, ac] of active) if (key.startsWith(prefix)) { ac.abort(); active.delete(key); }
+  };
+  const trackRequest = (event, requestId) => {
+    const key = activeKey(event, requestId);
+    if (active.has(key)) throw new Error('Дублирующийся requestId');
+    if (active.size >= MAX_ACTIVE_REQUESTS) throw new Error('Слишком много активных запросов');
+    const ac = new AbortController();
+    active.set(key, ac);
+    const sender = event?.sender;
+    if (sender && typeof sender.once === 'function' && !hookedSenders.has(sender)) {
+      hookedSenders.add(sender);
+      sender.once('destroyed', () => { hookedSenders.delete(sender); abortSender(`${sender.id ?? 0}:`); });
+    }
+    return { key, ac };
+  };
+
+  handle(CHANNELS.request, (payload, event) => {
     const request = sanitizeApiRequest(payload);
-    return client.request(request.path, { method: request.method, body: request.body });
+    const requestId = validRequestId(payload.requestId);
+    if (!requestId) return client.request(request.path, { method: request.method, body: request.body });
+    const { key, ac } = trackRequest(event, requestId);
+    return Promise.resolve(client.request(request.path, { method: request.method, body: request.body, signal: ac.signal }))
+      .finally(() => { if (active.get(key) === ac) active.delete(key); });
+  });
+  handle(CHANNELS.cancelRequest, (payload, event) => {
+    const requestId = validRequestId(payload.requestId);
+    const ac = requestId ? active.get(activeKey(event, requestId)) : null;
+    if (ac) { ac.abort(); active.delete(activeKey(event, requestId)); }
+    return { ok: Boolean(ac) };
   });
   handle(CHANNELS.requestBinary, (payload) => {
     const request = sanitizeApiRequest({ ...payload, method: 'GET' });

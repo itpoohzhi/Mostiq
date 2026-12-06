@@ -20,7 +20,8 @@ export interface ThreadSessionOptions {
   onExternalNavigateThread?: () => void;
 }
 function useCoreSync(reloadKey: number, setReloadKey: Setter<number>, setNotice: Setter<string | null>, setError: Setter<string | null>, onThreadUpdated: (threadId?: string) => void, onNavigateThread: (threadId: string, postId?: string | null) => void, onNavigateChannel: (channelId: string, postId?: string | null) => void) {
-  const [meta, setMeta] = useState<{ status: CoreStatus | null; meUser: string | null; mmUrl: string; autoEnrich: boolean }>({ status: null, meUser: null, mmUrl: '', autoEnrich: false });
+  // llmAvailable (UX-v20 REQ-05): пока ядро не подтвердило доступность LLM — false (ни автообогащения, ни LLM-поиска).
+  const [meta, setMeta] = useState<{ status: CoreStatus | null; meUser: string | null; mmUrl: string; autoEnrich: boolean; llmAvailable: boolean }>({ status: null, meUser: null, mmUrl: '', autoEnrich: false, llmAvailable: false });
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const threadUpdatedRef = useRef(onThreadUpdated); threadUpdatedRef.current = onThreadUpdated;
   const navigateRef = useRef(onNavigateThread); navigateRef.current = onNavigateThread;
@@ -37,7 +38,7 @@ function useCoreSync(reloadKey: number, setReloadKey: Setter<number>, setNotice:
     fetchMe().then((m) => { const mm = m as { username?: string; user?: { username?: string } }; const u = mm?.user?.username ?? mm?.username; if (alive && u) setMeta((p) => ({ ...p, meUser: u })); }).catch(() => {});
     api.notifications().then((r) => { if (alive) setNotifications(r.notifications); }).catch(() => {});
     void getBridge().request<{ mm_url?: string }>('/mm/session').then((r) => { if (alive && r?.mm_url) setMeta((p) => ({ ...p, mmUrl: r.mm_url! })); }).catch(() => {});
-    void getBridge().request<{ settings?: { auto_enrich_enabled?: boolean }; auto_enrich_enabled?: boolean }>('/settings/llm').then((r) => { if (alive) setMeta((p) => ({ ...p, autoEnrich: Boolean(r?.settings?.auto_enrich_enabled ?? r?.auto_enrich_enabled) })); }).catch(() => {});
+    void getBridge().request<{ settings?: { auto_enrich_enabled?: boolean; llm_available?: boolean }; auto_enrich_enabled?: boolean; llm_available?: boolean }>('/settings/llm').then((r) => { if (alive) setMeta((p) => ({ ...p, autoEnrich: Boolean(r?.settings?.auto_enrich_enabled ?? r?.auto_enrich_enabled), llmAvailable: (r?.llm_available ?? r?.settings?.llm_available ?? true) === true })); }).catch(() => {});
     return () => { alive = false; if (retryTimer) clearTimeout(retryTimer); };
   }, [reloadKey]);
   useEffect(() => {
@@ -58,8 +59,9 @@ function useCoreSync(reloadKey: number, setReloadKey: Setter<number>, setNotice:
       timer = setTimeout(flush, delay);
     };
     const handleEvent = (raw: unknown) => {
-      const ev = raw as { type?: string; thread_id?: string; title?: string; body?: string } | null;
+      const ev = raw as { type?: string; thread_id?: string; title?: string; body?: string; llm_available?: boolean } | null;
       const t = ev?.type;
+      if (t === 'llm.status' && typeof ev?.llm_available === 'boolean') { const available = ev.llm_available; setMeta((m) => (m.llmAvailable === available ? m : { ...m, llmAvailable: available })); return; }
       if (!t || IGNORED_EVENTS.has(t) || t.startsWith('notification.')) return;
       if (t === 'ui.navigate_thread') { const nav = parseNavigateEvent(ev); if (nav) navigateRef.current(nav.threadId, nav.postId); return; }
       if (t === 'ui.navigate_channel') { const chNav = parseNavigateChannelEvent(ev); if (chNav) navigateChannelRef.current(chNav.channelId, chNav.postId); return; }
@@ -217,7 +219,7 @@ export function useThreadSession(onOpenSearch?: () => void, options?: ThreadSess
   const onNavigateThread = useCallback((tid: string, postId?: string | null) => navToThreadRef.current(tid, postId), []);
   const onNavigateChannel = useCallback((cid: string, postId?: string | null) => optionsRef.current?.onNavigateChannel?.(cid, postId), []);
   const core = useCoreSync(reloadKey, setReloadKey, setNotice, setError, onThreadUpdated, onNavigateThread, onNavigateChannel);
-  const data = useInboxAndThread(tab, threadsMode, crtTab, activeTeamId, reloadKey, threadReloadKey, core.autoEnrich, setError, setNotice, pinnedThreadIdRef);
+  const data = useInboxAndThread(tab, threadsMode, crtTab, activeTeamId, reloadKey, threadReloadKey, core.autoEnrich && core.llmAvailable, setError, setNotice, pinnedThreadIdRef); // автообогащение — только при доступном LLM
   selectedIdHookRef.current = data.selectedId;
   const markViewed = useCallback((threadId: string) => {
     const t = data.threadsRef.current.find((x) => x.id === threadId);
@@ -231,7 +233,7 @@ export function useThreadSession(onOpenSearch?: () => void, options?: ThreadSess
   const navigateHit = useCallback((threadId: string, messageId: string) => { pinnedThreadIdRef.current = null; markViewed(threadId); data.setSelectedId(threadId); data.setTarget((t) => ({ messageId, nonce: t.nonce + 1 })); setNavMode('inbox'); setCameFromSearch(true); }, [markViewed]);
   const handleOpenSearch = useCallback(() => { setNavMode('search'); setCameFromSearch(false); onOpenSearch?.(); }, [onOpenSearch]);
   const returnToSearch = useCallback(() => { setNavMode('search'); setCameFromSearch(false); }, []);
-  const search = useSearchState(handleOpenSearch, navigateHit);
+  const search = useSearchState(handleOpenSearch, navigateHit, core.llmAvailable);
   const actions = useSessionActions(data, core.setNotifications, setNotice, setError, setReloadKey, setThreadsMode);
   const selectThread = useCallback((id: string, focusPostId?: string | null) => {
     pinnedThreadIdRef.current = null;

@@ -279,7 +279,7 @@ export async function enrichThread(db, threadId, options = {}) {
   const messages = buildEnrichMessages(thread, recentPosts, passport, {
     headPosts, summaryWindowPosts: windowLimit, totalPosts,
   });
-  const reply = await client.chat({ messages });
+  const reply = await client.chat({ messages, signal: options.signal });
   const parsed = parseSuggestion(reply.content);
   const suggestion = {
     ...parsed,

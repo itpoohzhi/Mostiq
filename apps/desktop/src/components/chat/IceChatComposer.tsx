@@ -47,7 +47,9 @@ export default function IceChatComposer({
 
   useEffect(() => {
     let alive = true;
-    void Promise.all([fetchLlmModels().catch(() => null), fetchLlmSettings().catch(() => null)])
+    // UX-v20 REQ-05: LLM недоступен/выключен — каталог моделей (исходящий /models) не запрашиваем; сохранённая модель берётся из настроек.
+    const catalogRequest = llmAvailable ? fetchLlmModels().catch(() => null) : Promise.resolve(null);
+    void Promise.all([catalogRequest, fetchLlmSettings().catch(() => null)])
       .then(([catalog, settings]) => {
         if (!alive) return;
         const list = Array.isArray(catalog?.models) ? catalog.models : [];

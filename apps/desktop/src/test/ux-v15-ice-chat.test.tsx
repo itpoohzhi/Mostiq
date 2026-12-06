@@ -65,17 +65,18 @@ describe('UX-v15 Wave 2: Antigravity Ice LLM Chat', () => {
 
     const { container } = render(
       <SidePanel
-        activeTab="chat" onTabChange={vi.fn()} passport={null} enriching={false}
+        passport={null} enriching={false}
         onSavePassport={vi.fn()} onEnrichPassport={vi.fn()} threadId="th-1"
         theme="mattermost-denim" onThemeChange={vi.fn()} llmAvailable
       />,
     );
 
-    const body = container.querySelector('.side-panel-body');
+    const chatSlot = container.querySelector('.side-panel-chat');
     const panel = screen.getByTestId('thread-chat-panel');
     const messages = screen.getByTestId('chat-messages');
     const dock = container.querySelector('.ice-composer-dock');
-    expect(body?.classList.contains('is-chat-tab')).toBe(true);
+    expect(container.querySelector('.side-panel-tabs')).toBeNull();
+    expect(chatSlot?.contains(panel)).toBe(true);
     expect(panel.classList.contains('is-tab-mode')).toBe(true);
     expect(dock).toBeTruthy();
     expect(messages.contains(dock)).toBe(false);

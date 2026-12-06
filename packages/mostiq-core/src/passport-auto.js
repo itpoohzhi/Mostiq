@@ -78,6 +78,31 @@ function collectAutoTags(posts, channel, channelDisplay) {
   return [...new Set(tags)].slice(0, 5);
 }
 
+const PROBLEM_RE = /\?|ошиб|error|fail|упал|не работает|сбо[йя]|инцидент|проблем|\b(?:5\d\d|429)\b|alert|alarm|\bmr\b|merge_request/i;
+const REQUEST_RE = /пожалуйста|прошу|просьба|нужно|надо|необходимо|подскажи|помоги|проверь|посмотри|глянь|сделай|please|could you|can you/i;
+const BOILERPLATE_RE = /^(?:Обычный тред канала|Просмотр завершён)/;
+const cleanStored = (v) => (BOILERPLATE_RE.test(str(v)) ? '' : str(v));
+
+// «В чём проблема»: последний проблемный пост, иначе последний отличный от корня ответ; без шаблонных заглушек.
+function pickAutoGist(posts, overview) {
+  if (!posts.length) return '';
+  const hit = [...posts].reverse().find((p) => PROBLEM_RE.test(str(p.message)));
+  const target = hit || (posts.length > 1 ? posts[posts.length - 1] : null);
+  const text = target ? preview(target.message, 160) : '';
+  return !hit && text === overview ? '' : text;
+}
+
+// «Что нужно сделать»: только при реальном сигнале действия, иначе ''.
+function pickAutoNextStep({ lastPost, lastIsMe, lastAuthor, triage, replyEval }) {
+  if (lastIsMe) return 'Вы уже ответили — ждём собеседника';
+  if (replyEval?.needsReply) return `Ответить ${lastAuthor || 'в треде'}${replyEval.reason ? ` (${replyEval.reason})` : ''}`;
+  if (triage?.status === 'no_reply_needed' || triage?.status === 'answered') return '';
+  const msg = str(lastPost?.message);
+  if (msg.includes('?')) return `Ответить ${lastAuthor || 'в треде'} на вопрос`;
+  if (REQUEST_RE.test(msg)) return `Выполнить просьбу${lastAuthor ? ` ${lastAuthor}` : ''}: ${preview(msg, 100)}`;
+  return '';
+}
+
 export function buildAutoPassport(db, thread, channel, posts, {
   meId = '',
   meLabel = '',
@@ -95,18 +120,9 @@ export function buildAutoPassport(db, thread, channel, posts, {
   const firstAuthor = safeAuthorLabel(firstPost?.author_name || threadAuthorLabel);
   const participants = collectParticipants(posts, threadAuthorLabel);
 
-  const autoGist = !firstPost
-    ? ''
-    : posts.length === 1 || lastPost?.id === firstPost.id
-      ? `${firstAuthor ? `${firstAuthor}: ` : ''}${preview(firstPost.message, 180)}`
-      : `${firstAuthor ? `${firstAuthor}: ` : ''}${preview(firstPost.message, 90)} → ${lastAuthor ? `${lastAuthor}: ` : ''}${preview(lastPost.message, 90)}`;
-
-  let autoNext = 'Просмотр завершён';
-  if (lastIsMe) autoNext = 'Вы уже ответили — ждём собеседника';
-  else if (triage?.status === 'no_reply_needed') autoNext = 'Ответ не требуется';
-  else if (replyEval?.needsReply) autoNext = `Ответить ${lastAuthor || 'в треде'} (${replyEval.reason})`;
-  else if (triage?.status === 'answered') autoNext = 'Отмечено: вы ответили';
-  else if (lastAuthor) autoNext = `Обычный тред канала (последнее от ${lastAuthor})`;
+  const autoOverview = formatThreadSubject(firstPost?.message, { maxLen: 160 }) || formatThreadSubject(thread?.title, { maxLen: 160 });
+  const autoGist = pickAutoGist(posts, autoOverview);
+  const autoNext = pickAutoNextStep({ lastPost, lastIsMe, lastAuthor, triage, replyEval });
 
   const base = existing || {};
   const existingPoints = Array.isArray(base.points) && base.points.length ? base.points : (Array.isArray(base.pain_points) ? base.pain_points : []);
@@ -122,8 +138,9 @@ export function buildAutoPassport(db, thread, channel, posts, {
     last_post_at: Math.max(num(thread?.last_post_at, 0), num(lastPost?.create_at, 0)),
     title_locked: titleLocked,
     title_source: str(base.title_source, 'auto'),
-    gist: str(base.gist) || autoGist,
-    next_step: str(base.next_step) || autoNext,
+    overview: str(base.overview) || autoOverview,
+    gist: cleanStored(base.gist) || autoGist,
+    next_step: cleanStored(base.next_step) || autoNext,
     owner: str(base.owner) || (replyEval?.needsReply ? (meLabel || 'Вы') : (lastAuthor || firstAuthor)),
     participants,
     points: existingPoints.length ? existingPoints : collectAutoPoints(posts),

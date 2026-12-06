@@ -126,6 +126,10 @@ test('POST /threads/:id/passport/enrich пробрасывает summary_posts_l
   });
   t.after(async () => { await srv.close(); ctx.close(); });
   const hdr = { authorization: `Bearer ${srv.token}`, 'content-type': 'application/json' };
+  const onModRes = await fetch(`${srv.url}/api/v1/settings/llm/models`, { headers: hdr });
+  const onModJson = await onModRes.json();
+  assert.equal(onModJson.ok, true);
+  assert.deepEqual(onModJson.models, ['web-access/moonshotai/Kimi-K2.6']);
   await fetch(`${srv.url}/api/v1/settings/llm`, { method: 'PATCH', headers: hdr, body: JSON.stringify({ enabled: false }) });
   const disRes = await fetch(`${srv.url}/api/v1/llm/status?refresh=1`, { headers: hdr });
   const disJson = await disRes.json();
@@ -133,8 +137,11 @@ test('POST /threads/:id/passport/enrich пробрасывает summary_posts_l
   assert.equal(disJson.llm_status_reason, 'LLM_DISABLED');
   const modRes = await fetch(`${srv.url}/api/v1/settings/llm/models`, { headers: hdr });
   const modJson = await modRes.json();
-  assert.equal(modJson.ok, true);
-  assert.deepEqual(modJson.models, ['web-access/moonshotai/Kimi-K2.6']);
+  assert.equal(modRes.status, 200);
+  assert.equal(modJson.ok, false);
+  assert.equal(modJson.llm_available, false);
+  assert.equal(modJson.llm_status_reason, 'LLM_DISABLED');
+  assert.deepEqual(modJson.models, []);
   const enrRes = await fetch(`${srv.url}/api/v1/threads/p1/passport/enrich`, {
     method: 'POST', headers: hdr, body: JSON.stringify({ summary_posts_limit: 42 }),
   });

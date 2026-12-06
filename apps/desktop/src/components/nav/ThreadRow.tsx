@@ -1,4 +1,4 @@
-import { Avatar } from './PeerAvatar';
+import { ThreadAvatar } from '../avatar/ThreadAvatar';
 import { memo, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { type SidebarMode, type ThreadSummary } from '../../api';
 import { displayPeerName, displayThreadTitle, isRawTechnicalId, formatPlaceBadge } from '../../lib/displayLabel';
@@ -125,7 +125,7 @@ export const ThreadRowItem = memo(function ThreadRowItem(props: ThreadRowProps) 
   return (
     <div className={`rail-row rail-row-grid thread-item rail-row--${mode}${selected ? ' thread-item-active' : ''}`} data-row-key={thread.id} data-sidebar-mode={mode} data-has-focus={thread.focus_post_id ? 'true' : undefined} style={{ minHeight: hasRowOverride ? 'var(--sidebar-row-h)' : `${spec.height}px` }}>
       <button type="button" className="rail-row__open" aria-current={selected} onClick={() => onSelect(thread.id)}>
-        <RowTitlePreview avatar={<Avatar userId={thread.peer_user_id || thread.author_id || undefined} displayName={isDm ? peerName : (displayPeerName(thread.author_name) || title)} fallbackName={isDm ? 'Личная переписка' : title} size={24} />} title={title} preview={previewLabel} previewLines={spec.previewLines} />
+        <RowTitlePreview avatar={<ThreadAvatar isBot={thread.is_bot} fromWebhook={thread.from_webhook} overrideIconUrl={thread.override_icon_url} isDm={Boolean(thread.is_dm || thread.channel_type === 'D')} userId={thread.peer_user_id || thread.author_id || undefined} displayName={isDm ? peerName : (displayPeerName(thread.author_name) || title)} fallbackName={isDm ? 'Личная переписка' : title} />} title={title} preview={previewLabel} previewLines={spec.previewLines} />
         <RowMetaFooter rowId={thread.id} placeLabel={placeLabel} placeTestId={`thread-row-place-${thread.id}`}
           pillNode={showPill && pill ? <span className={pill.cls} title={pill.title}><span className={`status-dot status-dot--${pill.tone}`} aria-hidden="true" /><PillIconView icon={pill.icon} /><span>{pill.text}</span></span> : null}
           replyCount={thread.reply_count} timeLabel={timestamp?.label} timeDateTime={timestamp?.dateTime} unread={unread} />

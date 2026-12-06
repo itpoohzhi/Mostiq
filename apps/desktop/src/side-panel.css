@@ -1,72 +1,49 @@
-.side-panel-tabs,
-.side-tabs {
-  position: sticky;
-  top: 0;
-  z-index: var(--z-sticky, 5);
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 0 var(--space-4);
-  background: var(--surface-primary);
-  border-bottom: 1px solid var(--border-subtle);
-  min-height: var(--navrow-h);
-}
-
-.side-panel-tabs [role="tab"],
-.side-tabs [role="tab"] {
-  min-height: var(--navrow-h);
-  padding: var(--space-2) var(--space-1);
-  background: transparent;
-  border: none;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  color: var(--text-secondary);
-  font-weight: 600;
-  transition: none;
-}
-
-.side-panel-tabs [role="tab"]:hover:not(:disabled),
-.side-tabs [role="tab"]:hover:not(:disabled) {
-  color: var(--text-primary);
-}
-
-.side-panel-tabs [role="tab"][aria-selected="true"],
-.side-tabs [role="tab"][aria-selected="true"] {
-  color: var(--accent-text);
-  border-bottom: 2px solid var(--accent-bar);
-}
-
+/* UX-v20: единая правая панель — компактная суть сверху, чат с моделью снизу (без вкладок). */
 .side-panel {
   min-width: 0;
   min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
   background: var(--surface-primary);
 }
 
-.side-panel-body {
-  padding: var(--space-4) var(--space-5);
+.side-panel-passport {
+  flex: 0 1 auto;
+  max-height: 34%;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.side-panel-passport[data-collapsed] { max-height: none; overflow: visible; }
+.side-panel-chat {
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  padding: var(--space-2) var(--space-3);
 }
 
 .side-panel button, .side-panel input, .side-panel select { max-width: 100%; }
 
-.passport-card {
-  background: var(--surface-raised);
-  border: 1px solid var(--border-default);
-  border-left: 4px solid var(--accent-bar);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-raised);
-  padding: var(--space-4) var(--space-5);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  margin: var(--space-3) 0;
-}
-
 .passport-panel { display: flex; flex-direction: column; gap: var(--space-2); }
+.passport-head { display: flex; align-items: center; gap: var(--space-2); min-height: 28px; }
+.passport-head__title { flex: 1 1 auto; min-width: 0; font-size: 13px; color: var(--text-primary); }
+.passport-collapse {
+  width: 24px; min-height: 24px; height: 24px; padding: 0; flex: 0 0 auto;
+  background: transparent; border: none; color: var(--text-secondary); cursor: pointer;
+}
+.passport-source-chip {
+  flex: 0 0 auto; padding: 0 var(--space-2); border-radius: var(--radius-pill);
+  background: var(--badge-neutral-bg); color: var(--badge-neutral-fg); font-size: 11px; line-height: 18px;
+}
+.passport-head .dot-trigger { opacity: 1; color: var(--text-secondary); }
+.passport-essence-rows { display: flex; flex-direction: column; gap: var(--space-2); }
+.passport-essence-row h4 { margin: 0 0 2px; font-size: 11px; font-weight: 700; letter-spacing: var(--caption-tracking); text-transform: uppercase; color: var(--text-caption); }
+.passport-essence-row p { margin: 0; font-size: 13px; line-height: 1.4; color: var(--text-primary); overflow-wrap: anywhere; }
+.passport-empty { margin: 0; font-size: 12px; }
+.passport-edit { display: flex; flex-direction: column; gap: var(--space-1); }
 .passport-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .passport-block { background: var(--surface-secondary); border: 1px solid var(--border-subtle); border-radius: var(--radius-card); padding: var(--space-2) var(--space-3); }
 .passport-block h4 { margin: 0 0 var(--space-1); color: var(--text-caption); }

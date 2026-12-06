@@ -207,8 +207,8 @@ export default function ThreadChatPanel({
           onClick={() => setOpen((v) => !v)}
         >
           <span aria-hidden="true">{open ? '▾' : '▸'}</span>{' '}
-          <span style={{ whiteSpace: 'nowrap' }}>{SCOPE_LABELS[scopeKind]}</span>
-          {scopeLabel && <span className="muted-text" data-testid="chat-scope-label" title={scopeLabel} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{scopeLabel}</span>}
+          <span className="ice-chat-head__kind">{SCOPE_LABELS[scopeKind]}</span>
+          {scopeLabel && <span className="muted-text ice-chat-head__scope" data-testid="chat-scope-label" title={scopeLabel}>{scopeLabel}</span>}
         </button>
         {scopeId && (
           <DotMenu
@@ -240,24 +240,23 @@ export default function ThreadChatPanel({
             )}
             <div ref={messagesRef} className="thread-chat-messages" data-testid="chat-messages">
               {messages.length === 0 && !activeTurn ? (
-                <div className="ice-empty-state" data-testid="chat-empty-state">
+                <div className={`ice-empty-state${llmAvailable ? '' : ' ice-empty-state--offline'}`} data-testid="chat-empty-state">
                   <span className="ice-empty-state__icon" aria-hidden="true">✦</span>
-                  <p className="empty ice-empty-state__title">Сообщений пока нет</p>
-                  <p className="ice-empty-state__sub">Выберите быстрый запрос или спросите модель:</p>
-                  <div className="ice-quick-prompts" data-testid="chat-quick-prompts">
-                    {QUICK_PROMPTS.map((prompt) => (
-                      <button
-                        key={prompt}
-                        type="button"
-                        className="ice-prompt-chip llm-disabled-control"
-                        disabled={llmBlocked}
-                        title={llmHint}
-                        onClick={() => sendText(prompt)}
-                      >
-                        {prompt}
-                      </button>
-                    ))}
-                  </div>
+                  {!llmAvailable ? (
+                    <p className="empty ice-empty-state__title" data-testid="chat-offline-state">Чат с моделью отключён — подключите LLM в настройках</p>
+                  ) : (
+                    <>
+                      <p className="empty ice-empty-state__title">Сообщений пока нет</p>
+                      <p className="ice-empty-state__sub">Выберите быстрый запрос или спросите модель:</p>
+                      <div className="ice-quick-prompts" data-testid="chat-quick-prompts">
+                        {QUICK_PROMPTS.map((prompt) => (
+                          <button key={prompt} type="button" className="ice-prompt-chip llm-disabled-control" disabled={llmBlocked} onClick={() => sendText(prompt)}>
+                            {prompt}
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
                 </div>
               ) : (
                 messages.map((m) => (

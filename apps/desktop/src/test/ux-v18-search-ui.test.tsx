@@ -165,6 +165,7 @@ describe('useSearchState: двухфазный поиск', () => {
     act(() => hook.current.setSearchQuery('деплой'));
     await waitFor(() => expect(hook.current.searchHits.map((h) => h.message_id)).toEqual(['a', 'b']));
     expect(hook.current.searchLoading).toBe(false);
+    act(() => hook.current.submitSearchNow()); // UX-v20: LLM — по Enter либо после паузы ввода
     await waitFor(() => expect(hook.current.searchLlmInfo.status).toBe('loading'));
     await waitFor(() => expect(spy.mock.calls.some(([, o]) => o?.llm === true)).toBe(true));
     expect(spy.mock.calls.filter(([, o]) => o?.llm === false)).toHaveLength(1);
@@ -182,6 +183,7 @@ describe('useSearchState: двухфазный поиск', () => {
     await waitFor(() => expect(hook.current.searchHits).toHaveLength(1));
     expect(spy.mock.calls.every(([, o]) => o?.llm === false)).toBe(true);
     act(() => hook.current.setSearchLlm(true));
+    act(() => hook.current.submitSearchNow());
     await waitFor(() => expect(hook.current.searchLlmInfo.status).toBe('fallback'));
     expect(hook.current.searchLlmInfo.error?.code).toBe('LLM_NETWORK');
     expect(hook.current.searchHits).toHaveLength(1);

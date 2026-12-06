@@ -39,17 +39,19 @@ function mergePrepend(previous: GlobalFeedPost[], fresh: GlobalFeedPost[]): Glob
 function readStoredFilters(): GlobalFeedFilters {
   try {
     if (typeof window === 'undefined' || typeof window.localStorage?.getItem !== 'function') {
-      return { channel_ids: [], user_ids: [] };
+      return { channel_ids: [], user_ids: [], exclude_channel_ids: [], exclude_user_ids: [] };
     }
     const raw = window.localStorage.getItem(GLOBAL_FEED_FILTERS_KEY);
-    if (!raw) return { channel_ids: [], user_ids: [] };
+    if (!raw) return { channel_ids: [], user_ids: [], exclude_channel_ids: [], exclude_user_ids: [] };
     const parsed = JSON.parse(raw) as Partial<GlobalFeedFilters> | null;
+    const excludeChannels = normalizeFeedIds(parsed?.exclude_channel_ids), excludeUsers = normalizeFeedIds(parsed?.exclude_user_ids);
     return {
-      channel_ids: normalizeFeedIds(parsed?.channel_ids),
-      user_ids: normalizeFeedIds(parsed?.user_ids),
+      channel_ids: normalizeFeedIds(parsed?.channel_ids).filter((id) => !excludeChannels.includes(id)),
+      user_ids: normalizeFeedIds(parsed?.user_ids).filter((id) => !excludeUsers.includes(id)),
+      exclude_channel_ids: excludeChannels, exclude_user_ids: excludeUsers,
     };
   } catch {
-    return { channel_ids: [], user_ids: [] };
+    return { channel_ids: [], user_ids: [], exclude_channel_ids: [], exclude_user_ids: [] };
   }
 }
 
@@ -81,29 +83,25 @@ export function useGlobalFeed(teamId?: string | null) {
     }
   }, [filters]);
 
-  const addChannelFilter = useCallback((id: string) => {
-    const clean = id.trim();
+  const updateFilter = useCallback((kind: 'channel' | 'user', exclude: boolean, id: string, remove = false) => {
+    const clean = normalizeFeedIds([id])[0];
     if (!clean) return;
-    setFilters((prev) => (prev.channel_ids.includes(clean) ? prev : { ...prev, channel_ids: [...prev.channel_ids, clean] }));
+    const key = `${exclude ? 'exclude_' : ''}${kind}_ids` as keyof GlobalFeedFilters;
+    const opposite = `${exclude ? '' : 'exclude_'}${kind}_ids` as keyof GlobalFeedFilters;
+    setFilters((prev) => ({ ...prev,
+      [key]: remove ? prev[key].filter((v) => v !== clean) : normalizeFeedIds([...prev[key], clean]),
+      [opposite]: remove ? prev[opposite] : prev[opposite].filter((v) => v !== clean),
+    }));
   }, []);
-
-  const removeChannelFilter = useCallback((id: string) => {
-    setFilters((prev) => ({ ...prev, channel_ids: prev.channel_ids.filter((item) => item !== id) }));
-  }, []);
-
-  const addUserFilter = useCallback((id: string) => {
-    const clean = id.trim();
-    if (!clean) return;
-    setFilters((prev) => (prev.user_ids.includes(clean) ? prev : { ...prev, user_ids: [...prev.user_ids, clean] }));
-  }, []);
-
-  const removeUserFilter = useCallback((id: string) => {
-    setFilters((prev) => ({ ...prev, user_ids: prev.user_ids.filter((item) => item !== id) }));
-  }, []);
-
-  const clearFilters = useCallback(() => {
-    setFilters((prev) => (prev.channel_ids.length || prev.user_ids.length ? { channel_ids: [], user_ids: [] } : prev));
-  }, []);
+  const addChannelFilter = (id: string) => updateFilter('channel', false, id);
+  const removeChannelFilter = (id: string) => updateFilter('channel', false, id, true);
+  const addUserFilter = (id: string) => updateFilter('user', false, id);
+  const removeUserFilter = (id: string) => updateFilter('user', false, id, true);
+  const addExcludeChannelFilter = (id: string) => updateFilter('channel', true, id);
+  const removeExcludeChannelFilter = (id: string) => updateFilter('channel', true, id, true);
+  const addExcludeUserFilter = (id: string) => updateFilter('user', true, id);
+  const removeExcludeUserFilter = (id: string) => updateFilter('user', true, id, true);
+  const clearFilters = useCallback(() => setFilters({ channel_ids: [], user_ids: [], exclude_channel_ids: [], exclude_user_ids: [] }), []);
 
   const request = useCallback(async function run(mode: RequestMode, explicit = false): Promise<void> {
     if (busy.current) {
@@ -128,7 +126,7 @@ export function useGlobalFeed(teamId?: string | null) {
     try {
       const page = await fetchGlobalFeed({
         channel_ids: filters.channel_ids,
-        user_ids: filters.user_ids,
+        user_ids: filters.user_ids, exclude_channel_ids: filters.exclude_channel_ids, exclude_user_ids: filters.exclude_user_ids,
         team_id: teamId ?? undefined,
         ...pageCursor,
       });
@@ -195,7 +193,7 @@ export function useGlobalFeed(teamId?: string | null) {
         hasFilters &&
         (channelIds.length === 0 || (Boolean(ev.channel_id) && !channelIds.includes(ev.channel_id!))) &&
         (userIds.length === 0 || (Boolean(ev.user_id) && !userIds.includes(ev.user_id!)));
-      if (skipCreated) return;
+      if (skipCreated || (ev.type === 'posts.created' && ((ev.channel_id && filters.exclude_channel_ids.includes(ev.channel_id)) || (ev.user_id && filters.exclude_user_ids.includes(ev.user_id))))) return;
 
       const eventMode: RefreshMode = ev.type === 'posts.created' ? 'prepend' : 'replace';
       if (!atTop.current) {
@@ -234,6 +232,7 @@ export function useGlobalFeed(teamId?: string | null) {
   return {
     items, hasMore, loading, error, pendingNewCount, filters,
     addChannelFilter, removeChannelFilter, addUserFilter, removeUserFilter, clearFilters,
+    addExcludeChannelFilter, removeExcludeChannelFilter, addExcludeUserFilter, removeExcludeUserFilter,
     setAtTop,
     refresh: () => request('replace', true),
     loadMore: () => request('append'),

@@ -107,10 +107,12 @@ describe('UX v15 wave 3: audit fixes', () => {
     expect(screen.getByTestId('thread-header-title').textContent).toContain('Иван Петров');
   });
 
-  it('PassportPanel передаёт peer_name в displayThreadTitle и сохраняет неинтерактивные ссылки', () => {
-    const text = src('components/PassportPanel.tsx');
-    expect(text).toMatch(/displayThreadTitle\(\{[^}]*peer_name:/);
-    expect(text).toMatch(/<PassportLinksText[^>]*interactive=\{false\}/s);
+  it('ThreadHeader передаёт peer_name в displayThreadTitle, а overview в Паспорте неинтерактивен', () => {
+    expect(src('components/ThreadHeader.tsx')).toMatch(/displayThreadTitle\(\{[^}]*peer_name:/);
+    const meta = src('components/PassportMetaSection.tsx');
+    expect(meta).toMatch(/id:\s*'overview'[^}]*interactive:\s*false/);
+    expect(meta).toContain('<PassportLinksText');
+    expect(src('components/PassportPanel.tsx')).toContain('PassportEssenceRows');
   });
 
   it('.thread-header-place-btn — чистый текст без рамки-пилюли', () => {

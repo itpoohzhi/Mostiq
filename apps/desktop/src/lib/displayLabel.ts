@@ -19,6 +19,8 @@ export interface ThreadTitleInput {
   title?: string | null;
   preview?: string | null;
   is_dm?: boolean | null;
+  /** Необязательный лимит длины (по умолчанию 64; шапка треда передаёт 160). */
+  maxLen?: number | null;
 }
 
 export function isRawTechnicalId(s?: string | null): boolean {
@@ -93,7 +95,13 @@ export function displayAuthorLabel(
   return state === 'full' ? label : '';
 }
 
-export function displayThreadTitle(input: ThreadTitleInput): string {
+/** Лимит заголовка: компактные строки списков — 64, шапка треда — 160 (UX-v20). */
+export const THREAD_TITLE_MAX_COMPACT = 64;
+export const THREAD_TITLE_MAX_HEADER = 160;
+
+export function displayThreadTitle(input: ThreadTitleInput, opts: number | { maxLen?: number } = {}): string {
+  const requested = typeof opts === 'number' ? opts : (opts.maxLen ?? input.maxLen);
+  const maxLen = Number.isFinite(requested) && Number(requested) > 0 ? Number(requested) : THREAD_TITLE_MAX_COMPACT;
   if (input.is_dm && !input.title_locked && !cleanDisplayText(input.passport_title)) {
     const peer = displayPeerName(input.peer_name);
     return peer ? `Личная переписка с ${peer}` : 'Личная переписка';
@@ -102,7 +110,7 @@ export function displayThreadTitle(input: ThreadTitleInput): string {
   const source = cleanDisplayText(input?.passport_title)
     || cleanDisplayText(input?.title)
     || cleanDisplayText(input?.first_preview || input?.preview);
-  return !source && input.is_dm && displayPeerName(input.peer_name) ? `Личная переписка с ${displayPeerName(input.peer_name)}` : source ? formatThreadSubject(source, { maxLen: 64, fallback }) : fallback;
+  return !source && input.is_dm && displayPeerName(input.peer_name) ? `Личная переписка с ${displayPeerName(input.peer_name)}` : source ? formatThreadSubject(source, { maxLen, fallback }) : fallback;
 }
 
 /** Не выдаём служебную подпись диалога за имя собеседника. */

@@ -18,13 +18,15 @@ const hasTable = (db, name) => Boolean(db.prepare("SELECT 1 AS ok FROM sqlite_ma
 const escapeLike = (s) => s.replace(/[\\%_]/g, (ch) => `\\${ch}`);
 
 // Условия WHERE + аргументы: фильтры канала, команды, типа, поиска и keyset-курсора.
-function buildWhere({ teamId, includeMuted, channelType, search, beforeTs, beforeId, channelIds, userIds }) {
+function buildWhere({ teamId, includeMuted, channelType, search, beforeTs, beforeId, channelIds, userIds, excludeChannelIds, excludeUserIds }) {
   const where = ["NOT (p.type LIKE 'system\\_%' ESCAPE '\\')"]; // системные join/leave в ленту не попадают
   const args = [];
   const selected = [];
   if (channelIds.length) { selected.push(`p.channel_id IN (${channelIds.map(() => '?').join(',')})`); args.push(...channelIds); }
   if (userIds.length) { selected.push(`p.user_id IN (${userIds.map(() => '?').join(',')})`); args.push(...userIds); }
   if (selected.length) where.push(`(${selected.join(' OR ')})`);
+  if (excludeChannelIds.length) { where.push(`p.channel_id NOT IN (${excludeChannelIds.map(() => '?').join(',')})`); args.push(...excludeChannelIds); }
+  if (excludeUserIds.length) { where.push(`p.user_id NOT IN (${excludeUserIds.map(() => '?').join(',')})`); args.push(...excludeUserIds); }
   if (channelType === 'dm') where.push("c.type = 'D'");
   else if (channelType === 'channels') where.push("COALESCE(c.type, 'O') <> 'D'");
   if (teamId) {
@@ -134,13 +136,13 @@ function makeMuteCheck(db, now) {
 
 export function listGlobalFeed(db, {
   limit = 50, beforeTs = null, beforeId = null, teamId = null, includeMuted = false,
-  channelType = 'all', search = '', meId = null, now = Date.now(), channelIds = [], userIds = [],
+  channelType = 'all', search = '', meId = null, now = Date.now(), channelIds = [], userIds = [], excludeChannelIds = [], excludeUserIds = [],
 } = {}) {
   const max = clampInt(limit, 1, GLOBAL_FEED_MAX_LIMIT, 50);
   const type = GLOBAL_FEED_CHANNEL_TYPES.includes(channelType) ? channelType : 'all';
   const me = str(meId) || str(readMeUserId(db));
   const filter = {
-    channelIds, userIds,
+    channelIds, userIds, excludeChannelIds, excludeUserIds,
     teamId: str(teamId).trim(), includeMuted: Boolean(includeMuted), channelType: type,
     search: lower(str(search).trim().slice(0, MAX_SEARCH_LEN)),
   };

@@ -36,11 +36,10 @@ describe('T-GUI: Workspace geometry, center search & side-panel passport persist
     fireEvent.change(searchInput, { target: { value: 'релиз' } });
     await waitFor(() => expect(within(center as HTMLElement).getAllByTestId('search-group')).toHaveLength(2));
 
-    fireEvent.click(within(sidePanel).getByRole('tab', { name: 'Чат с моделью' }));
-    expect(screen.getByTestId('thread-chat-panel')).toBeTruthy();
-
-    fireEvent.click(within(sidePanel).getByRole('tab', { name: 'Паспорт' }));
-    expect(screen.getByTestId('passport-panel')).toBeTruthy();
+    // UX-v20: вкладок нет — паспорт и чат всегда показаны вместе, состояние поиска не теряется.
+    expect(within(sidePanel).queryAllByRole('tab')).toHaveLength(0);
+    expect(within(sidePanel).getByTestId('passport-panel')).toBeTruthy();
+    expect(within(sidePanel).getByTestId('thread-chat-panel')).toBeTruthy();
     expect((screen.getByTestId('center-search-input') as HTMLInputElement).value).toBe('релиз');
     expect(within(center as HTMLElement).getAllByTestId('search-group')).toHaveLength(2);
 

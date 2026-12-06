@@ -133,30 +133,39 @@ async function run() {
     await page.locator('[data-row-key="th1"] .rail-row__open, .thread-item .rail-row__open').first().click({ timeout: 15_000 });
 
     const sideTabs = await page.locator('[data-testid="side-panel"] [role="tab"]').allInnerTexts();
-    assert.ok(sideTabs.some((t) => t.includes('Паспорт')), `Отсутствует вкладка Паспорт: ${JSON.stringify(sideTabs)}`);
-    assert.ok(sideTabs.some((t) => t.includes('Чат с моделью')), `Отсутствует вкладка Чат с моделью: ${JSON.stringify(sideTabs)}`);
-    assert.ok(!sideTabs.some((t) => t.includes('Настройки')), `В SidePanel не должно быть вкладки Настройки: ${JSON.stringify(sideTabs)}`);
-
-    // Вкладка «Чат с моделью»: композер прижат к низу панели, быстрые подсказки видны.
-    await page.locator('[data-testid="side-panel"] [role="tab"]', { hasText: 'Чат с моделью' }).first().click();
+    // UX-v20: единая правая панель без вкладок — «Суть треда» сверху и чат с прижатым композером снизу одновременно.
+    assert.equal(sideTabs.length, 0, `В SidePanel не должно быть вкладок: ${JSON.stringify(sideTabs)}`);
+    await page.waitForSelector('[data-testid="passport-panel"]', { state: 'visible', timeout: 10_000 });
+    await page.waitForSelector('[data-testid="thread-chat-panel"]', { state: 'visible', timeout: 10_000 });
     await page.waitForSelector('.ice-composer', { state: 'visible', timeout: 10_000 });
     await page.waitForSelector('[data-testid="chat-input"]', { state: 'visible', timeout: 5_000 });
     const geometry = await page.evaluate(() => {
-      const rect = (sel) => { const el = document.querySelector(sel); if (!el) return null; const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; };
+      const rect = (sel) => { const el = document.querySelector(sel); if (!el) return null; const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
+      const offline = document.querySelector('[data-testid="chat-offline-state"]');
       return {
         panel: rect('[data-testid="side-panel"]') ?? rect('.side-panel'),
+        passport: rect('[data-testid="passport-panel"]'),
+        chat: rect('[data-testid="thread-chat-panel"]'),
         messages: rect('[data-testid="chat-messages"]'),
         composer: rect('.ice-composer'),
-        quick: document.querySelectorAll('.ice-quick-prompts .ice-prompt-chip').length,
+        header: rect('[data-testid="slim-thread-header"]'),
         quickVisible: Array.from(document.querySelectorAll('.ice-quick-prompts .ice-prompt-chip')).some((el) => el.getBoundingClientRect().height > 0),
+        offlineVisible: Boolean(offline && offline.getBoundingClientRect().height > 0),
+        oldChrome: document.querySelectorAll('[data-testid="passport-place"], [data-testid="passport-tags"], [data-testid="side-tab-chat"]').length,
         topbarButtons: document.querySelectorAll('header.topbar button').length,
       };
     });
-    assert.ok(geometry.panel && geometry.composer, `Нет геометрии панели/композера: ${JSON.stringify(geometry)}`);
-    assert.ok(geometry.composer.bottom >= geometry.panel.bottom - 36, `Композер не прижат к низу панели: ${JSON.stringify(geometry)}`);
-    if (geometry.messages) assert.ok(geometry.composer.top >= geometry.messages.top, `Композер выше области сообщений: ${JSON.stringify(geometry)}`);
-    assert.ok(geometry.quick > 0 && geometry.quickVisible, `Быстрые подсказки (.ice-quick-prompts / .ice-chip) не видны: ${JSON.stringify(geometry)}`);
-    assert.equal(geometry.topbarButtons, 0, `После переключения вкладки в header.topbar появились <button>: ${geometry.topbarButtons}`);
+    const { panel, passport, chat, composer, header } = geometry;
+    assert.ok(panel && passport && chat && composer, `Нет геометрии панели/паспорта/чата/композера: ${JSON.stringify(geometry)}`);
+    assert.ok(passport.width > 0 && passport.height > 0 && chat.width > 0 && chat.height > 0, `Паспорт и чат должны быть видны одновременно: ${JSON.stringify(geometry)}`);
+    assert.ok(passport.bottom <= chat.top + 1, `Паспорт должен быть строго выше чата: ${JSON.stringify(geometry)}`);
+    assert.ok(composer.bottom >= panel.bottom - 36, `Композер не прижат к низу панели: ${JSON.stringify(geometry)}`);
+    if (geometry.messages) assert.ok(composer.top >= geometry.messages.top, `Композер выше области сообщений: ${JSON.stringify(geometry)}`);
+    assert.ok(geometry.quickVisible || geometry.offlineVisible, `Нет ни быстрых подсказок, ни offline-состояния чата: ${JSON.stringify(geometry)}`);
+    assert.ok(!(geometry.quickVisible && geometry.offlineVisible), `Offline-состояние не должно показывать быстрые подсказки: ${JSON.stringify(geometry)}`);
+    assert.equal(geometry.oldChrome, 0, `В паспорте остались #место/#теги/вкладки: ${JSON.stringify(geometry)}`);
+    assert.ok(header && header.height >= 40 && header.height <= 84, `Высота шапки треда вне 40..84px: ${JSON.stringify(header)}`);
+    assert.equal(geometry.topbarButtons, 0, `В header.topbar появились <button>: ${geometry.topbarButtons}`);
 
     const pluginDir = join(here, 'smoke');
     if (existsSync(pluginDir)) {

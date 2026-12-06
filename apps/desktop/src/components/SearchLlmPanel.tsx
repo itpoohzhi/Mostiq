@@ -50,7 +50,7 @@ function warningText(info: SearchLlmInfo): string {
 }
 
 /** Панель над результатами: спиннер, ответ в Markdown либо честная причина недоступности. Не блокирует FTS; без кнопок. */
-export default function SearchLlmPanel({ info }: { info: SearchLlmInfo }) {
+export default function SearchLlmPanel({ info, pendingInput = false }: { info: SearchLlmInfo; pendingInput?: boolean }) {
   const seconds = useElapsedSeconds(info.status === 'loading');
   if (info.status === 'loading') {
     return (
@@ -58,6 +58,14 @@ export default function SearchLlmPanel({ info }: { info: SearchLlmInfo }) {
         <span className="search-llm__spinner" aria-hidden="true" />
         LLM-ассистент анализирует… {seconds} с
       </div>
+    );
+  }
+  // UX-v20: запрос набран, LLM ещё не запущен — ненавязчивая подсказка вместо спиннера (без кнопок).
+  if (pendingInput) {
+    return (
+      <p className="search-llm__waiting muted-text" aria-live="polite" data-testid="search-llm-waiting">
+        Ожидаю окончания ввода… Нажмите Enter для запуска LLM сразу
+      </p>
     );
   }
   const retrieval = isRetrieval(info);

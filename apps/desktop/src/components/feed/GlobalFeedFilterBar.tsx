@@ -10,6 +10,8 @@ interface Props {
   onRemoveChannel: (id: string) => void;
   onAddUser: (id: string) => void;
   onRemoveUser: (id: string) => void;
+  onAddExcludeChannel?: (id: string) => void; onRemoveExcludeChannel?: (id: string) => void;
+  onAddExcludeUser?: (id: string) => void; onRemoveExcludeUser?: (id: string) => void;
   onClear: () => void;
 }
 
@@ -32,8 +34,11 @@ export function GlobalFeedFilterBar({
   onRemoveChannel,
   onAddUser,
   onRemoveUser,
-  onClear,
+  onClear, onAddExcludeChannel, onRemoveExcludeChannel, onAddExcludeUser, onRemoveExcludeUser,
 }: Props) {
+  const [mode, setMode] = useState<'include' | 'exclude'>('include');
+  const excludedChannels = filters.exclude_channel_ids ?? [];
+  const excludedUsers = filters.exclude_user_ids ?? [];
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const rootRef = useRef<HTMLDivElement>(null);
@@ -47,6 +52,7 @@ export function GlobalFeedFilterBar({
         event.stopPropagation();
         setOpen(false);
         setQuery('');
+        rootRef.current?.querySelector<HTMLButtonElement>('.global-feed-add-btn')?.focus();
       }
     };
     const onOutside = (event: Event) => {
@@ -69,25 +75,19 @@ export function GlobalFeedFilterBar({
   const userMap = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
 
   const { matchedChannels, matchedUsers } = useMemo(() => {
-    const needle = query.trim().toLocaleLowerCase('ru-RU');
-    const selectedChannels = new Set(filters.channel_ids);
-    const selectedUsers = new Set(filters.user_ids);
+    const needle = query.replace(/^[−-]/, '').trim().toLocaleLowerCase('ru-RU');
     const ch = channels
-      .filter((c) => !selectedChannels.has(c.id))
       .filter((c) => !needle || [c.display_name, c.name].some((v) => v?.toLocaleLowerCase('ru-RU').includes(needle)))
       .slice(0, SECTION_LIMIT);
     const us = users
-      .filter((u) => !selectedUsers.has(u.id))
       .filter((u) => !needle || [u.last_name, u.first_name, u.display_name, u.username].some((v) => v?.toLocaleLowerCase('ru-RU').includes(needle)))
       .slice(0, SECTION_LIMIT);
     return { matchedChannels: ch, matchedUsers: us };
   }, [channels, users, filters.channel_ids, filters.user_ids, query]);
 
-  const hasFilters = filters.channel_ids.length > 0 || filters.user_ids.length > 0;
+  const hasFilters = filters.channel_ids.length + filters.user_ids.length + excludedChannels.length + excludedUsers.length > 0;
   const pick = (apply: (id: string) => void, id: string) => {
     apply(id);
-    setOpen(false);
-    setQuery('');
   };
 
   return (
@@ -105,13 +105,16 @@ export function GlobalFeedFilterBar({
         </button>
         {open && (
           <div className="global-feed-filter-popover" role="dialog" aria-label="Фильтр по каналам и авторам">
+            <div className="global-feed-filter-mode" role="radiogroup" aria-label="Режим фильтра">
+              {(['include', 'exclude'] as const).map((value) => <button key={value} type="button" role="radio" aria-checked={mode === value} data-mode={value} data-testid={`global-feed-mode-${value}`} onClick={() => setMode(value)}>{value === 'include' ? 'Показывать (+)' : 'Исключить (−)'}</button>)}
+            </div>
             <input
               ref={inputRef}
               type="search"
               className="global-feed-filter-input"
               data-testid="global-feed-filter-input"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => { setQuery(e.target.value); if (/^[−-]/.test(e.target.value)) setMode('exclude'); else if (/^\+/.test(e.target.value)) setMode('include'); }}
               placeholder="Канал или фамилия…"
               aria-label="Поиск канала или автора"
             />
@@ -120,7 +123,7 @@ export function GlobalFeedFilterBar({
                 <div className="global-feed-filter-section">
                   <div className="global-feed-filter-heading">Каналы</div>
                   {matchedChannels.map((c) => (
-                    <button key={c.id} type="button" className="global-feed-filter-option" onClick={() => pick(onAddChannel, c.id)}>
+                    <button key={c.id} type="button" className="global-feed-filter-option" aria-pressed={(mode === 'exclude' ? excludedChannels : filters.channel_ids).includes(c.id)} onClick={() => pick(mode === 'exclude' ? (excludedChannels.includes(c.id) ? onRemoveExcludeChannel : onAddExcludeChannel) ?? (() => {}) : filters.channel_ids.includes(c.id) ? onRemoveChannel : onAddChannel, c.id)}>
                       <span>{formatChannelLabel(c)}</span>
                     </button>
                   ))}
@@ -132,7 +135,7 @@ export function GlobalFeedFilterBar({
                   {matchedUsers.map((u) => {
                     const label = formatUserLabel(u);
                     return (
-                      <button key={u.id} type="button" className="global-feed-filter-option" onClick={() => pick(onAddUser, u.id)}>
+                      <button key={u.id} type="button" className="global-feed-filter-option" aria-pressed={(mode === 'exclude' ? excludedUsers : filters.user_ids).includes(u.id)} onClick={() => pick(mode === 'exclude' ? (excludedUsers.includes(u.id) ? onRemoveExcludeUser : onAddExcludeUser) ?? (() => {}) : filters.user_ids.includes(u.id) ? onRemoveUser : onAddUser, u.id)}>
                         <span>{label}</span>
                         {u.username && label !== u.username && <span className="global-feed-filter-meta">@{u.username}</span>}
                       </button>
@@ -154,12 +157,12 @@ export function GlobalFeedFilterBar({
           <button
             key={`ch-${id}`}
             type="button"
-            className="global-feed-chip"
+            className="global-feed-chip" data-mode="include"
             data-testid={`global-feed-chip-channel-${id}`}
-            aria-label={`Удалить фильтр канала ${label}`}
+            aria-label={`Показывать: ${label}. Удалить фильтр канала`}
             onClick={() => onRemoveChannel(id)}
           >
-            <span>{label}</span>
+            <span>+ {label}</span>
             <span className="global-feed-chip__remove" aria-hidden="true">×</span>
           </button>
         );
@@ -171,16 +174,20 @@ export function GlobalFeedFilterBar({
           <button
             key={`user-${id}`}
             type="button"
-            className="global-feed-chip"
+            className="global-feed-chip" data-mode="include"
             data-testid={`global-feed-chip-user-${id}`}
-            aria-label={`Удалить фильтр автора ${label}`}
+            aria-label={`Показывать: ${label}. Удалить фильтр автора`}
             onClick={() => onRemoveUser(id)}
           >
-            <span>{label}</span>
+            <span>+ {label}</span>
             <span className="global-feed-chip__remove" aria-hidden="true">×</span>
           </button>
         );
       })}
+      {(['channel', 'user'] as const).flatMap((kind) => (kind === 'channel' ? excludedChannels : excludedUsers).map((id) => {
+        const label = kind === 'channel' ? (channelMap.has(id) ? formatChannelLabel(channelMap.get(id)!) : `#${id}`) : (userMap.has(id) ? formatUserLabel(userMap.get(id)!) : id);
+        return <button key={`exclude-${kind}-${id}`} type="button" className="global-feed-chip" data-mode="exclude" data-testid={`global-feed-chip-exclude-${kind}-${id}`} aria-label={`Исключено: ${label}. Удалить фильтр`} onClick={() => (kind === 'channel' ? onRemoveExcludeChannel : onRemoveExcludeUser)?.(id)}><span>− {label}</span><span className="global-feed-chip__remove" aria-hidden="true">×</span></button>;
+      }))}
       {hasFilters && (
         <button type="button" className="global-feed-clear-btn" data-testid="global-feed-clear-filters" onClick={onClear}>
           Очистить

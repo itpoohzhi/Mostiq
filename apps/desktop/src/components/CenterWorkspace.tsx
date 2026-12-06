@@ -28,6 +28,9 @@ interface Props {
   onSearchQueryChange: (val: string) => void;
   onSearchLlmChange: (val: boolean) => void;
   onSelectHit: (hit: SearchHitItem) => void;
+  llmPendingInput?: boolean;
+  onSubmitSearch?: () => void;
+  onCompositionChange?: (composing: boolean) => void;
   selectedId: string | null;
   selectedChannel?: ChannelSummary | null;
   channelFocusPostId?: string;
@@ -92,7 +95,8 @@ export default function CenterWorkspace(props: Props) {
           visitedIds={props.visitedIds} loading={props.searchLoading} error={props.searchError}
           focusSignal={props.searchFocusSignal} inputRef={props.searchInputRef}
           onQueryChange={props.onSearchQueryChange} onLlmAssistChange={props.onSearchLlmChange}
-          onSelectHit={props.onSelectHit}
+          onSelectHit={props.onSelectHit} llmPendingInput={props.llmPendingInput}
+          onSubmitSearch={props.onSubmitSearch} onCompositionChange={props.onCompositionChange}
         />
       </main>
     );

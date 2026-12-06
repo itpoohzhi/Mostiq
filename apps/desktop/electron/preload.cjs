@@ -19,13 +19,22 @@ const CH = Object.freeze({
   setCustomStatus: 'mostiq:set-custom-status',
   toggleFavorite: 'mostiq:toggle-favorite',
   moveChannelCategory: 'mostiq:move-channel-category',
+  cancelRequest: 'mm:cancel-request',
 });
+
+// requestId отменяемого запроса (UX-v20 REQ-02): только безопасный формат, иначе поле отбрасывается.
+const REQUEST_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
+function safeRequestId(value) {
+  return typeof value === 'string' && REQUEST_ID_RE.test(value) ? value : '';
+}
 
 function normalizeInit(init) {
   const source = init && typeof init === 'object' ? init : {};
+  const requestId = safeRequestId(source.requestId);
   return {
     method: typeof source.method === 'string' ? source.method : 'GET',
     body: source.body === undefined ? null : source.body,
+    ...(requestId ? { requestId } : {}),
   };
 }
 
@@ -142,6 +151,10 @@ contextBridge.exposeInMainWorld('mmApi', {
   },
   requestBinary(path) {
     return ipcRenderer.invoke(CH.requestBinary, { path: String(path || '') });
+  },
+  // Отмена ранее начатого request(path, { requestId }): Main прерывает fetch к Core (а Core — LLM-вызов).
+  cancelRequest(requestId) {
+    return ipcRenderer.invoke(CH.cancelRequest, { requestId: safeRequestId(requestId) });
   },
   status() {
     return ipcRenderer.invoke(CH.status);

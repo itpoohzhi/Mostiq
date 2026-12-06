@@ -71,6 +71,8 @@ export function useLlmAvailability(
   }));
   const [loading, setLoading] = useState(false);
   const mountedRef = useRef(true);
+  /** Было ли хоть одно подтверждённое состояние (ответ ядра или SSE): до него сбой опроса = «LLM недоступен». */
+  const knownRef = useRef(opts.initialAvailable !== undefined);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -82,7 +84,7 @@ export function useLlmAvailability(
   const applyPayload = useCallback((raw: AvailabilityPayload | null | undefined) => {
     if (!mountedRef.current) return;
     const patch = extractAvailabilityPatch(raw);
-    if (patch) setState((prev) => mergeAvailability(prev, patch));
+    if (patch) { knownRef.current = true; setState((prev) => mergeAvailability(prev, patch)); }
   }, []);
 
   const refresh = useCallback(async (probe = false) => {
@@ -91,7 +93,11 @@ export function useLlmAvailability(
       const res = probe ? await fetchLlmStatus({ refresh: true }) : await fetchLlmSettings();
       applyPayload(res);
     } catch {
-      // Сохраняем последнее известное состояние при временной ошибке опроса.
+      // Временный сбой опроса сохраняет последнее известное состояние; если состояния ещё не было вовсе
+      // (ядро недоступно при старте) — честно «LLM недоступен» (LLM_UNREACHABLE), а не вечный оптимизм.
+      if (mountedRef.current && !knownRef.current) {
+        setState((prev) => mergeAvailability(prev, { llmAvailable: false, llmStatusReason: 'LLM_UNREACHABLE' }));
+      }
     } finally {
       if (mountedRef.current) setLoading(false);
     }

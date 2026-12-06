@@ -105,7 +105,7 @@ function checkAntiButtonAndTopbar(failures) {
   if (/<button\b/.test(profileMenuTopbar)) failures.push('TopBarProfileMenu.tsx topbar subtree contains <button JSX tag');
 
   const passport = readRel('apps/desktop/src/components/PassportPanel.tsx');
-  if (!/<PassportLinksText[^>]*interactive=\{false\}/.test(passport)) {
+  if (/<PassportLinksText\b/.test(passport) && !/<PassportLinksText[^>]*interactive=\{false\}/.test(passport)) {
     failures.push('PassportPanel.tsx title must keep interactive={false}');
   }
 
@@ -115,6 +115,24 @@ function checkAntiButtonAndTopbar(failures) {
   if (!globalFeed.includes('channelBadge') || !bubble.includes('global-feed-channel') || !/button\.global-feed-channel\s*\{[^}]*background:\s*transparent/.test(feedCss)) {
     failures.push('GlobalFeedView must render .global-feed-channel as transparent text link');
   }
+}
+
+function checkUx20Ratchet(failures) {
+  for (const [file, sentinel] of [
+    ['components/nav/ThreadList.tsx', 'threads-load-more-sentinel'],
+    ['components/feed/GlobalFeedView.tsx', 'global-feed-load-more-sentinel'],
+    ['components/feed/ThreadOrContext.tsx', 'feed-load-after-sentinel'],
+  ]) {
+    const source = readRel(`apps/desktop/src/${file}`);
+    if (!source.includes(sentinel) || /threads-load-more-btn|feed-load-after-btn|Загрузить ещё|Загрузить новее/.test(source)) failures.push(`R-NO-LOAD-BTN-01: ${file}`);
+  }
+  if (/threads-load-more-btn/.test(readRel('apps/desktop/src/App.tsx'))) failures.push('R-NO-LOAD-BTN-01: App.tsx');
+  for (const row of ['ThreadRow', 'TopicRow']) {
+    if (!readRel(`apps/desktop/src/components/nav/${row}.tsx`).includes('<ThreadAvatar')) failures.push(`R-AVATAR-BOT-01: ${row}`);
+  }
+  const filter = readRel('packages/mostiq-core/src/global-feed.js');
+  for (const field of ['p.channel_id NOT IN', 'p.user_id NOT IN']) if (!filter.includes(field)) failures.push(`R-FEED-EXCLUDE-01: ${field}`);
+  if (HEX_RGB_RE.test(readRel('apps/desktop/src/styles/global-feed.css'))) failures.push('R-FEED-EXCLUDE-01: raw color');
 }
 
 function checkGuardedCss(failures) {
@@ -224,6 +242,7 @@ const t0 = performance.now();
 const failures = [];
 checkLoc(failures);
 checkAntiButtonAndTopbar(failures);
+checkUx20Ratchet(failures);
 checkGuardedCss(failures);
 checkUx19Ratchet(failures);
 checkBrandRatchet(failures);

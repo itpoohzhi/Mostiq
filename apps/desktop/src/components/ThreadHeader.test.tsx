@@ -25,7 +25,9 @@ describe('ThreadHeader informative metadata', () => {
     const header = screen.getByTestId('slim-thread-header');
     const title = screen.getByTestId('thread-header-title');
     expect(header.getAttribute('data-scrolled')).toBe('true');
-    expect(title.textContent!.length).toBeLessThanOrEqual(64);
+    // UX-v20: шапка показывает до 160 символов (2 строки), приветствие срезается.
+    expect(title.textContent).toBe('Обсуждаем стабилизацию релиза и дальнейший план развертывания сервиса');
+    expect(title.textContent!.length).toBeLessThanOrEqual(160);
     expect(title.getAttribute('title')).toContain('Обсуждаем стабилизацию');
     expect(title.getAttribute('title')).not.toContain('Привет');
     const place = screen.getByTestId('thread-header-place');
