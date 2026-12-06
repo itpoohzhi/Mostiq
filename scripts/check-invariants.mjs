@@ -131,7 +131,7 @@ function checkUx20Ratchet(failures) {
     if (!readRel(`apps/desktop/src/components/nav/${row}.tsx`).includes('<ThreadAvatar')) failures.push(`R-AVATAR-BOT-01: ${row}`);
   }
   const filter = readRel('packages/mostiq-core/src/global-feed.js');
-  for (const field of ['p.channel_id NOT IN', 'p.user_id NOT IN']) if (!filter.includes(field)) failures.push(`R-FEED-EXCLUDE-01: ${field}`);
+  for (const field of ["COALESCE(p.channel_id, '') NOT IN", "COALESCE(p.user_id, '') NOT IN"]) if (!filter.includes(field)) failures.push(`R-FEED-EXCLUDE-01: ${field}`);
   if (HEX_RGB_RE.test(readRel('apps/desktop/src/styles/global-feed.css'))) failures.push('R-FEED-EXCLUDE-01: raw color');
 }
 

@@ -4,20 +4,21 @@
   padding: var(--space-2) var(--space-3); background: var(--surface-primary); border-bottom: 1px solid var(--border-subtle);
 }
 .global-feed-filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
-.global-feed-filter-bar { --danger-soft-bg: var(--badge-danger-bg); --danger-text: var(--badge-danger-fg); }
+.global-feed-filter-bar { --hover-bg: var(--surface-hover); --danger-soft-bg: var(--badge-danger-bg); --danger-text: var(--badge-danger-fg); }
 .global-feed-filter-anchor { position: relative; }
 .global-feed-add-btn,
 .global-feed-clear-btn {
-  display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-control); border: 1px solid var(--border-default);
-  background: var(--surface-secondary); color: var(--text-primary); cursor: pointer; font: inherit;
+  display: inline-flex; align-items: center; gap: var(--space-1); padding: 3px 6px; min-height: 0;
+  border-radius: 0; border: none;
+  background: transparent; color: var(--text-primary); cursor: pointer; font: inherit;
 }
-.global-feed-add-btn:hover,
-.global-feed-clear-btn:hover { background: var(--surface-hover); }
-.global-feed-clear-btn { color: var(--text-secondary); background: transparent; border-color: var(--border-subtle); }
+.global-feed-add-btn:hover:not(:disabled),
+.global-feed-clear-btn:hover:not(:disabled) { background: var(--hover-bg); }
+.global-feed-add-btn[data-mode=exclude]:hover { color: var(--danger-text); }
+.global-feed-clear-btn { color: var(--text-secondary); background: transparent; }
 .global-feed-chip {
-  display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-pill); border: 1px solid var(--border-default);
+  display: inline-flex; align-items: center; gap: var(--space-1); padding: 3px 6px; min-height: 0;
+  border-radius: 0; border: none;
   background: var(--accent-soft-bg); color: var(--accent-text); cursor: pointer; font: inherit;
 }
 .global-feed-chip:hover { background: var(--surface-active); }

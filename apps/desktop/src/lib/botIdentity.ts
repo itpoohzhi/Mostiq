@@ -24,7 +24,7 @@ export function resolveBotIdentity(message: BotSource): BotIdentity {
   const webhookIcon = str(webhook?.override_icon_url);
   const isBot = Boolean(
     webhook?.is_bot || webhookName || webhookIcon
-    || props?.from_webhook === 'true' || props?.from_bot === 'true'
+    || props?.from_webhook === true || props?.from_webhook === 'true' || props?.from_bot === true || props?.from_bot === 'true'
     || typeof props?.override_username === 'string',
   );
   if (!isBot) return { isBot: false, name: '', iconUrl: null, isEmptyAttachment: false };

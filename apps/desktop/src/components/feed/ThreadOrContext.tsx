@@ -62,6 +62,25 @@ function focusComposerInput(): void {
 
 const messageScrollBefore = (node: HTMLDivElement) => node.previousElementSibling instanceof HTMLElement && node.previousElementSibling.classList.contains('feed-scroll') ? node.previousElementSibling : null;
 
+type AttachmentLike = { title?: string; text?: string; pretext?: string; fallback?: string };
+function attachmentText(att?: AttachmentLike | null): string {
+  if (!att) return '';
+  return [att.title, att.pretext, att.text, att.fallback].map((v) => (typeof v === 'string' ? v.trim() : '')).filter(Boolean).join(' — ');
+}
+function resolveRootText(detail: ThreadDetail | null, passport: ExtendedPassport | null, threadId: string | null): string | null {
+  const explicit = (detail as { root_text?: string } | null)?.root_text ?? (passport as { root_text?: string } | null)?.root_text;
+  if (typeof explicit === 'string' && explicit.trim()) return explicit.trim();
+  const messages = detail?.messages ?? [];
+  const root = messages.find((m) => m.id === threadId || !m.root_id)
+    ?? messages.flatMap((m) => m.collapsed_items ?? []).find((m) => m.id === threadId || !m.root_id)
+    ?? (!detail?.has_more_before ? messages[0] : undefined);
+  if (!root) return null;
+  const body = (root.text || (root as { message?: string }).message || '').trim();
+  if (body) return body;
+  const atts = (root.webhook?.attachments?.length ? root.webhook.attachments : Array.isArray(root.props?.attachments) ? root.props.attachments : undefined) as AttachmentLike[] | undefined;
+  return atts?.map(attachmentText).find(Boolean) || null;
+}
+
 function syntheticChannel(props: ThreadOrContextProps): ChannelSummary {
   const passport = props.detail?.passport as ExtendedPassport | null | undefined;
   const id = passport?.channel_id || props.channelKey;
@@ -123,7 +142,7 @@ export default function ThreadOrContext(props: ThreadOrContextProps) {
       {returnBar}
       <ThreadHeader
         llmAvailable={props.llmAvailable} llmStatusReason={props.llmStatusReason}
-        passport={passport} isAlert={props.isAlert} isMuted={props.isMuted} enriching={props.enriching}
+        passport={passport} rootText={resolveRootText(detail, passport, selectedId)} isAlert={props.isAlert} isMuted={props.isMuted} enriching={props.enriching}
         rightPanelOpen={props.rightPanelOpen} postsCount={detail?.total_posts} lastIsMe={props.lastIsMe}
         scrolled={feedScrolled} peerName={selectedThread?.peer_name} lastPostAt={lastMsg?.ts ?? selectedThread?.last_post_at}
         needsReplyReason={detail?.needs_reply_reason ?? selectedThread?.needs_reply_reason} onTriage={props.onTriage}

@@ -26,6 +26,6 @@ function BotAvatar({ displayName, overrideIconUrl }: Props) {
 }
 
 export const ThreadAvatar = memo(function ThreadAvatar(props: Props) {
-  if ((props.isBot || props.fromWebhook) && !props.isDm) return <BotAvatar {...props} />;
+  if (props.isBot || props.fromWebhook) return <BotAvatar {...props} />;
   return <Avatar userId={props.userId ?? ''} name={props.displayName || props.fallbackName} size={24} />;
 });

@@ -25,8 +25,8 @@ function buildWhere({ teamId, includeMuted, channelType, search, beforeTs, befor
   if (channelIds.length) { selected.push(`p.channel_id IN (${channelIds.map(() => '?').join(',')})`); args.push(...channelIds); }
   if (userIds.length) { selected.push(`p.user_id IN (${userIds.map(() => '?').join(',')})`); args.push(...userIds); }
   if (selected.length) where.push(`(${selected.join(' OR ')})`);
-  if (excludeChannelIds.length) { where.push(`p.channel_id NOT IN (${excludeChannelIds.map(() => '?').join(',')})`); args.push(...excludeChannelIds); }
-  if (excludeUserIds.length) { where.push(`p.user_id NOT IN (${excludeUserIds.map(() => '?').join(',')})`); args.push(...excludeUserIds); }
+  if (excludeChannelIds.length) { where.push(`COALESCE(p.channel_id, '') NOT IN (${excludeChannelIds.map(() => '?').join(',')})`); args.push(...excludeChannelIds); }
+  if (excludeUserIds.length) { where.push(`COALESCE(p.user_id, '') NOT IN (${excludeUserIds.map(() => '?').join(',')})`); args.push(...excludeUserIds); }
   if (channelType === 'dm') where.push("c.type = 'D'");
   else if (channelType === 'channels') where.push("COALESCE(c.type, 'O') <> 'D'");
   if (teamId) {

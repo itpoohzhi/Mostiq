@@ -27,3 +27,15 @@ test('UX-v20: маршрут валидирует оба exclude набора д
     await assert.rejects(route({ query: new URLSearchParams({ [key]: Array.from({ length: 101 }, (_, i) => `id${i}`).join(',') }) }), (error) => error.status === 400);
   }
 });
+
+test('UX-v20.1: исключения сохраняют строки с NULL-автором и NULL-каналом в старой проекции', (t) => {
+  const ctx = seededDb(); t.after(() => ctx.close());
+  const fields = ctx.db.prepare('PRAGMA table_info(posts)').all().map(({ name }) =>
+    name === 'user_id' ? "CASE WHEN id = 'p7' THEN NULL ELSE user_id END AS user_id"
+      : name === 'channel_id' ? "CASE WHEN id = 'p6' THEN NULL ELSE channel_id END AS channel_id" : `"${name}"`);
+  ctx.db.exec(`CREATE TEMP VIEW posts AS SELECT ${fields.join(',')} FROM main.posts`);
+  const result = listGlobalFeed(ctx.db, { excludeUserIds: ['u_anna'], excludeChannelIds: ['other'] });
+  assert.deepEqual(result.items.map((p) => p.id), ['p7', 'p4']);
+  const channels = listGlobalFeed(ctx.db, { excludeChannelIds: ['c_dev'] });
+  assert.deepEqual(channels.items.map((p) => p.id), ['p6']);
+});

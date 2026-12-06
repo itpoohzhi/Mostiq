@@ -32,6 +32,7 @@ export interface SidePanelProps {
   coreReady?: boolean;
   llmAvailable?: boolean;
   llmStatusReason?: string | null;
+  onOpenSettings?: () => void;
   mentionContext?: MentionInteraction;
   /** @deprecated UX-v20: теги убраны из компактной сути; проп оставлен для совместимости с App. */
   onTagClick?: (tag: string) => void;
@@ -56,9 +57,9 @@ function resolveChatScope(
   const activeThreadId = navMode === 'feed' || navMode === 'search' ? null : threadId;
   if (activeThreadId) {
     const scopeKind: ChatScopeKind = passport?.is_dm && passport?.channel_id ? 'dm' : 'thread';
-    const scopeLabel = passport?.is_dm
-      ? (passport.resolved_display_name || passport.title || passport.channel_name || activeThreadId)
-      : (passport?.title || passport?.resolved_display_name || passport?.channel_name || activeThreadId);
+    const scopeLabel = scopeKind === 'dm'
+      ? (passport?.resolved_display_name || passport?.channel_name || '')
+      : '';
     return {
       scopeKind,
       scopeId: scopeKind === 'dm' ? (passport?.channel_id ?? activeThreadId) : activeThreadId,
@@ -109,6 +110,7 @@ export default function SidePanel(props: SidePanelProps) {
           scopeLabel={scopeLabel}
           llmAvailable={resolvedLlmAvailable}
           llmStatusReason={resolvedLlmReason}
+          onOpenSettings={props.onOpenSettings}
           onSelectThread={props.onOpenThread}
           onNotice={props.onNotice}
         />

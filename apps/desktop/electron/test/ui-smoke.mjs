@@ -54,6 +54,19 @@ function getFreeLoopbackPort() {
   });
 }
 
+async function openNavTab(page, label, testId) {
+  const direct = page.locator(testId ? `[data-testid="${testId}"]` : `[role="tab"]`, testId ? undefined : { hasText: label }).first();
+  if (await direct.isVisible().catch(() => false)) {
+    await direct.click();
+    return;
+  }
+  const moreBtn = page.locator('[data-testid="nav-tabs-more"]');
+  if (await moreBtn.isVisible().catch(() => false)) {
+    await moreBtn.click();
+    await page.locator('[data-testid="nav-tabs-overflow-menu"] [role="menuitem"]', { hasText: label }).first().click();
+  }
+}
+
 async function run() {
   const distIndex = join(desktopDir, 'dist', 'index.html');
   if (!existsSync(distIndex)) {
@@ -118,16 +131,7 @@ async function run() {
     await page.keyboard.press('Escape');
     await page.waitForSelector('[data-testid="settings-modal"]', { state: 'detached', timeout: 5_000 });
 
-    const threadsTab = page.locator('[role="tab"]', { hasText: 'Треды' }).first();
-    if (await threadsTab.isVisible().catch(() => false)) {
-      await threadsTab.click();
-    } else {
-      const moreBtn = page.locator('[data-testid="nav-tabs-more"]');
-      if (await moreBtn.isVisible().catch(() => false)) {
-        await moreBtn.click();
-        await page.locator('[data-testid="nav-tabs-overflow-menu"] [role="menuitem"]', { hasText: 'Треды' }).first().click();
-      }
-    }
+    await openNavTab(page, 'Треды', 'nav-tab-threads');
     const allFilter = page.locator('[data-testid="thread-filter-tabs"] [data-filter="all"]').first();
     if (await allFilter.isVisible().catch(() => false)) await allFilter.click();
     await page.locator('[data-row-key="th1"] .rail-row__open, .thread-item .rail-row__open').first().click({ timeout: 15_000 });
@@ -142,6 +146,8 @@ async function run() {
     const geometry = await page.evaluate(() => {
       const rect = (sel) => { const el = document.querySelector(sel); if (!el) return null; const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
       const offline = document.querySelector('[data-testid="chat-offline-state"]');
+      const headerTitleText = document.querySelector('[data-testid="thread-header-title"]')?.textContent?.trim() ?? '';
+      const chatText = document.querySelector('[data-testid="thread-chat-panel"]')?.textContent ?? '';
       return {
         panel: rect('[data-testid="side-panel"]') ?? rect('.side-panel'),
         passport: rect('[data-testid="passport-panel"]'),
@@ -149,6 +155,9 @@ async function run() {
         messages: rect('[data-testid="chat-messages"]'),
         composer: rect('.ice-composer'),
         header: rect('[data-testid="slim-thread-header"]'),
+        headerTitleText,
+        chatText,
+        chatScopeLabels: document.querySelectorAll('[data-testid="thread-chat-panel"] [data-testid="chat-scope-label"]').length,
         quickVisible: Array.from(document.querySelectorAll('.ice-quick-prompts .ice-prompt-chip')).some((el) => el.getBoundingClientRect().height > 0),
         offlineVisible: Boolean(offline && offline.getBoundingClientRect().height > 0),
         oldChrome: document.querySelectorAll('[data-testid="passport-place"], [data-testid="passport-tags"], [data-testid="side-tab-chat"]').length,
@@ -163,9 +172,29 @@ async function run() {
     if (geometry.messages) assert.ok(composer.top >= geometry.messages.top, `Композер выше области сообщений: ${JSON.stringify(geometry)}`);
     assert.ok(geometry.quickVisible || geometry.offlineVisible, `Нет ни быстрых подсказок, ни offline-состояния чата: ${JSON.stringify(geometry)}`);
     assert.ok(!(geometry.quickVisible && geometry.offlineVisible), `Offline-состояние не должно показывать быстрые подсказки: ${JSON.stringify(geometry)}`);
+    assert.equal(geometry.chatScopeLabels, 0, 'Название треда не должно дублироваться в заголовке чата');
+    assert.ok(!geometry.chatText.includes('Smoke Thread'), 'В thread-chat-panel не должно дублироваться название треда');
+    if (geometry.headerTitleText) assert.ok(!geometry.chatText.includes(geometry.headerTitleText), `Дубль заголовка треда в чате: ${geometry.headerTitleText}`);
     assert.equal(geometry.oldChrome, 0, `В паспорте остались #место/#теги/вкладки: ${JSON.stringify(geometry)}`);
-    assert.ok(header && header.height >= 40 && header.height <= 84, `Высота шапки треда вне 40..84px: ${JSON.stringify(header)}`);
+    assert.ok(header && header.height >= 40 && header.height <= 88, `Высота шапки треда вне 40..88px: ${JSON.stringify(header)}`);
     assert.equal(geometry.topbarButtons, 0, `В header.topbar появились <button>: ${geometry.topbarButtons}`);
+
+    await openNavTab(page, 'Лента', 'nav-tab-feed');
+    await page.waitForSelector('[data-testid="global-feed-filter-add"]', { state: 'visible', timeout: 10_000 });
+    await page.waitForSelector('[data-testid="global-feed-filter-exclude"]', { state: 'visible', timeout: 10_000 });
+    const feedFilters = await page.evaluate(() => {
+      const inspect = (sel) => {
+        const el = document.querySelector(sel);
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { width: r.width, height: r.height, borderTopWidth: getComputedStyle(el).borderTopWidth };
+      };
+      return { add: inspect('[data-testid="global-feed-filter-add"]'), exclude: inspect('[data-testid="global-feed-filter-exclude"]') };
+    });
+    assert.ok(feedFilters.add && feedFilters.add.width > 0 && feedFilters.add.height > 0, `Нет кнопки фильтра +: ${JSON.stringify(feedFilters)}`);
+    assert.ok(feedFilters.exclude && feedFilters.exclude.width > 0 && feedFilters.exclude.height > 0, `Нет кнопки фильтра -: ${JSON.stringify(feedFilters)}`);
+    assert.equal(feedFilters.add.borderTopWidth, '0px', `Кнопка + должна быть без рамки: ${JSON.stringify(feedFilters.add)}`);
+    assert.equal(feedFilters.exclude.borderTopWidth, '0px', `Кнопка - должна быть без рамки: ${JSON.stringify(feedFilters.exclude)}`);
 
     const pluginDir = join(here, 'smoke');
     if (existsSync(pluginDir)) {

@@ -14,7 +14,12 @@
 .thread-chat-panel.is-tab-mode .ice-chat-head {
   background: transparent; border-bottom: 1px solid var(--border-subtle);
 }
-.thread-chat-panel.is-tab-mode .settings-accordion__toggle { background: transparent; padding: var(--space-1) var(--space-2); }
+.thread-chat-panel.is-tab-mode .settings-accordion__toggle {
+  background: transparent; border: none; border-radius: 0; padding: var(--space-1) var(--space-2);
+}
+.thread-chat-panel.is-tab-mode .settings-accordion__toggle:hover:not(:disabled) {
+  background: transparent; color: var(--accent-text);
+}
 .ice-chat-shell { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: var(--space-2); }
 .ice-chat-notices { flex-shrink: 0; display: flex; flex-direction: column; gap: var(--space-1); }
 .ice-llm-hint, .ice-chat-error { margin: 0; font-size: 12px; }
@@ -38,14 +43,20 @@
 .ice-empty-state--offline .ice-empty-state__icon { color: var(--text-muted); }
 .ice-chat-head__kind { white-space: nowrap; }
 .ice-chat-head__scope { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ice-quick-prompts { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-1); margin-top: var(--space-1); }
-.ice-prompt-chip {
-  min-height: 28px; padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill);
-  border: 1px solid color-mix(in srgb, var(--accent-primary) 26%, var(--border-default));
-  background: color-mix(in srgb, var(--surface-raised) 88%, var(--accent-soft-bg));
-  color: var(--text-primary); font-size: 12px; font-weight: 500; cursor: pointer;
+.ice-offline-block { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); }
+.ice-inline-link {
+  min-height: 0; padding: 0; border: none; border-radius: 0;
+  background: transparent; color: var(--accent-text);
+  font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; text-decoration: underline;
 }
-.ice-prompt-chip:hover:not(:disabled) { background: var(--surface-active); color: var(--accent-text); border-color: var(--accent-primary); }
+.ice-inline-link:hover:not(:disabled) { background: transparent; color: var(--text-link); opacity: 0.85; }
+.ice-quick-prompts { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-1) var(--space-3); margin-top: var(--space-1); }
+.ice-prompt-chip {
+  min-height: 0; padding: 2px 0; border-radius: 0; border: none;
+  background: transparent; color: var(--accent-text);
+  font-size: 12px; font-weight: 500; cursor: pointer;
+}
+.ice-prompt-chip:hover:not(:disabled) { background: transparent; color: var(--text-link); text-decoration: underline; }
 
 .ice-msg {
   padding: var(--space-2) var(--space-3); border-radius: var(--radius-card);

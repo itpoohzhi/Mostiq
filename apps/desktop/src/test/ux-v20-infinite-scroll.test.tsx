@@ -45,11 +45,11 @@ it('fallback без IO срабатывает и не зацикливается
   expect(load).toHaveBeenCalledTimes(1);
 });
 
-it('автозаполнение ограничено тремя страницами до выхода из зоны', () => {
+it('рост числа записей сохраняет лимит трёх страниц до выхода из viewport', () => {
   vi.stubGlobal('IntersectionObserver', Observer);
   const load = vi.fn();
   const view = render(<View load={load} />);
-  for (let count = 1; count <= 4; count++) {
+  for (let count = 1; count <= 6; count++) {
     view.rerender(<View load={load} count={count} />);
     act(() => notify(true));
   }
@@ -89,4 +89,80 @@ it('на трёх поверхностях удалены кнопки и сох
   expect(feed).toContain('global-feed-load-more-sentinel');
   expect(thread).toContain('feed-load-after-sentinel');
   expect(thread).toContain('llmAvailable={props.llmAvailable}');
+});
+
+it('ошибка допускает повтор после выхода и входа без изменения itemCount', async () => {
+  vi.stubGlobal('IntersectionObserver', Observer);
+  const load = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
+  render(<View load={load} />);
+  await act(async () => notify(true));
+  act(() => notify(true));
+  expect(load).toHaveBeenCalledTimes(1);
+  await act(async () => { notify(false); notify(true); });
+  expect(load).toHaveBeenCalledTimes(2);
+});
+
+it('выход и вход в край не дублирует незавершённый запрос', async () => {
+  vi.stubGlobal('IntersectionObserver', Observer);
+  let finish!: () => void;
+  const load = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+  render(<View load={load} />);
+  act(() => { notify(true); notify(false); notify(true); });
+  expect(load).toHaveBeenCalledTimes(1);
+  await act(async () => finish());
+  act(() => { notify(false); notify(true); });
+  expect(load).toHaveBeenCalledTimes(2);
+  await act(async () => finish());
+});
+
+it('прокрутка контейнера восстанавливает загрузку после ошибки без нового itemCount', async () => {
+  vi.stubGlobal('IntersectionObserver', Observer);
+  const load = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
+  function ScrollView() {
+    const ref = useAutoLoadBottom({ hasMore: true, onLoadMore: load });
+    return <div data-testid="container" style={{ overflowY: 'auto' }}><div ref={ref} /></div>;
+  }
+  render(<ScrollView />);
+  const scroll = screen.getByTestId('container');
+  Object.defineProperties(scroll, { clientHeight: { value: 100 }, scrollHeight: { value: 500 } });
+  scroll.scrollTop = 400;
+  await act(async () => notify(true));
+  expect(load).toHaveBeenCalledTimes(1);
+  scroll.scrollTop = 0;
+  fireEvent.scroll(scroll);
+  expect(load).toHaveBeenCalledTimes(1);
+  scroll.scrollTop = 400;
+  await act(async () => fireEvent.scroll(scroll));
+  expect(load).toHaveBeenCalledTimes(2);
+});
+
+it('scroll вдали от низа не загружает, у низа загружает один раз', () => {
+  vi.stubGlobal('IntersectionObserver', Observer);
+  const load = vi.fn();
+  function ScrollView() {
+    const ref = useAutoLoadBottom({ hasMore: true, onLoadMore: load });
+    return <div data-testid="container" style={{ overflowY: 'auto' }}><div ref={ref} /></div>;
+  }
+  render(<ScrollView />);
+  const scroll = screen.getByTestId('container');
+  Object.defineProperties(scroll, { clientHeight: { value: 300 }, scrollHeight: { value: 1000 } });
+  fireEvent.scroll(scroll);
+  expect(load).not.toHaveBeenCalled();
+  scroll.scrollTop = 680;
+  fireEvent.scroll(scroll);
+  scroll.scrollTop = 700;
+  fireEvent.scroll(scroll);
+  fireEvent.scroll(scroll);
+  expect(load).toHaveBeenCalledTimes(1);
+});
+
+it('loadingMore=false освобождает зависший promise для следующей страницы', () => {
+  vi.stubGlobal('IntersectionObserver', Observer);
+  const load = vi.fn(() => new Promise<void>(() => {}));
+  const view = render(<View load={load} />);
+  act(() => notify(true));
+  view.rerender(<View load={load} loading />);
+  view.rerender(<View load={load} count={2} />);
+  act(() => notify(true));
+  expect(load).toHaveBeenCalledTimes(2);
 });

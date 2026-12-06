@@ -52,7 +52,7 @@ export function GlobalFeedFilterBar({
         event.stopPropagation();
         setOpen(false);
         setQuery('');
-        rootRef.current?.querySelector<HTMLButtonElement>('.global-feed-add-btn')?.focus();
+        rootRef.current?.querySelector<HTMLButtonElement>(`.global-feed-add-btn[data-mode=${mode}]`)?.focus();
       }
     };
     const onOutside = (event: Event) => {
@@ -69,13 +69,13 @@ export function GlobalFeedFilterBar({
       document.removeEventListener('pointerdown', onOutside);
       document.removeEventListener('mousedown', onOutside);
     };
-  }, [open]);
+  }, [open, mode]);
 
   const channelMap = useMemo(() => new Map(channels.map((c) => [c.id, c])), [channels]);
   const userMap = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
 
   const { matchedChannels, matchedUsers } = useMemo(() => {
-    const needle = query.replace(/^[−-]/, '').trim().toLocaleLowerCase('ru-RU');
+    const needle = query.replace(/^[+−-]/, '').trim().toLocaleLowerCase('ru-RU');
     const ch = channels
       .filter((c) => !needle || [c.display_name, c.name].some((v) => v?.toLocaleLowerCase('ru-RU').includes(needle)))
       .slice(0, SECTION_LIMIT);
@@ -91,18 +91,16 @@ export function GlobalFeedFilterBar({
   };
 
   return (
-    <div className="global-feed-filter-bar" ref={rootRef}>
+    <div className="global-feed-filter-bar" data-testid="global-feed-filter-bar" ref={rootRef}>
       <div className="global-feed-filter-anchor">
-        <button
-          type="button"
-          className="global-feed-add-btn"
-          data-testid="global-feed-add-filter"
-          aria-expanded={open}
-          aria-haspopup="dialog"
-          onClick={() => { setOpen((prev) => !prev); if (open) setQuery(''); }}
-        >
-          + Канал / автор
-        </button>
+        {(['include', 'exclude'] as const).map((value) => (
+          <button key={value} type="button" className="global-feed-add-btn" data-mode={value}
+            data-testid={value === 'include' ? 'global-feed-filter-add' : 'global-feed-filter-exclude'}
+            aria-expanded={open && mode === value} aria-haspopup="dialog"
+            onClick={() => { setMode(value); setQuery(''); setOpen(true); inputRef.current?.focus(); }}>
+            {value === 'include' ? '+ Показывать' : '− Исключить'}
+          </button>
+        ))}
         {open && (
           <div className="global-feed-filter-popover" role="dialog" aria-label="Фильтр по каналам и авторам">
             <div className="global-feed-filter-mode" role="radiogroup" aria-label="Режим фильтра">
@@ -190,7 +188,7 @@ export function GlobalFeedFilterBar({
       }))}
       {hasFilters && (
         <button type="button" className="global-feed-clear-btn" data-testid="global-feed-clear-filters" onClick={onClear}>
-          Очистить
+          Сбросить
         </button>
       )}
     </div>

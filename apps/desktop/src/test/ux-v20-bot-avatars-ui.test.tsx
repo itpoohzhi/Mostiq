@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { resolveBotIdentity } from '../lib/botIdentity';
 import { ThreadAvatar } from '../components/avatar/ThreadAvatar';
 import { ThreadRowItem } from '../components/nav/ThreadRow';
 import { TopicRowItem } from '../components/nav/TopicRow';
@@ -42,3 +43,17 @@ describe('UX-v20: аватары списков', () => {
     }
   });
 });
+
+it('бот в DM не запрашивает человеческое фото', () => {
+  render(<ThreadAvatar userId="bot-peer" displayName="Helper" isDm isBot />);
+  expect(screen.getByTestId('thread-bot-avatar')).toBeTruthy();
+  expect(hooks.avatar).not.toHaveBeenCalled();
+});
+
+for (const flag of ['from_webhook', 'from_bot']) {
+  for (const value of [true, 'true', false, 'false']) {
+    it(`props.${flag}=${String(value)} (${typeof value}) сохраняет identity`, () => {
+      expect(resolveBotIdentity({ props: { [flag]: value } }).isBot).toBe(value === true || value === 'true');
+    });
+  }
+}

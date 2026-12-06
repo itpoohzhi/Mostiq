@@ -2,7 +2,7 @@
 import { RAW_DM_RE, isRawId, safeAuthorLabel } from './author-label.js';
 import { userDisplayName } from './normalize.js';
 import { formatThreadSubject } from './thread-subject.js';
-import { num, preview, str } from './util.js';
+import { num, parseJson, preview, str } from './util.js';
 
 export function hasUsersTable(db) {
   if (!db) return false;
@@ -32,6 +32,24 @@ export function resolveChannelDisplay(db, channel, meId = '', fallbackAuthor = '
   }
   return (!isRawId(rdn) ? rdn : '') || (!isRawId(dn) ? dn : '') || (!isRawId(nm) ? nm : '') || 'Канал';
 }
+
+// Читаемый источник темы, включая Slack/Grafana attachments; URL остаётся в исходных данных.
+function cleanText(value, keepLinkDomains = false) {
+  return str(value).replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/<https?:\/\/[^|>]+\|([^>]+)>/g, '$1').replace(/https?:\/\/[^\s<>]+/g, (url) => {
+      try { return keepLinkDomains ? new URL(url).hostname : ''; } catch { return ''; }
+    })
+    .replace(/[*_`~#<>]/g, '').replace(/\s+/g, ' ').trim();
+}
+function postTextParts(post, keepLinkDomains = false) {
+  const props = post?.props || parseJson(post?.props_json, {});
+  const attachments = Array.isArray(props?.attachments) ? props.attachments : [];
+  return [...new Set([post?.message, ...attachments.flatMap((a) =>
+    a && typeof a === 'object' ? [a.title, a.pretext, a.fallback, a.text] : [])].map((value) => cleanText(value, keepLinkDomains)).filter(Boolean))];
+}
+export const readablePostText = (post, maxLen = 240) => preview(postTextParts(post).join(' '), maxLen);
+// Заголовок корня: message, при пустом message — только первый attachment-текст (title), без склейки с text.
+export const rootTitleText = (post, maxLen = 160) => preview(postTextParts(post)[0], maxLen);
 
 function collectParticipants(posts, threadAuthorLabel = '') {
   const seen = new Set();
@@ -85,25 +103,31 @@ const cleanStored = (v) => (BOILERPLATE_RE.test(str(v)) ? '' : str(v));
 
 // «В чём проблема»: последний проблемный пост, иначе последний отличный от корня ответ; без шаблонных заглушек.
 function pickAutoGist(posts, overview) {
-  if (!posts.length) return '';
-  const hit = [...posts].reverse().find((p) => PROBLEM_RE.test(str(p.message)));
-  const target = hit || (posts.length > 1 ? posts[posts.length - 1] : null);
-  const text = target ? preview(target.message, 160) : '';
-  return !hit && text === overview ? '' : text;
+  const texts = posts.flatMap((post) => postTextParts(post, true)).filter((text) => formatThreadSubject(text, { maxLen: 160 }) !== overview);
+  const hit = [...texts].reverse().find((text) => PROBLEM_RE.test(text));
+  return preview(hit || texts[texts.length - 1], 160);
 }
 
 // «Что нужно сделать»: только при реальном сигнале действия, иначе ''.
-function pickAutoNextStep({ lastPost, lastIsMe, lastAuthor, triage, replyEval }) {
+function pickAutoNextStep({ lastPost, lastIsMe, lastAuthor, triage, replyEval, posts }) {
   if (lastIsMe) return 'Вы уже ответили — ждём собеседника';
   if (replyEval?.needsReply) return `Ответить ${lastAuthor || 'в треде'}${replyEval.reason ? ` (${replyEval.reason})` : ''}`;
   if (triage?.status === 'no_reply_needed' || triage?.status === 'answered') return '';
-  const msg = str(lastPost?.message);
+  const msg = readablePostText(lastPost, 1000);
   if (msg.includes('?')) return `Ответить ${lastAuthor || 'в треде'} на вопрос`;
   if (REQUEST_RE.test(msg)) return `Выполнить просьбу${lastAuthor ? ` ${lastAuthor}` : ''}: ${preview(msg, 100)}`;
+  const request = [...posts].reverse().map((p) => readablePostText(p, 1000)).find((text) => REQUEST_RE.test(text) || text.includes('?'));
+  if (request) return formatThreadSubject(request, { maxLen: 160 });
+  for (const post of posts) {
+    const link = JSON.stringify(post?.props || parseJson(post?.props_json, {})).match(/https?:\/\/[^"\s]+/g)?.find((url) => /runbook/i.test(url));
+    if (link) { try { return `Проверить runbook: ${new URL(link).hostname}`; } catch { /* Некорректная ссылка. */ } }
+  }
   return '';
 }
 
 export function buildAutoPassport(db, thread, channel, posts, {
+  rootPost = null,
+  tailPost = null,
   meId = '',
   meLabel = '',
   replyEval = null,
@@ -112,29 +136,31 @@ export function buildAutoPassport(db, thread, channel, posts, {
   channelDisplay = '',
   threadAuthorLabel = '',
 } = {}) {
-  const firstPost = posts[0] || null;
-  const lastPost = posts[posts.length - 1] || null;
+  const firstPost = rootPost ? { ...posts.find((p) => p.id === rootPost.id), ...rootPost } : posts[0] || null;
+  const lastPost = tailPost ? { ...posts.find((p) => p.id === tailPost.id), ...tailPost } : posts[posts.length - 1] || null;
+  posts = rootPost ? [firstPost, ...posts.filter((p) => p.id !== rootPost.id)] : posts;
   const lastUid = lastPost ? str(lastPost.user_id) : '';
   const lastIsMe = Boolean(lastUid && (lastUid === 'me' || (meId && lastUid === meId)));
   const lastAuthor = safeAuthorLabel(lastPost?.author_name || threadAuthorLabel);
   const firstAuthor = safeAuthorLabel(firstPost?.author_name || threadAuthorLabel);
   const participants = collectParticipants(posts, threadAuthorLabel);
 
-  const autoOverview = formatThreadSubject(firstPost?.message, { maxLen: 160 }) || formatThreadSubject(thread?.title, { maxLen: 160 });
+  const autoOverview = formatThreadSubject(postTextParts(firstPost)[0], { maxLen: 160 }) || formatThreadSubject(thread?.title, { maxLen: 160 });
   const autoGist = pickAutoGist(posts, autoOverview);
-  const autoNext = pickAutoNextStep({ lastPost, lastIsMe, lastAuthor, triage, replyEval });
+  const autoNext = pickAutoNextStep({ lastPost, lastIsMe, lastAuthor, triage, replyEval, posts });
 
   const base = existing || {};
   const existingPoints = Array.isArray(base.points) && base.points.length ? base.points : (Array.isArray(base.pain_points) ? base.pain_points : []);
   const isDm = str(channel?.type) === 'D';
   const titleLocked = num(base.title_locked, 0);
-  const finalTitle = str(base.title) || (titleLocked === 1 ? '' : formatThreadSubject(str(thread?.title) || str(firstPost?.message), { maxLen: 96, fallback: 'Тред без темы' }));
+  const finalTitle = titleLocked === 1 ? str(base.title) : ((base.title_source === 'llm' ? str(base.title) : '') || formatThreadSubject(postTextParts(firstPost)[0] || str(base.title) || str(thread?.title), { maxLen: 160, fallback: 'Тред без темы' }));
   const cleanPlace = channelDisplay || resolveChannelDisplay(db, channel, meId, threadAuthorLabel);
   return {
     ...base,
     thread_id: str(base.thread_id || thread?.id),
     title: finalTitle,
-    subject: formatThreadSubject(finalTitle, { maxLen: 96, fallback: isDm ? 'Личный диалог' : 'Тред без темы' }),
+    root_text: readablePostText(firstPost),
+    subject: formatThreadSubject(finalTitle, { maxLen: 160, fallback: isDm ? 'Личный диалог' : 'Тред без темы' }),
     last_post_at: Math.max(num(thread?.last_post_at, 0), num(lastPost?.create_at, 0)),
     title_locked: titleLocked,
     title_source: str(base.title_source, 'auto'),

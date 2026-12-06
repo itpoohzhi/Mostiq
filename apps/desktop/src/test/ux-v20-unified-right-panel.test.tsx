@@ -9,6 +9,7 @@ import type { ExtendedPassport, MmBridge, RequestOptions } from '../api/types';
 import PassportPanel from '../components/PassportPanel';
 import SidePanel from '../components/SidePanel';
 import ThreadChatPanel from '../components/ThreadChatPanel';
+import { LlmTokenContext } from '../components/settings/LlmTokenModal';
 
 const SRC_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BOILERPLATE = 'Обычный тред канала (последнее от Анна)';
@@ -50,6 +51,10 @@ describe('UX-v20 SidePanel: паспорт + чат одновременно', (
     expect(passport.compareDocumentPosition(chat) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(chat.querySelector('.ice-composer-dock')).toBeTruthy();
     expect(screen.getByTestId('thread-chat-toggle').getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByTestId('thread-chat-toggle').textContent).toBe('▾ Чат с моделью');
+    expect(within(side).queryByTestId('chat-scope-label')).toBeNull();
+    expect(side.textContent).not.toContain(PASSPORT.title);
+    expect(chat.textContent).not.toContain(PASSPORT.title);
     await screen.findByTestId('chat-messages');
   });
 
@@ -119,26 +124,39 @@ describe('UX-v20 PassportPanel: компактная суть', () => {
 });
 
 describe('UX-v20 ThreadChatPanel: спокойное offline-состояние', () => {
-  it('без LLM и без сообщений: подсказка вместо disabled-чипов; история остаётся при наличии сообщений', async () => {
+  it('без LLM и без сообщений: одно offline-сообщение с причиной и ссылкой настроек без дублей', async () => {
     const calls = installBridge(() => ({ session, messages: [] }));
-    const view = render(<ThreadChatPanel scopeKind="thread" scopeId="th-1" defaultOpen llmAvailable={false} llmStatusReason="LLM_DISABLED" />);
-    expect(screen.getByTestId('chat-offline-state').textContent).toBe('Чат с моделью отключён — подключите LLM в настройках');
+    const onOpenSettings = vi.fn();
+    const view = render(<ThreadChatPanel scopeKind="thread" scopeId="th-1" defaultOpen llmAvailable={false} llmStatusReason="LLM_DISABLED" onOpenSettings={onOpenSettings} />);
+    const offline = screen.getByTestId('chat-offline-state');
+    expect(offline.textContent).toContain('Чат с моделью отключён — LLM отключён в настройках');
+    expect(screen.queryByTestId('chat-llm-hint')).toBeNull();
+    fireEvent.click(within(offline).getByTestId('chat-open-settings'));
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('chat-quick-prompts')).toBeNull();
     expect(document.querySelectorAll('.ice-prompt-chip')).toHaveLength(0);
     await waitFor(() => expect(calls.some((p) => p.startsWith('/chat/sessions/thread/th-1'))).toBe(true));
     view.unmount();
 
+    const openToken = vi.fn();
+    render(<LlmTokenContext.Provider value={openToken}><ThreadChatPanel scopeKind="thread" scopeId="th-1" defaultOpen llmAvailable={false} llmStatusReason="LLM_TOKEN_MISSING" /></LlmTokenContext.Provider>);
+    fireEvent.click(within(screen.getByTestId('chat-offline-state')).getByRole('button', { name: 'Задать токен LLM' }));
+    expect(openToken).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('chat-open-settings')).toBeNull();
+    cleanup();
+
     installBridge(() => ({ session, messages: [{ id: 1, session_id: 's1', generation: 1, seq: 1, role: 'assistant', content: 'Сохранённый ответ', created_at: 2 }] }));
-    render(<ThreadChatPanel scopeKind="thread" scopeId="th-1" defaultOpen llmAvailable={false} />);
+    render(<ThreadChatPanel scopeKind="thread" scopeId="th-1" defaultOpen llmAvailable={false} llmStatusReason="LLM_DISABLED" />);
     await waitFor(() => expect(screen.getByTestId('chat-messages').textContent).toContain('Сохранённый ответ'));
     expect(screen.queryByTestId('chat-offline-state')).toBeNull();
+    expect(screen.getByTestId('chat-llm-hint').textContent).toBe('LLM отключён в настройках');
     fireEvent.click(screen.getByTestId('thread-chat-menu'));
     expect((await screen.findByTestId('menu-item-thread-clear')).getAttribute('aria-disabled')).not.toBe('true');
   });
 });
 
 describe('UX-v20 статические гейты REQ-03', () => {
-  it('LOC-капы и отсутствие raw-цветов в UI-файлах правой панели', () => {
+  it('LOC-капы, minimal-chrome стили и отсутствие raw-цветов в UI-файлах правой панели', () => {
     const caps: Array<[string, number]> = [
       ['components/PassportPanel.tsx', 130], ['components/PassportMetaSection.tsx', 300], ['components/SidePanel.tsx', 300],
       ['components/ThreadChatPanel.tsx', 300], ['side-panel.css', 290], ['styles/agent-chat.css', 260],
@@ -150,5 +168,8 @@ describe('UX-v20 статические гейты REQ-03', () => {
       if (!rel.includes('test')) expect(src, `${rel} raw colors`).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(/);
     }
     expect(readFileSync(resolve(SRC_DIR, 'components/SidePanel.tsx'), 'utf8')).not.toContain('side-panel-tabs');
+    const chatCss = readFileSync(resolve(SRC_DIR, 'styles/agent-chat.css'), 'utf8');
+    expect(chatCss).toMatch(/\.ice-prompt-chip\s*\{[^}]*border:\s*none;[^}]*background:\s*transparent;/);
+    expect(chatCss).toMatch(/\.ice-inline-link\s*\{[^}]*border:\s*none;[^}]*background:\s*transparent;/);
   });
 });

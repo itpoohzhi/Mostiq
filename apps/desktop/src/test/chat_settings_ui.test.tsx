@@ -85,8 +85,8 @@ describe('W19: SidePanel + ThreadChatPanel sibling', () => {
     // UX-v20: паспорт и чат живут в одной панели одновременно.
     expect(screen.getByTestId('passport-panel')).toBeTruthy();
     expect(chatEl.getAttribute('data-llm-available')).toBe('false');
-    expect(screen.getByTestId('thread-chat-toggle').textContent).toContain('Чат с моделью по треду');
-    expect(screen.getByTestId('chat-llm-hint').textContent).toContain('LLM отключён в настройках');
+    expect(screen.getByTestId('thread-chat-toggle').textContent).toContain('Чат с моделью');
+    expect(screen.getByTestId('chat-offline-state').textContent).toContain('LLM отключён в настройках');
     await waitFor(() => expect(screen.getByTestId('chat-messages').textContent).toContain('th-77'));
     expect(calls.some((c) => c.path === '/chat/sessions/thread/th-10?channel_id=ch-10')).toBe(true);
 

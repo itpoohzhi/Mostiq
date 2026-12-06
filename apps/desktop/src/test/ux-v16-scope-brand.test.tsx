@@ -99,8 +99,8 @@ describe('UX-v16: восстановленный бренд TopBar и 4 scope ч
       />,
     );
     await waitFor(() => expect(calls.some((p) => p === '/chat/sessions/thread/th-1?channel_id=ch-1')).toBe(true));
-    expect(screen.getByTestId('thread-chat-toggle').textContent).toContain('Чат с моделью по треду');
-    expect(screen.getByTestId('chat-scope-label').textContent).toBe('Инцидент в проде');
+    expect(screen.getByTestId('thread-chat-toggle').textContent).toContain('Чат с моделью');
+    expect(screen.queryByTestId('chat-scope-label')).toBeNull();
 
     view.rerender(
       <SidePanel
