@@ -22,7 +22,7 @@ describe('Триаж, Workspace и Side Panel вкладки', () => {
     const mock = renderApp();
     const navTabs = within(document.querySelector('.tabs') as HTMLElement).getAllByRole('tab');
     expect(navTabs.map((t) => t.textContent)).toEqual([
-      'Лента', 'Каналы', 'Треды', '@Упоминания', 'Активные', 'Закреплённые', 'Поиск',
+      'Лента', 'Каналы', 'Треды', '@Упоминания', 'Активные', 'ToDo', 'Поиск',
     ]);
     expect(navTabs[0].getAttribute('data-testid')).toBe('nav-tab-feed');
     expect(navTabs[0].getAttribute('aria-selected')).toBe('false');
@@ -32,9 +32,9 @@ describe('Триаж, Workspace и Side Panel вкладки', () => {
     expect(within(sidePanel).queryAllByRole('tab')).toHaveLength(0);
     expect(within(sidePanel).getByTestId('thread-chat-panel')).toBeTruthy();
     expect(screen.queryByTestId('sticky-passport')).toBeNull();
-    fireEvent.click(screen.getByRole('tab', { name: 'Закреплённые' }));
-    await waitFor(() => expect(mock.calls.some((c) => c.path === '/inbox?tab=pinned')).toBe(true));
-    expect(screen.getByRole('tab', { name: 'Закреплённые' }).getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(screen.getByRole('tab', { name: 'ToDo' }));
+    await waitFor(() => expect(mock.calls.some((c) => c.path === '/inbox?tab=todo')).toBe(true));
+    expect(screen.getByRole('tab', { name: 'ToDo' }).getAttribute('aria-selected')).toBe('true');
   });
 
   it('вкладка «Треды» шлёт GET /inbox?tab=threads&source=local (CRT выключен) и не фильтрует треды локально', async () => {

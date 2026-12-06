@@ -15,7 +15,7 @@ describe('UX-v19: словарь и семь вкладок', () => {
     const { container } = render(<><TopBar status={null} meName="Анна" /><NavTabs value="mentions" onChange={onChange} onOpenFeed={vi.fn()} onToggleChannels={vi.fn()} onOpenSearch={vi.fn()} /></>);
     await act(async () => {});
     const tabs = screen.getAllByRole('tab');
-    expect(tabs.map(t => t.textContent)).toEqual(['Лента', 'Каналы', 'Треды', '@Упоминания', 'Активные', 'Закреплённые', 'Поиск']);
+    expect(tabs.map(t => t.textContent)).toEqual(['Лента', 'Каналы', 'Треды', '@Упоминания', 'Активные', 'ToDo', 'Поиск']);
     expect(container.querySelectorAll('header.topbar button')).toHaveLength(0);
     expect(container.textContent).not.toMatch(/Нужен ответ|Замьюченные/);
     fireEvent.keyDown(tabs[1], { key: 'ArrowRight' });
@@ -26,6 +26,7 @@ describe('UX-v19: словарь и семь вкладок', () => {
   it('чистый профиль и устаревшие/неизвестные вкладки нормализуются в mentions', () => {
     expect(DEFAULT_UI_TAB).toBe('mentions');
     for (const raw of [undefined, null, '', 'needs_reply', 'muted', 'invalid']) expect(normalizeUiTab(raw)).toBe('mentions');
+    expect(normalizeUiTab('pinned')).toBe('todo');
     for (const tab of TABS) expect(normalizeUiTab(tab.key)).toBe(tab.key);
   });
 

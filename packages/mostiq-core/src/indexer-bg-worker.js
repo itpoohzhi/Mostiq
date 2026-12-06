@@ -16,13 +16,14 @@ import {
   backfillQueue, incrementalQueue, classifyError, defaultConfig, recycleDecision, backoffMs,
 } from './indexer-plan.js';
 import { isBusyError } from './db-busy-retry.js';
+import { runSemanticTick } from './semantic-indexer.js';
 
-export async function runIndexerLoop({ store, port, config = {}, fetchImpl = globalThis.fetch, now = Date.now, mode = 'direct', exit = () => {} }) {
+export async function runIndexerLoop({ store, db = null, port, config = {}, fetchImpl = globalThis.fetch, now = Date.now, mode = 'direct', exit = () => {} }) {
   const cfg = defaultConfig(config);
   const abort = new AbortController();
   const st = {
     session: null, client: null, paused: false, shutdown: false, wake: true, wakeAt: 0, manual: false, discoveryAt: 0,
-    pauseUntil: 0, visited: new Map(), incrDone: new Map(), run: null, phase: '', channel: '', hydrateAt: 0, progressAt: 0,
+    pauseUntil: 0, visited: new Map(), incrDone: new Map(), run: null, phase: '', channel: '', hydrateAt: 0, semanticAt: 0, progressAt: 0,
     pacingMult: Number(cfg.pacingMult) || 1, recycle: false, reason: 'HEAP_SOFT', heap: 0, stats: { pages: 0, posts: 0, errors: 0 },
   };
   let waker = null;
@@ -158,6 +159,11 @@ export async function runIndexerLoop({ store, port, config = {}, fetchImpl = glo
       st.hydrateAt = now() + (r?.requested ? 500 : 30_000);
       worked = worked || Boolean(r?.requested);
     }
+    if (!shouldStop() && db && now() >= st.semanticAt) {
+      const sr = await guarded(null, 'semantic', () => runSemanticTick(db, { fetchImpl, now, signal: abort.signal }));
+      st.semanticAt = now() + (sr?.worked ? 500 : 15_000);
+      worked = worked || Boolean(sr?.worked);
+    }
     afterBatch();
     if (worked) { await sleep(ctx.config.pacingMs); continue; }
     if (st.wake || st.manual) continue; // wake пришёл во время I/O: не засыпаем
@@ -173,8 +179,9 @@ export async function runIndexerLoop({ store, port, config = {}, fetchImpl = glo
 
 if (!isMainThread && parentPort && workerData?.kind === 'mostiq-indexer') {
   const { dbFile, mode, config } = workerData;
+  const workerDb = mode === 'relay' ? null : openWorkerDatabase(dbFile);
   const store = mode === 'relay' ? createRelayStore(parentPort)
-    : createDbStore(openWorkerDatabase(dbFile), CURSOR_API, { dir: path.dirname(dbFile) });
-  runIndexerLoop({ store, port: parentPort, config, mode, exit: () => { parentPort.close(); setImmediate(() => process.exit(0)); } })
+    : createDbStore(workerDb, CURSOR_API, { dir: path.dirname(dbFile) });
+  runIndexerLoop({ store, db: workerDb, port: parentPort, config, mode, exit: () => { parentPort.close(); setImmediate(() => process.exit(0)); } })
     .catch((err) => { parentPort.postMessage({ type: 'error', code: 'WORKER_FATAL', message: String(err?.message || err).slice(0, 200) }); setImmediate(() => process.exit(1)); });
 }

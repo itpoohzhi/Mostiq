@@ -1,5 +1,6 @@
-import { memo, useMemo, useState, type RefObject } from 'react';
+import { memo, useEffect, useMemo, useState, type RefObject } from 'react';
 import type { ThreadMessage } from '../../api';
+import { getCachedTodoForPost, subscribeTodoCache } from '../../api/todo';
 import type { SelfState } from '../../lib/feedGrouping';
 import { DotMenu } from '../menu/DotMenu';
 import type { ThreadTriageAction, UndoNoticeFn } from '../menu/menuActions';
@@ -29,6 +30,11 @@ export const PostRowMenu = memo(function PostRowMenu({
 }: PostRowMenuProps) {
   const { toggleReaction } = useReactionsContext();
   const [pickerExpanded, setPickerExpanded] = useState(false);
+  const [isTodo, setIsTodo] = useState(() => Boolean(getCachedTodoForPost(message.id)));
+  useEffect(() => {
+    setIsTodo(Boolean(getCachedTodoForPost(message.id)));
+    return subscribeTodoCache(() => setIsTodo(Boolean(getCachedTodoForPost(message.id))));
+  }, [message.id]);
   const canReact = typeof toggleReaction === 'function';
   const activeNames = (message.reactions ?? []).filter((reaction) => reaction.me).map((reaction) => canonicalEmojiName(reaction.emoji_name));
 
@@ -46,11 +52,11 @@ export const PostRowMenu = memo(function PostRowMenu({
       return base;
     };
     return buildPostMenuItems({
-      message, threadId: threadKey, mmUrl, pinned, status: threadStatus, onReload, onNotice, onUndoNotice,
+      message, threadId: threadKey, mmUrl, pinned, isTodo, status: threadStatus, onReload, onNotice, onUndoNotice,
       onReplyToPost, onOpenThread,
       onOpenReactionPicker: canReact ? () => setPickerExpanded(true) : onOpenReactionPicker,
     }).map(wire);
-  }, [message, threadKey, mmUrl, pinned, threadStatus, onReload, onNotice, onUndoNotice, onReplyToPost, onOpenReactionPicker, onOpenThread, onQuoteToDraft, onTriageThread, onMarkAnswered, onMarkNoReply, canReact]);
+  }, [message, threadKey, mmUrl, pinned, isTodo, threadStatus, onReload, onNotice, onUndoNotice, onReplyToPost, onOpenReactionPicker, onOpenThread, onQuoteToDraft, onTriageThread, onMarkAnswered, onMarkNoReply, canReact]);
 
   const pick = (name: string) => { void toggleReaction(message.id, name); };
   return (

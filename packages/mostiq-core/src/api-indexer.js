@@ -3,13 +3,16 @@ import { buildIndexProgress, buildIndexStatusExtras, SIX_MONTHS_MS } from './ind
 import { getMeta, setMeta } from './db.js';
 import { getAppSetting, setAppSetting } from './notification-settings.js';
 import { runIdleMaintenance } from './indexer-maintenance.js';
-import { fail, num } from './util.js';
+import { getSemanticStatus, setSemanticSettings } from './semantic-indexer.js';
+import { deleteSemanticVectorsForModel, setSemanticIndexState } from './semantic-store.js';
+import { fail, num, str } from './util.js';
 
 export const INDEXER_ROUTES = [
   { method: 'GET', pattern: /^\/api\/v1\/indexer\/status$/, name: 'indexerStatus' },
   { method: 'POST', pattern: /^\/api\/v1\/indexer\/run$/, name: 'indexerRun' },
   { method: 'POST', pattern: /^\/api\/v1\/indexer\/stop$/, name: 'indexerStop' },
   { method: 'POST', pattern: /^\/api\/v1\/indexer\/maintenance$/, name: 'indexerMaintenance' },
+  { method: 'POST', pattern: /^\/api\/v1\/indexer\/semantic$/, name: 'indexerSemantic' },
   { method: 'GET', pattern: /^\/api\/v1\/settings\/indexer$/, name: 'getIndexerSettings' },
   { method: 'PUT', pattern: /^\/api\/v1\/settings\/indexer$/, name: 'putIndexerSettings' },
   { method: 'PATCH', pattern: /^\/api\/v1\/settings\/indexer$/, name: 'patchIndexerSettings' },
@@ -48,7 +51,10 @@ export function registerIndexerRoutes({ db, indexer = null, maintenance = null, 
   const emitEvent = (type, payload) => {
     if (typeof emit === 'function') emit(type, payload);
   };
-  const currentStatus = () => (indexer?.getStatus ? indexer.getStatus() : fallbackStatus(db, now()));
+  const currentStatus = () => {
+    const base = indexer?.getStatus ? indexer.getStatus() : fallbackStatus(db, now());
+    return { ...base, semantic: getSemanticStatus(db) };
+  };
   const emitStatus = (at) => {
     if (at - lastStatusEmitAt < STATUS_EMIT_INTERVAL_MS) return false;
     lastStatusEmitAt = at;
@@ -115,5 +121,38 @@ export function registerIndexerRoutes({ db, indexer = null, maintenance = null, 
     getIndexerSettings: () => ok(readIndexerSettings(db)),
     putIndexerSettings: updateSettings,
     patchIndexerSettings: updateSettings,
+    indexerSemantic: ({ body = {} } = {}) => {
+      const action = str(body.action).trim().toLowerCase();
+      if (action && !['pause', 'resume', 'reindex', 'toggle'].includes(action)) {
+        throw fail(400, 'BAD_SEMANTIC_ACTION', `Неизвестное действие semantic: ${action}`);
+      }
+      const at = now();
+      const cur = getSemanticStatus(db);
+      const model = typeof body.model === 'string' && body.model.trim() ? body.model.trim() : cur.model;
+      if (action === 'pause') {
+        setSemanticSettings(db, { paused: true, model }, at);
+        setSemanticIndexState(db, { model, status: 'paused', updated_at: at });
+      } else if (action === 'resume') {
+        setSemanticSettings(db, { enabled: true, paused: false, model }, at);
+        setSemanticIndexState(db, { model, status: 'indexing', last_error: null, updated_at: at });
+        indexer?.wake?.('semantic');
+      } else if (action === 'reindex') {
+        setSemanticSettings(db, { enabled: true, paused: false, model }, at);
+        deleteSemanticVectorsForModel(db, model);
+        indexer?.wake?.('semantic');
+      } else if (action === 'toggle') {
+        const nextEnabled = typeof body.enabled === 'boolean' ? body.enabled : !cur.enabled;
+        setSemanticSettings(db, { enabled: nextEnabled, paused: !nextEnabled ? true : false, model }, at);
+        setSemanticIndexState(db, { model, status: nextEnabled ? 'indexing' : 'disabled', updated_at: at });
+        if (nextEnabled) indexer?.wake?.('semantic');
+      } else if (typeof body.enabled === 'boolean' || typeof body.model === 'string') {
+        setSemanticSettings(db, {
+          ...(typeof body.enabled === 'boolean' ? { enabled: body.enabled, paused: !body.enabled } : {}),
+          ...(typeof body.model === 'string' && body.model.trim() ? { model } : {}),
+        }, at);
+      }
+      emitStatus(at);
+      return ok({ ok: true, semantic: getSemanticStatus(db), status: currentStatus() });
+    },
   };
 }
