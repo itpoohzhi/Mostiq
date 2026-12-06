@@ -1,4 +1,5 @@
 // Лента канала (хронологические сообщения create_at ASC) + выборка тредов с reply_count > 0 по last_reply_at DESC.
+import { queryThreadPinPage } from './pins-store.js';
 import { getReactionsByPostIds } from './reactions-store.js';
 import { dedupeInboxRows } from './inbox-grouping.js';
 import { getPassport } from './passport.js';
@@ -18,14 +19,7 @@ function hasUsersTable(db) {
 
 export function queryRepliedThreadRows(db, { channelId = null, limit = 200 } = {}) {
   const max = clampInt(limit, 1, 500, 200);
-  const where = channelId ? 'channel_id = ? AND reply_count > 0' : 'reply_count > 0';
-  const args = channelId ? [str(channelId), max] : [max];
-  return db.prepare(`
-    SELECT * FROM threads
-    WHERE ${where}
-    ORDER BY last_post_at DESC, id DESC
-    LIMIT ?
-  `).all(...args);
+  return queryThreadPinPage(db, { whereSql: channelId ? 't.channel_id = ? AND t.reply_count > 0' : 't.reply_count > 0', args: channelId ? [str(channelId)] : [], limit: max });
 }
 
 export function listRepliedChannelThreads(db, channelId, { limit = 200 } = {}) {
@@ -39,7 +33,7 @@ export function listRepliedChannelThreads(db, channelId, { limit = 200 } = {}) {
   const mapped = rows.map((t) => ({
     // REQ-01 UX-v11: единые поля ЛС/автора/заголовка (заголовок канального треда — из первого сообщения).
     ...threadIdentityFields(db, { t, channel: ch, meId, passport: getPassport(db, str(t.id)), first: firstStmt.get(t.id), last: dmLast || lastStmt.get(t.id) }),
-    id: str(t.id),
+    id: str(t.id), ui_pinned: Boolean(t.ui_pinned), ui_pinned_at: t.ui_pinned_at ?? null,
     thread_id: str(t.id),
     channel_id: str(t.channel_id),
     channel_name: ch ? str(ch.resolved_display_name || ch.display_name || ch.name) : str(t.channel_id),

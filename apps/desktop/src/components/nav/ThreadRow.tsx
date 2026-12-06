@@ -1,4 +1,5 @@
 import { ThreadAvatar } from '../avatar/ThreadAvatar';
+import { isUiPinned } from '../../api/pinTypes';
 import { memo, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { type SidebarMode, type ThreadSummary } from '../../api';
 import { displayPeerName, displayThreadTitle, isRawTechnicalId, formatPlaceBadge } from '../../lib/displayLabel';
@@ -107,7 +108,7 @@ export const ThreadRowItem = memo(function ThreadRowItem(props: ThreadRowProps) 
   const unread = resolveUnreadCount(thread);
   const hasRowOverride = !sidebarMode && typeof document !== 'undefined' && Boolean(document.documentElement?.style?.getPropertyValue('--sidebar-row-h'));
   const menuItems = useMemo(() => buildThreadMenuItems({
-    threadId: thread.id, mmUrl, postId: thread.id, channelId, userId, pinned: thread.pinned,
+    threadId: thread.id, mmUrl, postId: thread.id, channelId, userId, pinned: thread.pinned, uiPinned: isUiPinned(thread),
     status: thread.triage_status ?? thread.status, channelNotifyEnabled, quoteAuthor: title,
     quoteText: cleanPreview || undefined, onReload, onNotice, onUndoNotice,
     onShowTechDetails: onShowTechDetails ? () => onShowTechDetails(thread) : undefined,
@@ -132,6 +133,7 @@ export const ThreadRowItem = memo(function ThreadRowItem(props: ThreadRowProps) 
       </button>
       <div className="rail-row__actions">
         <RowNotifyToggles rowKey={thread.id} notifyEnabled={rowNotify.notifyEnabled} soundEnabled={rowNotify.soundEnabled} onToggleNotify={rowNotify.toggleNotify} onToggleSound={rowNotify.toggleSound} />
+        {isUiPinned(thread) && <span className="row-pin-indicator" data-testid="thread-pin-badge" title="Закреплено"><PinIcon size={12} aria-hidden /></span>}
         {rightActionSlot}
         <DotMenu items={menuItems} label="Действия с тредом" rowKey={thread.id} testId={`thread-dot-menu-${thread.id}`} menuTestId={`thread-dot-menu-surface-${thread.id}`} />
       </div>

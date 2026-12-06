@@ -1,4 +1,5 @@
 // Проекция Mattermost Collapsed Reply Threads (CRT): синхронизация и ключевой снапшот (REQ-06).
+import { sortWithPins, getPinsMap } from './pins-store.js';
 import { createHash } from 'node:crypto';
 import { isCrtEligible } from './crt-eligibility.js';
 import { getMeta, setMeta, withTransaction } from './db.js';
@@ -199,7 +200,7 @@ export function queryCrtThreadRows(db, { filterUnread = false, teamId = '', tab 
     ORDER BY COALESCE(tr.pinned, 0) DESC,
       COALESCE(NULLIF(c.last_reply_at, 0), c.activity_at) DESC, c.thread_id DESC
   `).all(teamId, teamId, Number(filterUnread || tab === 'unreads'), tab).filter(isCrtEligible);
-  return dedupeCrtRows(db, rows);
+  return sortWithPins(dedupeCrtRows(db, rows), getPinsMap(db, 'thread'));
 }
 
 function buildCrtSnapshot(db, { filterUnread, teamId, tab, queryHash, now }) {

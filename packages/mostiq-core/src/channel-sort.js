@@ -1,3 +1,5 @@
+import { comparePinnedFirst } from './pins-store.js';
+
 const RU_COLLATOR = new Intl.Collator('ru', { sensitivity: 'base', numeric: true });
 
 function channelLabel(channel, resolveLabel) {
@@ -12,6 +14,8 @@ function channelLabel(channel, resolveLabel) {
 }
 
 export function compareChannelsAlphabetically(a, b, resolveLabel) {
+  const pinned = comparePinnedFirst(a, b);
+  if (pinned) return pinned;
   const byLabel = RU_COLLATOR.compare(
     channelLabel(a, resolveLabel),
     channelLabel(b, resolveLabel),

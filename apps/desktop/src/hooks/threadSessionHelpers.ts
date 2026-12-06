@@ -1,3 +1,4 @@
+import { normalizePinnedFields } from '../api/pinTypes';
 import type { ExtendedPassport, ThreadMessage, ThreadSummary } from '../api';
 import { normalizeThreadIdentity } from '../api/threadIdentity';
 import { resolveUnreadCount } from '../lib/unreadCount';
@@ -83,7 +84,7 @@ export function parseThreadsPage(raw: unknown, mode: ThreadsViewMode): { threads
   const rec = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const rows = (Array.isArray(raw) ? raw : Array.isArray(rec.threads) ? rec.threads : Array.isArray(rec.items) ? rec.items : Array.isArray(rec.inbox) ? rec.inbox : []) as Record<string, unknown>[];
   const threads: ThreadSummary[] = rows.map((v) => ({
-    ...normalizeThreadIdentity(v),
+    ...normalizePinnedFields(v), ...normalizeThreadIdentity(v),
     id: String(v.id ?? v.thread_id ?? ''), title: String(v.title ?? v.thread_id ?? 'Без названия'),
     channel_id: v.channel_id ? String(v.channel_id) : null, channel_name: v.channel_name ? String(v.channel_name) : null,
     resolved_display_name: v.resolved_display_name ? String(v.resolved_display_name) : null, is_dm: v.channel_type === 'D' || Boolean(v.is_dm),
@@ -120,3 +121,6 @@ export function formatCrtStatus(mode: ThreadsViewMode, meta: CrtMeta): string {
   if (meta.source === 'mm_crt' || meta.source === 'mm_crt_threads') return 'MM CRT: синхронизирован';
   return 'MM CRT';
 }
+
+export const PIN_REFRESH_SSE_EVENTS = ['pins.changed'] as const;
+export function isPinChangedEvent(eventType: string): boolean { return PIN_REFRESH_SSE_EVENTS.some((type) => type === eventType); }
