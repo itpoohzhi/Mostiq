@@ -74,7 +74,7 @@ export function createMainWindow({ appRoot, preloadPath, devServerUrl = '', onCl
     height: 860,
     show: false,
     ...(headlessSmoke ? { paintWhenInitiallyHidden: true } : {}),
-    ...(!headlessSmoke && fs.existsSync(resolveAppIconPath()) ? { icon: resolveAppIconPath() } : {}),
+    ...(!headlessSmoke && fs.existsSync(resolveAppIconPath(appRoot)) ? { icon: resolveAppIconPath(appRoot) } : {}),
     backgroundColor: '#ffffff',
     webPreferences: {
       ...WEB_PREFERENCES,

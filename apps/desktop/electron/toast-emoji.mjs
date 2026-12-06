@@ -57,8 +57,8 @@ const has = Object.prototype.hasOwnProperty;
 const SCAN_RE = new RegExp([
   '(```[\\s\\S]*?(?:```|$))',
   '(`[^`\\n]+`)',
-  '((?:https?:\\/\\/|mailto:)[^\\s<>()]+)',
-  '(\\w+(?:::[a-z0-9_+-]+)+)',
+  '((?:https?:\\/\\/|mailto:|www\\.)(?:[^\\s<>()]+|\\([^\\s<>()]*\\))+)',
+  '(\\w{1,64}(?:::[a-z0-9_+-]+)+)',
   '(::[a-z0-9_+-]+::)',
   '(?<!\\w):([a-z0-9_+-]+):(?!\\w)',
 ].join('|'), 'gi');
@@ -75,12 +75,16 @@ export function replaceToastEmojis(text, onNonPictographic) {
   });
 }
 
-const EMOJI_GLYPHS = [...new Set(Object.values(TOAST_EMOJI_MAP))]
-  .filter((g) => g && /\p{Extended_Pictographic}/u.test(g))
-  .sort((a, b) => b.length - a.length)
-  .map((g) => g.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-const EMOJI_GLYPH_RE = new RegExp(`(?<!\\u200D)(?:${EMOJI_GLYPHS.join('|')})[\\u{1F3FB}-\\u{1F3FF}]?(?!\\u200D)`, 'gu');
+const EMOJI_GLYPH_SET = new Set(Object.values(TOAST_EMOJI_MAP).filter((g) => g && /\p{Extended_Pictographic}/u.test(g)));
+const GRAPHEME_SEGMENTER = new Intl.Segmenter('en', { granularity: 'grapheme' });
 
 export function wrapToastEmojiGlyphs(html) {
-  return html.replace(EMOJI_GLYPH_RE, '<span class="toast-emoji">$&</span>');
+  let out = '';
+  for (const { segment: seg } of GRAPHEME_SEGMENTER.segment(html)) {
+    const base = seg.replace(/[\u{1F3FB}-\u{1F3FF}]/gu, '');
+    out += EMOJI_GLYPH_SET.has(seg) || (base !== seg && EMOJI_GLYPH_SET.has(base))
+      ? `<span class="toast-emoji">${seg}</span>`
+      : seg;
+  }
+  return out;
 }

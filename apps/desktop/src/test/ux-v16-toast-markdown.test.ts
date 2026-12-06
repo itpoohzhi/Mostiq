@@ -89,4 +89,21 @@ describe('ux-v16 toast markdown + emoji', () => {
     expect(replaceToastEmojis('Foo::key::bar ::fire:: 12:00:00 :fire::rocket:')).toBe('Foo::key::bar ::fire:: 12:00:00 🔥🚀');
     expect(stripToastMarkdown('[a](https://host/p/:fire:) :rocket:')).toBe('a 🚀');
   });
+
+  it('Cycle 2: ZWJ-графемы, URL со скобками, ReDoS', () => {
+    expect(wrapToastEmojiGlyphs('🤦🏽‍♀️')).toBe('🤦🏽‍♀️');
+    expect(wrapToastEmojiGlyphs('🤷🏽‍♂️')).toBe('🤷🏽‍♂️');
+    expect(wrapToastEmojiGlyphs('👍🏽')).toBe('<span class="toast-emoji">👍🏽</span>');
+    expect(wrapToastEmojiGlyphs('CPU 146%')).toBe('CPU 146%');
+    expect(wrapToastEmojiGlyphs('скидка 146%')).toBe('скидка 146%');
+    expect(renderToastInlineMarkdown('🤦🏽‍♀️ 🤷🏽‍♂️')).toBe('🤦🏽‍♀️ 🤷🏽‍♂️');
+    expect(replaceToastEmojis('https://example.com/a(b):fire:')).toBe('https://example.com/a(b):fire:');
+    expect(replaceToastEmojis('https://host/(:fire:)')).toBe('https://host/(:fire:)');
+    expect(sliceToastText('[a](https://host/(:fire:))', 100)).toBe('[a](https://host/(:fire:))');
+    expect(stripToastMarkdown('[a](https://example.com/a(b):fire:) :rocket:')).toBe('a 🚀');
+    expect(renderToastInlineMarkdown('[a](https://example.com/a(b):fire:)')).toContain('href="https://example.com/a(b):fire:"');
+    const t0 = performance.now();
+    sliceToastText('a'.repeat(50000), 100);
+    expect(performance.now() - t0).toBeLessThan(50);
+  });
 });
