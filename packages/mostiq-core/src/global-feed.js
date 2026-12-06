@@ -20,7 +20,7 @@ const hasTable = (db, name) => Boolean(db.prepare("SELECT 1 AS ok FROM sqlite_ma
 const escapeLike = (s) => s.replace(/[\\%_]/g, (ch) => `\\${ch}`);
 
 // Условия WHERE + аргументы: фильтры канала, команды, типа, поиска и keyset-курсора.
-function buildWhere({ teamId, includeMuted, channelType, search, beforeTs, beforeId, afterTs = null, afterId = null, channelIds, userIds, excludeChannelIds, excludeUserIds }) {
+function buildWhere({ teamId, includeMuted, channelType, search, beforeTs = null, beforeId = null, afterTs = null, afterId = null, channelIds, userIds, excludeChannelIds, excludeUserIds }) {
   const where = ["NOT (p.type LIKE 'system\\_%' ESCAPE '\\')"]; // системные join/leave в ленту не попадают
   const args = [];
   const selected = [];

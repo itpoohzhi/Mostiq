@@ -92,6 +92,7 @@ function useInboxAndThread(tab: TabKey, threadsMode: ThreadsViewMode, crtTab: 'a
   const viewedGuard = useRef(createViewedGuard()).current; // in-flight GET /inbox не воскрешает unread просмотренного (RC-4)
 
   useEffect(() => {
+    if (tab === 'todo') return;
     let alive = true; const reqSeq = viewedGuard.nextRequest();
     const applyList = (list: ThreadSummary[], meta: CrtMeta) => {
       if (!alive) return;

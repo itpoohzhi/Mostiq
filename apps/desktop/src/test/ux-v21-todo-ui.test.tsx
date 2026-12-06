@@ -2,6 +2,8 @@
 // UX-v21 REQ-05 & REQ-07: вкладка ToDo, разблокированный пункт меню постов, TodoList, search-match-badge и SemanticIndexSettings.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import App from '../App';
+import { installMockBridge } from './mm-bridge-mock';
 import { normalizeUiTab } from '../api/types';
 import { NavTabs } from '../components/nav/NavTabs';
 import { TodoList } from '../components/nav/TodoList';
@@ -75,9 +77,42 @@ function installMock(items: TodoItem[] = []) {
 }
 
 beforeEach(() => { installMock(); });
-afterEach(() => { cleanup(); delete window.mmApi; vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); delete window.mmApi; delete window.mostiq; vi.restoreAllMocks(); });
 
 describe('UX-v21 ToDo UI и меню', () => {
+  it('App: ToDo остаётся слева при открытии канала и треда, счётчик обновляется', async () => {
+    installMock([{
+      id: 'todo-1', kind: 'post', channel_id: 'ch-1', channel_display_name: 'sdk-dev',
+      thread_id: 't1', post_id: 'm1', title: 'Проверить сборку', author: 'Иван',
+      preview: 'Нужно проверить билд', is_reply: false, note: null, source: 'manual',
+      created_at: Date.now(), done_at: null,
+    }]);
+    const todoBridge = window.mmApi!;
+    const mock = installMockBridge();
+    const bridge = window.mmApi!;
+    const request = bridge.request.bind(bridge);
+    bridge.request = <T,>(path: string, init?: RequestOptions): Promise<T> => (
+      path.startsWith('/todo') ? todoBridge.request<T>(path, init) : request<T>(path, init)
+    );
+    render(<App />);
+    await waitFor(() => expect(screen.getByTestId('nav-tab-todo-badge').textContent).toBe('1'));
+    fireEvent.click(screen.getByTestId('nav-tab-todo'));
+    await screen.findByTestId('todo-item');
+    expect(screen.queryByLabelText('Фильтр тредов')).toBeNull();
+    fireEvent.click(screen.getByTestId('todo-item-open'));
+    await screen.findByTestId('channel-feed-panel');
+    expect(screen.getByTestId('channel-feed-title').textContent).toContain('sdk-dev');
+    expect(screen.getByTestId('todo-list')).toBeTruthy();
+    await waitFor(() => expect(mock.calls.some((c) => c.path.includes('/channels/ch-1/posts') && c.path.includes('m1'))).toBe(true));
+    act(() => window.dispatchEvent(new CustomEvent('mostiq:open-target', { detail: { threadId: 't1', postId: 'm2' } })));
+    await screen.findByTestId('slim-thread-header');
+    expect(screen.queryByTestId('channel-feed-panel')).toBeNull();
+    expect(screen.getByTestId('todo-list')).toBeTruthy();
+    expect(mock.calls.some((c) => /[?&]tab=todo(?:&|$)/.test(c.path))).toBe(false);
+    fireEvent.click(screen.getByTestId('todo-item-toggle'));
+    await waitFor(() => expect(screen.queryByTestId('nav-tab-todo-badge')).toBeNull());
+  });
+
   it('NavTabs: вкладка ToDo с бейджем и normalizeUiTab(pinned) -> todo', () => {
     expect(normalizeUiTab('pinned')).toBe('todo');
     render(<NavTabs value="todo" todoCount={3} onChange={vi.fn()} />);

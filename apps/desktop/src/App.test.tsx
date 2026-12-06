@@ -33,7 +33,8 @@ describe('Триаж, Workspace и Side Panel вкладки', () => {
     expect(within(sidePanel).getByTestId('thread-chat-panel')).toBeTruthy();
     expect(screen.queryByTestId('sticky-passport')).toBeNull();
     fireEvent.click(screen.getByRole('tab', { name: 'ToDo' }));
-    await waitFor(() => expect(mock.calls.some((c) => c.path === '/inbox?tab=todo')).toBe(true));
+    expect(await screen.findByTestId('todo-list')).toBeTruthy();
+    await waitFor(() => expect(mock.calls.some((c) => c.method === 'GET' && c.path === '/todo?status=open')).toBe(true));
     expect(screen.getByRole('tab', { name: 'ToDo' }).getAttribute('aria-selected')).toBe('true');
   });
 

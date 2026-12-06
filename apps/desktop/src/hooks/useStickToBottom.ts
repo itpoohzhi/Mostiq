@@ -5,6 +5,7 @@ export const STICK_UNPIN_PX = 80;
 export const STICK_PROGRAMMATIC_MS = 300;
 export const STICK_SETTLE_MAX_MS = 1000;
 const STABLE_FRAMES = 2;
+const MAX_SETTLE_TICKS = 30;
 const UP_KEYS = new Set(['ArrowUp', 'PageUp', 'Home']);
 
 export interface AppendMeta { own?: boolean }
@@ -137,15 +138,19 @@ export function useStickToBottom({
     let stable = 0;
     let previous = -1;
     let frame = 0;
+    let ticks = 0;
+    let inTick = false;
     const startedAt = Date.now();
     const tick = () => {
-      if (stopped || settleCancelled.current || !pinnedRef.current) return;
+      if (inTick || ticks >= MAX_SETTLE_TICKS || stopped || settleCancelled.current || !pinnedRef.current) return;
+      ticks += 1;
       snap();
       const size = totalRef.current;
       stable = countRef.current > 0 && size === previous ? stable + 1 : 0;
       previous = size;
-      if (stable >= STABLE_FRAMES || Date.now() - startedAt >= STICK_SETTLE_MAX_MS) return;
-      frame = requestAnimationFrame(tick);
+      if (ticks >= MAX_SETTLE_TICKS || stable >= STABLE_FRAMES || Date.now() - startedAt >= STICK_SETTLE_MAX_MS) return;
+      inTick = true;
+      try { frame = requestAnimationFrame(tick); } finally { inTick = false; }
     };
     frame = requestAnimationFrame(tick);
     return () => { stopped = true; if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame); };

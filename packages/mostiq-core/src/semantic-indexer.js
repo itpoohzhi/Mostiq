@@ -110,7 +110,7 @@ async function resolveEmbedClient(db, opts) {
   const saved = getAppSetting(db, 'llm_settings', {}) || {};
   if (saved.enabled === false) return { client: null, reason: 'LLM_DISABLED' };
   if (!cfg.base_url) return { client: null, reason: 'LLM_NO_BASE_URL' };
-  const token = await readLlmToken({ db, dataDir: opts.dataDir || '', env: opts.env || process.env, baseUrl: cfg.base_url });
+  const token = await readLlmToken({ ...opts, db, dataDir: opts.dataDir || '', env: opts.env || process.env, baseUrl: cfg.base_url });
   if (!token && !isLoopbackLlmUrl(cfg.base_url)) return { client: null, reason: 'LLM_NO_TOKEN' };
   const settings = getSemanticSettings(db);
   return {

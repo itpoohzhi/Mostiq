@@ -47,6 +47,10 @@ test('UX-v21: after-догон возвращает только более но
   const page = listGlobalFeed(ctx.db, { afterTs: T0 + 400_000, afterId: 'p5', limit: 1 });
   assert.deepEqual(ids(page), ['p6']);
   assert.deepEqual(page.next_after, { after_ts: T0 + 500_000, after_id: 'p6' });
+  const next = listGlobalFeed(ctx.db, { afterTs: page.next_after.after_ts, afterId: page.next_after.after_id, limit: 1 });
+  assert.deepEqual(ids(next), ['p7']);
+  assert.equal(next.next_after, null);
+  assert.deepEqual(ids(listGlobalFeed(ctx.db, { afterTs: T0 + 400_000, limit: 50 })), ['p6', 'p7']);
   const none = listGlobalFeed(ctx.db, { afterTs: T0 + 600_000, afterId: 'p7', limit: 10 });
   assert.deepEqual(ids(none), []);
   assert.equal(none.next_after, null);

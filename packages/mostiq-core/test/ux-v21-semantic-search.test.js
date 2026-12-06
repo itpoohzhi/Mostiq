@@ -80,9 +80,12 @@ test('runSemanticTick: батчи, dirty-очередь, content_hash skip и п
   t.after(ctx.close);
 
   // Без токена — тихая пауза без падения
-  const noTok = await runSemanticTick(ctx.db, { env: {}, dataDir: ctx.dir, now: () => T0 });
+  const noTok = await runSemanticTick(ctx.db, { env: {}, platform: 'linux', secretStore: { getSecret: async () => '' }, dataDir: ctx.dir, now: () => T0 });
   assert.equal(noTok.status, 'paused');
   assert.equal(noTok.reason, 'LLM_NO_TOKEN');
+  const state = ctx.db.prepare('SELECT status, last_error FROM semantic_index_state').get();
+  assert.equal(state.status, 'paused');
+  assert.equal(state.last_error, 'LLM_NO_TOKEN');
 
   // С mock embedClient — индексирует все треды и очищает dirty
   const calls = [];
