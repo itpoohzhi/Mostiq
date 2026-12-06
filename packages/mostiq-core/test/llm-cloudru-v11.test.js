@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  CLOUDRU_BASE_URL, CLOUDRU_DEFAULT_MODEL, DEFAULT_LLM_PROVIDER, GIGAGATEWAY_BASE_URL,
+  CLOUDRU_BASE_URL, CLOUDRU_DEFAULT_MODEL, DEFAULT_LLM_PROVIDER, GIGAGATEWAY_BASE_URL, GIGAGATEWAY_DEFAULT_MODEL,
   buildLlmDto, migrateLegacyLlmDefault, readLlmConfig, readLlmToken, readLlmTokenWithSource,
   testLlmConfig, tokenFile, updateLlmConfig, writeLlmToken,
 } from '../src/llm-settings.js';
@@ -26,17 +26,17 @@ function fakeKeychain(entries = {}) {
   return { calls, readGenericPassword, entries };
 }
 
-test('дефолты: Cloud.ru GigaChat, провайдер cloudru, reasoning off; GigaGateway экспортирован для пресета', async (t) => {
+test('дефолты: GigaGateway DeepSeek, reasoning off; Cloud.ru доступен явно', async (t) => {
   const ctx = testDb();
   t.after(ctx.close);
   assert.equal(CLOUDRU_BASE_URL, 'https://foundation-models.api.cloud.ru/v1');
   assert.equal(CLOUDRU_DEFAULT_MODEL, 'GigaChat/GigaChat-4-708B-A41');
-  assert.equal(DEFAULT_LLM_PROVIDER, 'cloudru');
+  assert.equal(DEFAULT_LLM_PROVIDER, 'gigagateway');
   assert.equal(GIGAGATEWAY_BASE_URL, 'https://gigagateway.eye.salute.ru/litellm/v1');
   const cfg = readLlmConfig(ctx.db, {});
   assert.deepEqual(
     [cfg.provider, cfg.base_url, cfg.model, cfg.reasoning_effort],
-    ['cloudru', CLOUDRU_BASE_URL, CLOUDRU_DEFAULT_MODEL, 'off'],
+    ['gigagateway', GIGAGATEWAY_BASE_URL, GIGAGATEWAY_DEFAULT_MODEL, 'off'],
   );
   const viaEnv = readLlmConfig(ctx.db, { MM_LLM_BASE_URL: LOOPBACK, MM_LLM_MODEL: 'local' });
   assert.deepEqual([viaEnv.base_url, viaEnv.model], [LOOPBACK, 'local']);
@@ -162,7 +162,7 @@ test('updateLlmConfig передаёт baseUrl в Keychain, DTO отдаёт key
   assert.equal(auth[2].auth, 'Bearer sk-other');
 });
 
-test('миграция: сохранённый GigaGateway без токена -> Cloud.ru; с токеном, MM_LLM_BASE_URL или кастомным URL — без изменений', async (t) => {
+test('миграция: GigaGateway сохраняется с токеном и без него', async (t) => {
   const ctx = testDb();
   t.after(ctx.close);
   const legacy = { enabled: true, provider: 'gigagateway', base_url: GIGAGATEWAY_BASE_URL, model: 'web-access/moonshotai/Kimi-K2.6', auto_enrich_enabled: true };
@@ -177,9 +177,9 @@ test('миграция: сохранённый GigaGateway без токена -
   assert.equal(readLlmConfig(ctx.db, {}).base_url, GIGAGATEWAY_BASE_URL, 'токен под GigaGateway сохраняет пресет');
   await writeLlmToken(deps, '', { baseUrl: GIGAGATEWAY_BASE_URL });
 
-  assert.equal(await migrateLegacyLlmDefault(deps), true);
+  assert.equal(await migrateLegacyLlmDefault(deps), false);
   const migrated = readLlmConfig(ctx.db, {});
-  assert.deepEqual([migrated.provider, migrated.base_url, migrated.model], ['cloudru', CLOUDRU_BASE_URL, CLOUDRU_DEFAULT_MODEL]);
+  assert.deepEqual([migrated.provider, migrated.base_url, migrated.model], ['gigagateway', GIGAGATEWAY_BASE_URL, legacy.model]);
   assert.equal(migrated.enabled, true);
   assert.equal(getAppSetting(ctx.db, 'llm_settings').auto_enrich_enabled, true, 'прочие настройки сохранены');
   assert.equal(await migrateLegacyLlmDefault(deps), false, 'идемпотентно');
@@ -289,12 +289,12 @@ test('F-008: явное сохранение токена под URL B пере�
   await updateLlmConfig(deps, { token: 'tokB' });
   assert.deepEqual(await readLlmTokenWithSource(deps, OTHER_URL), { token: 'tokB', source: 'saved' });
   assert.equal((await readLlmTokenWithSource(deps, URL_KEY)).source, 'none', 'токен B не уходит на URL A');
-  // Миграция GigaGateway -> Cloud.ru на чистой БД: токена нет ни в одном источнике.
+  // GigaGateway на чистой БД сохраняется даже без токена.
   const fresh = testDb();
   t.after(fresh.close);
   const freshDeps = { ...deps, db: fresh.db, dataDir: fresh.dir };
   setAppSetting(fresh.db, 'llm_settings', { enabled: true, provider: 'gigagateway', base_url: GIGAGATEWAY_BASE_URL }, T0);
-  assert.equal(await migrateLegacyLlmDefault(freshDeps), true);
-  assert.equal(readLlmConfig(fresh.db, {}).base_url, CLOUDRU_BASE_URL);
+  assert.equal(await migrateLegacyLlmDefault(freshDeps), false);
+  assert.equal(readLlmConfig(fresh.db, {}).base_url, GIGAGATEWAY_BASE_URL);
   assert.equal((await readLlmTokenWithSource(freshDeps, CLOUDRU_BASE_URL)).source, 'none');
 });

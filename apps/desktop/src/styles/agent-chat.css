@@ -83,36 +83,29 @@
 .ice-code-block .msg-code { margin: 0; border: 0; border-radius: 0; }
 
 .ice-composer-dock { flex-shrink: 0; display: flex; flex-direction: column; gap: var(--space-1); }
-.ice-composer-dock__meta { display: flex; justify-content: flex-end; }
-.ice-toggle-pill {
-  min-height: 20px; padding: 1px var(--space-2); border-radius: var(--radius-pill);
-  border: 1px solid var(--border-subtle);
-  background: color-mix(in srgb, var(--surface-raised) 76%, var(--accent-soft-bg));
-  color: var(--text-secondary); font-size: 11px; cursor: pointer;
-}
-.ice-toggle-pill:hover { background: var(--surface-hover); color: var(--text-primary); }
 
 .ice-composer {
   position: relative; border-radius: 18px; padding: var(--space-3) var(--space-3) var(--space-2);
-  background: color-mix(in srgb, var(--surface-raised) 84%, var(--accent-soft-bg));
+  background-color: color-mix(in srgb, var(--surface-raised) 84%, var(--accent-soft-bg));
+  background-image: url('../assets/ice-frost-tr.png'), url('../assets/ice-frost-bl.png');
+  background-position: top right, bottom left;
+  background-repeat: no-repeat;
+  background-size: 130px auto, 120px auto;
   backdrop-filter: blur(14px) saturate(1.12);
   border: 1px solid color-mix(in srgb, var(--accent-primary) 28%, var(--border-default));
-  box-shadow: var(--shadow-raised);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-primary) 14%, transparent), var(--shadow-raised);
   display: flex; flex-direction: column; gap: var(--space-2);
   transition: border-color var(--duration-fast) ease, box-shadow var(--duration-fast) ease;
 }
+.ice-composer::before {
+  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 20px;
+  background: url('../assets/ice-snow-top.png') top center / 100% 20px no-repeat;
+  border-radius: 18px 18px 0 0; pointer-events: none; z-index: 0;
+}
+.ice-composer > * { position: relative; z-index: 1; }
 .ice-composer:focus-within {
   border-color: color-mix(in srgb, var(--accent-primary) 58%, var(--border-focus));
   box-shadow: var(--shadow-focus), var(--shadow-raised);
-}
-.ice-composer.is-ice-hidden { background: var(--surface-raised); backdrop-filter: none; border-color: var(--border-default); }
-.ice-composer__rim-wrap {
-  position: absolute; top: 0; left: 0; right: 0; height: 12px;
-  overflow: hidden; border-radius: 17px 17px 0 0; pointer-events: none;
-}
-.ice-composer__rim {
-  display: block; width: 100%; height: 12px;
-  color: color-mix(in srgb, var(--accent-primary) 16%, var(--surface-primary));
 }
 .ice-composer__input {
   --composer-min-h: 40px; --composer-max-h: 140px;
@@ -120,7 +113,8 @@
   border: 0; outline: none; background: transparent; color: var(--text-primary);
   font: 13px/1.45 var(--font-sans); padding: var(--space-1) 2px 0; box-sizing: border-box;
 }
-.ice-composer__input:focus { outline: none; box-shadow: none; }
+.ice-composer__input:focus,
+.ice-composer__input:focus-visible { outline: none; box-shadow: none; border: 0; }
 .ice-composer__bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .ice-composer__left { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
 .ice-popover-anchor { position: relative; display: inline-flex; min-width: 0; }

@@ -7,20 +7,20 @@ import { resolveChannelDisplay } from './passport-auto.js';
 import { search } from './search.js';
 import { clampInt, fail, jsonText, num, parseJson, str } from './util.js';
 
-export const CHAT_TOOLS = Object.freeze(['search_local_posts', 'get_local_thread']);
+export const CHAT_TOOLS = Object.freeze(['search_local_posts', 'get_local_thread', 'get_local_channel_posts']);
 export const MAX_CHAT_TOOL_RESULT_BYTES = 2 * 1024;
 export const MAX_CHAT_TOOL_OUTPUT_BYTES = 16 * 1024;
 export const MAX_SEARCH_LIMIT = 20;
 export const MAX_THREAD_LIMIT = 40;
 
 const TOOL_METRICS = new WeakMap();
-const FALLBACK_METRICS = { total_calls: 0, rejected_calls: 0, bytes_total: 0, by_tool: { search_local_posts: 0, get_local_thread: 0 } };
+const FALLBACK_METRICS = { total_calls: 0, rejected_calls: 0, bytes_total: 0, by_tool: { search_local_posts: 0, get_local_thread: 0, get_local_channel_posts: 0 } };
 
 function getMetricsBucket(db) {
   if (!db || typeof db !== 'object') return FALLBACK_METRICS;
   let m = TOOL_METRICS.get(db);
   if (!m) {
-    m = { total_calls: 0, rejected_calls: 0, bytes_total: 0, by_tool: { search_local_posts: 0, get_local_thread: 0 } };
+    m = { total_calls: 0, rejected_calls: 0, bytes_total: 0, by_tool: { search_local_posts: 0, get_local_thread: 0, get_local_channel_posts: 0 } };
     TOOL_METRICS.set(db, m);
   }
   return m;
@@ -38,9 +38,20 @@ export function resetChatToolMetrics(db) {
   m.bytes_total = 0;
   m.by_tool.search_local_posts = 0;
   m.by_tool.get_local_thread = 0;
+  m.by_tool.get_local_channel_posts = 0;
 }
 
 export function redactSecrets(text) {
+  // В сериализованном контексте редактируем значения, сохраняя валидность JSON.
+  try {
+    const parsed = JSON.parse(str(text));
+    if (parsed && typeof parsed === 'object') {
+      const clean = (value) => typeof value === 'string' ? redactSecrets(value)
+        : Array.isArray(value) ? value.map(clean)
+          : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, clean(v)])) : value;
+      return JSON.stringify(clean(parsed));
+    }
+  } catch { /* Обычный текст обрабатывается ниже. */ }
   return str(text)
     .replace(/(https?:\/\/)([^:@/\s]+):([^@/\s]+)@/gi, '$1[REDACTED]@')
     .replace(/(^|[\s;])(Set-Cookie|Cookie)\s*:\s*[^\n\r]+/gi, '$1$2: [REDACTED]')
@@ -59,23 +70,26 @@ export function wrapUntrustedContent(label, payload) {
   return `<untrusted_content source="${source}">${escaped}</untrusted_content>`;
 }
 
-function resolveSafeOrigin(mmUrl) {
+export function resolveSafeOrigin(mmUrl) {
   const raw = str(mmUrl).trim();
   if (!raw) return null;
   try { return assertSafeMmUrl(raw); } catch { return null; }
 }
 
-function wrapBoundedText(label, rawText, maxBytes = MAX_CHAT_TOOL_RESULT_BYTES) {
+export function wrapBoundedText(label, rawText, maxBytes = MAX_CHAT_TOOL_RESULT_BYTES) {
   const clean = redactSecrets(rawText);
   const overhead = Buffer.byteLength(`<untrusted_content source="${str(label, 'post')}"></untrusted_content>`, 'utf8') + 16;
-  const { text, truncated } = clipUtf8Bytes(clean, Math.max(0, maxBytes - overhead));
+  let { text, truncated } = clipUtf8Bytes(clean, Math.max(0, maxBytes - overhead));
   let wrapped = wrapUntrustedContent(label, text);
-  if (Buffer.byteLength(wrapped, 'utf8') > maxBytes) {
-    const tight = clipUtf8Bytes(clean, Math.max(0, maxBytes - overhead - 128));
-    wrapped = wrapUntrustedContent(label, tight.text);
-    return { text: wrapped, truncated: true };
+  let resultTruncated = truncated;
+  while (text && Buffer.byteLength(wrapped, 'utf8') > maxBytes) {
+    const excess = Buffer.byteLength(wrapped, 'utf8') - maxBytes;
+    const tight = clipUtf8Bytes(text, Math.max(0, Buffer.byteLength(text, 'utf8') - excess));
+    text = tight.text;
+    wrapped = wrapUntrustedContent(label, text);
+    resultTruncated = true;
   }
-  return { text: wrapped, truncated };
+  return { text: wrapped, truncated: resultTruncated };
 }
 
 function extractAttachments(propsJson) {
@@ -117,7 +131,7 @@ function collectSearchMatches(db, query, { channelId, threadId, limit }) {
   return [...hits.values()].sort((a, b) => (b.score - a.score) || (b.create_at - a.create_at)).slice(0, limit);
 }
 
-function hydratePost(db, postId, meId, safeOrigin, maxTextBytes) {
+export function hydratePost(db, postId, meId, safeOrigin, maxTextBytes = MAX_CHAT_TOOL_RESULT_BYTES) {
   const row = db.prepare(`
     SELECT p.*, u.username, u.first_name, u.last_name, u.nickname, u.display_name,
       c.type AS ch_type, c.name AS ch_name, c.display_name AS ch_display_name,
@@ -148,13 +162,13 @@ function hydratePost(db, postId, meId, safeOrigin, maxTextBytes) {
   };
 }
 
-function packWithinByteBudget(basePayload, fieldName, candidates, toolName) {
+export function packWithinByteBudget(basePayload, fieldName, candidates, toolName, maxBytes = MAX_CHAT_TOOL_OUTPUT_BYTES) {
   const packed = [];
   let truncated = false;
   for (const cand of candidates) {
     const next = { ...basePayload, [fieldName]: [...packed, cand], truncated };
     const wire = wrapUntrustedContent(`tool:${toolName}`, redactSecrets(jsonText(next, '{}')));
-    if (Buffer.byteLength(wire, 'utf8') > MAX_CHAT_TOOL_OUTPUT_BYTES) {
+    if (Buffer.byteLength(wire, 'utf8') > maxBytes) {
       truncated = true;
       break;
     }
@@ -207,6 +221,19 @@ export function getLocalThread(db, args = {}, { mmUrl = '' } = {}) {
   return { ...packed, truncated: Boolean(packed.truncated || anyClipped || totalPosts > packed.posts.length) };
 }
 
+// Канал читается с конца; бюджет отдаётся самым свежим сообщениям.
+export function getLocalChannelPosts(db, args = {}, { mmUrl = '' } = {}) {
+  const channelId = str(args.channel_id ?? args.channelId).trim();
+  if (!channelId) throw fail(400, 'CHANNEL_ID_REQUIRED', 'Обязателен channel_id');
+  const limit = clampInt(args.limit, 1, MAX_THREAD_LIMIT, MAX_THREAD_LIMIT);
+  const rows = db.prepare('SELECT id FROM posts WHERE channel_id = ? ORDER BY create_at DESC, seq DESC LIMIT ?').all(channelId, limit);
+  const total = num(db.prepare('SELECT COUNT(*) AS c FROM posts WHERE channel_id = ?').get(channelId)?.c, 0);
+  const origin = resolveSafeOrigin(mmUrl), meId = str(readMeUserId(db));
+  const hydrated = rows.map((r) => hydratePost(db, r.id, meId, origin)).filter(Boolean);
+  const packed = packWithinByteBudget({ channel_id: channelId, total_posts: total }, 'posts', hydrated.map((r) => r.item), 'get_local_channel_posts');
+  return { ...packed, posts: packed.posts.reverse(), truncated: packed.truncated || hydrated.some((r) => r.truncated) || total > packed.posts.length };
+}
+
 export function executeChatToolCall(db, { name, args = {}, mmUrl = '', allowExternalContext = true } = {}) {
   const toolName = str(name).trim();
   const bucket = getMetricsBucket(db);
@@ -221,7 +248,7 @@ export function executeChatToolCall(db, { name, args = {}, mmUrl = '', allowExte
   }
   const result = toolName === 'search_local_posts'
     ? searchLocalPosts(db, args, { mmUrl })
-    : getLocalThread(db, args, { mmUrl });
+    : toolName === 'get_local_channel_posts' ? getLocalChannelPosts(db, args, { mmUrl }) : getLocalThread(db, args, { mmUrl });
   const content = wrapUntrustedContent(`tool:${toolName}`, redactSecrets(jsonText(result, '{}')));
   const bytes = Buffer.byteLength(content, 'utf8');
   bucket.total_calls += 1;

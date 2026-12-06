@@ -1,10 +1,12 @@
-// Настройки LLM (дефолт — GigaChat через Cloud.ru) и безопасное хранение токена (Keychain key=URL / env / файл 0600).
+// Настройки LLM (дефолт — DeepSeek через GigaGateway) и безопасное хранение токена (Keychain key=URL / env / файл 0600).
 import { safeLlmFetch, assertSafeLlmUrl } from './egress-policy.js';
 import { canonicalizeLlmUrl, normalizeKeychainUrlKey } from './keychain-darwin.js';
 import {
   CLOUDRU_BASE_URL,
   CLOUDRU_DEFAULT_MODEL,
   DEFAULT_LLM_PROVIDER,
+  DEFAULT_LLM_BASE_URL,
+  DEFAULT_LLM_MODEL,
   GIGAGATEWAY_BASE_URL,
   GIGAGATEWAY_DEFAULT_MODEL,
 } from './llm-defaults.js';
@@ -51,8 +53,8 @@ export function readLlmConfig(db, env = {}) {
   const effectiveSearchEffort = resolveEffectiveReasoningEffort(globalEffort, searchEffort);
   return {
     enabled: Boolean(raw.enabled), provider: nonEmpty(raw.provider, DEFAULT_LLM_PROVIDER),
-    base_url: nonEmpty(raw.base_url, nonEmpty(env.MM_LLM_BASE_URL, CLOUDRU_BASE_URL)),
-    model: nonEmpty(raw.model, nonEmpty(env.MM_LLM_MODEL, CLOUDRU_DEFAULT_MODEL)),
+    base_url: nonEmpty(raw.base_url, nonEmpty(env.MM_LLM_BASE_URL, DEFAULT_LLM_BASE_URL)),
+    model: nonEmpty(raw.model, nonEmpty(env.MM_LLM_MODEL, DEFAULT_LLM_MODEL)),
     timeout_ms: clampInt(raw.timeout_ms ?? DEFAULT_ENRICH_TIMEOUT_MS, 500, MAX_LLM_TIMEOUT_MS, DEFAULT_ENRICH_TIMEOUT_MS),
     reasoning_effort: globalEffort,
     search_reasoning_effort: searchEffort,
@@ -84,21 +86,9 @@ export async function writeLlmToken(deps = {}, token, { baseUrl } = {}) {
   return writeTokenForUrl(deps, token, resolveTokenUrl(deps, baseUrl));
 }
 
-/**
- * Безопасная миграция старого дефолта: сохранён GigaGateway, но токена под него нет ни в одном
- * источнике (Keychain/env/файл/secretStore) и не задан MM_LLM_BASE_URL -> переключаем на Cloud.ru.
- */
+// Совместимая точка миграции: выбранный провайдер больше не меняется автоматически.
 export async function migrateLegacyLlmDefault(deps = {}) {
-  const { db, env = {}, now = Date.now } = deps;
-  if (!db || str(env.MM_LLM_BASE_URL).trim()) return false;
-  const raw = getAppSetting(db, 'llm_settings', null);
-  if (!raw || normalizeOrNull(raw.base_url) !== GIGAGATEWAY_BASE_URL) return false;
-  const { source } = await readTokenForUrl(deps, GIGAGATEWAY_BASE_URL);
-  if (source !== 'none') return false;
-  setAppSetting(db, 'llm_settings', {
-    ...raw, provider: DEFAULT_LLM_PROVIDER, base_url: CLOUDRU_BASE_URL, model: CLOUDRU_DEFAULT_MODEL,
-  }, typeof now === 'function' ? now() : now);
-  return true;
+  return false;
 }
 
 function validatePatchEffort(raw, { allowNull = false } = {}) {

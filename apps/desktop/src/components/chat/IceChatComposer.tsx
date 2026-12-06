@@ -3,13 +3,6 @@ import type { LlmModelInfo } from '../../api/realtimeTypes';
 import { fetchLlmModels, fetchLlmSettings, updateLlmSettings } from '../../api/settings';
 import { useAutoGrow } from '../composer/useAutoGrow';
 
-const ICE_HIDDEN_KEY = 'mostiq_chat_ice_hidden';
-
-function readIceHidden(): boolean {
-  try { return typeof window !== 'undefined' && window.localStorage?.getItem(ICE_HIDDEN_KEY) === '1'; }
-  catch { return false; }
-}
-
 function shortModelName(modelId: string, models: readonly LlmModelInfo[]): string {
   if (!modelId) return 'Модель';
   const label = (models.find((m) => m.id === modelId)?.name || modelId).trim();
@@ -36,7 +29,6 @@ export default function IceChatComposer({
 }: IceChatComposerProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const dockRef = useRef<HTMLDivElement>(null);
-  const [iceHidden, setIceHidden] = useState(readIceHidden);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
   const [models, setModels] = useState<LlmModelInfo[]>([]);
@@ -70,14 +62,6 @@ export default function IceChatComposer({
     return () => document.removeEventListener('pointerdown', onPointerDown);
   }, [actionsOpen, modelOpen]);
 
-  const toggleIce = () => {
-    setIceHidden((prev) => {
-      const next = !prev;
-      try { window.localStorage?.setItem(ICE_HIDDEN_KEY, next ? '1' : '0'); } catch { /* ignore */ }
-      return next;
-    });
-  };
-
   const handleFormSubmit = (e: FormEvent) => { e.preventDefault(); onSubmit(); };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -97,19 +81,7 @@ export default function IceChatComposer({
 
   return (
     <div ref={dockRef} className="ice-composer-dock">
-      <div className="ice-composer-dock__meta">
-        <button type="button" className="ice-toggle-pill" data-testid="ice-toggle-btn" aria-pressed={!iceHidden} onClick={toggleIce}>
-          {iceHidden ? 'Лёд' : 'Скрыть лёд ×'}
-        </button>
-      </div>
-      <form className={`ice-composer${iceHidden ? ' is-ice-hidden' : ''}`} onSubmit={handleFormSubmit}>
-        {!iceHidden && (
-          <div className="ice-composer__rim-wrap" aria-hidden="true">
-            <svg className="ice-composer__rim" viewBox="0 0 360 12" preserveAspectRatio="none" aria-hidden="true">
-              <path fill="currentColor" d="M0,0 L360,0 L360,5 C330,10 300,2 270,6 C240,10 210,3 180,7 C150,11 120,3 90,6 C60,9 30,3 0,6 Z" />
-            </svg>
-          </div>
-        )}
+      <form className="ice-composer" onSubmit={handleFormSubmit}>
         <textarea
           ref={textareaRef} rows={1} className="ice-composer__input llm-disabled-control"
           data-testid="chat-input" aria-label="Сообщение в чат" placeholder="Спросить по контексту…"

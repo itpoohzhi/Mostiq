@@ -2,7 +2,7 @@
 import { withTransaction } from './db.js';
 import { clampInt, fail, jsonText, newId, num, parseJson, str } from './util.js';
 
-export const CHAT_SCOPE_KINDS = Object.freeze(['thread', 'dm']);
+export const CHAT_SCOPE_KINDS = Object.freeze(['thread', 'dm', 'channel', 'global']);
 export const CHAT_ROLES = Object.freeze(['user', 'assistant', 'system', 'tool']);
 export const DEFAULT_CHAT_MESSAGES_LIMIT = 150;
 export const MAX_CHAT_MESSAGES_LIMIT = 200;
@@ -84,9 +84,11 @@ export function getOrCreateChatSession(db, { scopeKind, scopeId, channelId = '',
   if (!CHAT_SCOPE_KINDS.includes(kind)) {
     throw fail(400, 'INVALID_CHAT_SCOPE_KIND', `Недопустимый scope_kind: ${kind}`);
   }
-  const sid = str(scopeId).trim();
+  const sid = str(scopeId).trim() || (kind === 'global' ? 'workspace' : '');
   if (!sid) throw fail(400, 'INVALID_CHAT_SCOPE_ID', 'Обязателен scope_id');
-  const chId = str(channelId).trim() || (kind === 'dm' ? sid : '');
+  const chId = str(channelId).trim() || (kind === 'dm'
+    ? (db.prepare('SELECT channel_id FROM threads WHERE id = ?').get(sid)?.channel_id || sid)
+    : kind === 'channel' ? sid : '');
   const ts = Math.trunc(num(now, Date.now()));
   db.prepare(`
     INSERT INTO chat_sessions (session_id, scope_kind, scope_id, channel_id, generation, compacted_through_seq, summary_text, created_at, updated_at)

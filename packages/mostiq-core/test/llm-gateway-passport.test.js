@@ -3,22 +3,22 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer, ensurePassport, updatePassport, applyLlmSuggestion, enrichThread } from '../src/index.js';
 import {
-  CLOUDRU_BASE_URL, CLOUDRU_DEFAULT_MODEL, GIGAGATEWAY_BASE_URL, readLlmConfig, updateLlmConfig,
+  GIGAGATEWAY_DEFAULT_MODEL, GIGAGATEWAY_BASE_URL, readLlmConfig, updateLlmConfig,
 } from '../src/llm-settings.js';
 import { seededDb, api, T0 } from './helpers.js';
 
 // Фиктивный токен: нелокальный LLM без токена сразу получает LLM_TOKEN_MISSING (без пробы /models).
-const TEST_ENV = { CLOUDRU_API_KEY: 'test-cloudru-key' };
+const TEST_ENV = { GIGAGATEWAY_API_KEY: 'test-gateway-key' };
 
-test('Cloud.ru: primary дефолты GigaChat, GigaGateway остаётся пресетом, токен сохраняется при смене пресета', async (t) => {
+test('GigaGateway: primary дефолты DeepSeek, токен сохраняется при смене пресета', async (t) => {
   const ctx = seededDb();
   t.after(() => ctx.close());
   const cfg = readLlmConfig(ctx.db, {});
-  assert.equal(cfg.provider, 'cloudru');
-  assert.equal(cfg.base_url, 'https://foundation-models.api.cloud.ru/v1');
-  assert.equal(cfg.base_url, CLOUDRU_BASE_URL);
-  assert.equal(cfg.model, 'GigaChat/GigaChat-4-708B-A41');
-  assert.equal(cfg.model, CLOUDRU_DEFAULT_MODEL);
+  assert.equal(cfg.provider, 'gigagateway');
+  assert.equal(cfg.base_url, 'https://gigagateway.eye.salute.ru/litellm/v1');
+  assert.equal(cfg.base_url, GIGAGATEWAY_BASE_URL);
+  assert.equal(cfg.model, 'web-access/deepseek/deepseek-v4.1-flash-1017');
+  assert.equal(cfg.model, GIGAGATEWAY_DEFAULT_MODEL);
   assert.equal(cfg.reasoning_effort, 'off');
   assert.equal(GIGAGATEWAY_BASE_URL, 'https://gigagateway.eye.salute.ru/litellm/v1');
   assert.notEqual(cfg.model, 'web-access/deepseek/deepseek-v4.1-flash');

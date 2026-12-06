@@ -1,4 +1,4 @@
-import type { ExtendedPassport, MentionInteraction } from '../api';
+import type { ChannelSummary, ChatScopeKind, ExtendedPassport, MentionInteraction } from '../api';
 import { useLlmAvailability } from '../hooks/useLlmAvailability';
 import type { UseUiSettingsResult } from '../hooks/useUiSettings';
 import type { UiTheme, UiThemeInput } from '../theme';
@@ -18,6 +18,9 @@ export interface SidePanelProps {
   onNotice?: (message: string) => void;
   onOpenThread?: (threadId: string) => void;
   threadId: string | null;
+  selectedChannel?: ChannelSummary | null;
+  navMode?: string;
+  mmUrl?: string;
   onChannelUpdated?: (settings: ChannelSettings) => void;
   theme: UiThemeInput;
   themeStatusText?: string | null;
@@ -35,8 +38,40 @@ const SIDE_TABS: { key: SidePanelTab; label: string }[] = [
   { key: 'chat', label: 'Чат с моделью' },
 ];
 
+function resolveChatScope(
+  selectedChannel: ChannelSummary | null | undefined,
+  threadId: string | null,
+  passport: ExtendedPassport | null,
+  navMode?: string,
+): { scopeKind: ChatScopeKind; scopeId: string; channelId: string | null; scopeLabel: string } {
+  const activeChannel = !navMode || navMode === 'channels' ? selectedChannel : null;
+  if (activeChannel) {
+    const scopeKind: ChatScopeKind = activeChannel.type === 'D' || activeChannel.type === 'G' ? 'dm' : 'channel';
+    return {
+      scopeKind,
+      scopeId: activeChannel.id,
+      channelId: activeChannel.id,
+      scopeLabel: activeChannel.display_name || activeChannel.name || activeChannel.id,
+    };
+  }
+  const activeThreadId = navMode === 'feed' || navMode === 'search' ? null : threadId;
+  if (activeThreadId) {
+    const scopeKind: ChatScopeKind = passport?.is_dm && passport?.channel_id ? 'dm' : 'thread';
+    const scopeLabel = passport?.is_dm
+      ? (passport.resolved_display_name || passport.title || passport.channel_name || activeThreadId)
+      : (passport?.title || passport?.resolved_display_name || passport?.channel_name || activeThreadId);
+    return {
+      scopeKind,
+      scopeId: scopeKind === 'dm' ? (passport?.channel_id ?? activeThreadId) : activeThreadId,
+      channelId: passport?.channel_id ?? null,
+      scopeLabel,
+    };
+  }
+  return { scopeKind: 'global', scopeId: 'workspace', channelId: null, scopeLabel: 'Все пространство' };
+}
+
 export default function SidePanel(props: SidePanelProps) {
-  const { activeTab, onTabChange, passport, threadId, coreReady, llmAvailable, llmStatusReason } = props;
+  const { activeTab, onTabChange, passport, threadId, selectedChannel, navMode, coreReady, llmAvailable, llmStatusReason } = props;
   const fallbackLlm = useLlmAvailability({
     coreReady: llmAvailable === undefined ? (coreReady ?? true) : false,
   });
@@ -44,8 +79,9 @@ export default function SidePanel(props: SidePanelProps) {
   const resolvedLlmReason = llmAvailable !== undefined
     ? (llmStatusReason ?? null)
     : (llmStatusReason !== undefined ? llmStatusReason : fallbackLlm.llmStatusReason);
-  const scopeKind = passport?.is_dm && passport?.channel_id ? 'dm' : 'thread';
-  const scopeId = scopeKind === 'dm' ? (passport?.channel_id ?? threadId) : threadId;
+  const { scopeKind, scopeId, channelId: resolvedChannelId, scopeLabel } = resolveChatScope(
+    selectedChannel, threadId, passport, navMode,
+  );
 
   return (
     <aside id="right-pane" className="side-panel" data-testid="side-panel" data-llm-available={resolvedLlmAvailable} aria-label="Боковая панель">
@@ -83,7 +119,8 @@ export default function SidePanel(props: SidePanelProps) {
             <ThreadChatPanel defaultOpen
               scopeKind={scopeKind}
               scopeId={scopeId}
-              channelId={passport?.channel_id ?? null}
+              channelId={resolvedChannelId}
+              scopeLabel={scopeLabel}
               llmAvailable={resolvedLlmAvailable}
               llmStatusReason={resolvedLlmReason}
               onSelectThread={props.onOpenThread}

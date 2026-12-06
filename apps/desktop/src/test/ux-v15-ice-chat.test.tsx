@@ -80,15 +80,9 @@ describe('UX-v15 Wave 2: Antigravity Ice LLM Chat', () => {
     expect(dock).toBeTruthy();
     expect(messages.contains(dock)).toBe(false);
 
-    expect(container.querySelector('.ice-composer__rim')).toBeTruthy();
-    const toggle = screen.getByTestId('ice-toggle-btn');
-    expect(toggle.textContent).toContain('Скрыть лёд');
-    fireEvent.click(toggle);
+    expect(container.querySelector('.ice-composer')).toBeTruthy();
+    expect(screen.queryByTestId('ice-toggle-btn')).toBeNull();
     expect(container.querySelector('.ice-composer__rim')).toBeNull();
-    expect(container.querySelector('.ice-composer')?.classList.contains('is-ice-hidden')).toBe(true);
-    expect(toggle.textContent).toBe('Лёд');
-    fireEvent.click(toggle);
-    expect(container.querySelector('.ice-composer__rim')).toBeTruthy();
 
     const input = screen.getByTestId('chat-input');
     fireEvent.change(input, { target: { value: 'Строка 1' } });

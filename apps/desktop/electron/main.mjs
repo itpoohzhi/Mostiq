@@ -1,5 +1,5 @@
 // Electron Main: тонкий оркестратор (окна → windows.mjs, тосты → toast.mjs, IPC/SSE → ipc.mjs).
-import { app, BrowserWindow, ipcMain, Menu, session, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, session, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -190,7 +190,13 @@ function openMainWindow() {
 }
 
 function bootstrap() {
-  if (process.env.MOSTIQ_HEADLESS_SMOKE === '1') app.dock?.hide?.();
+  app.setName('Giga MostIQ');
+  if (process.env.MOSTIQ_HEADLESS_SMOKE === '1') {
+    app.dock?.hide?.();
+  } else if (process.platform === 'darwin' && app.dock?.setIcon) {
+    const iconPath = path.join(here, 'assets', 'app-icon.png');
+    if (fs.existsSync(iconPath)) app.dock.setIcon(nativeImage.createFromPath(iconPath));
+  }
   if (process.platform === 'darwin' && Menu?.buildFromTemplate) {
     Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }]));
   }

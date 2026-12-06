@@ -4,8 +4,8 @@ import { redactSecrets } from './llm-reasoning.js';
 import { canonicalizeLlmUrl } from './keychain-darwin.js';
 import { getAppSetting } from './notification-settings.js';
 import {
-  CLOUDRU_BASE_URL,
-  CLOUDRU_DEFAULT_MODEL,
+  DEFAULT_LLM_BASE_URL,
+  DEFAULT_LLM_MODEL,
   GIGAGATEWAY_DEFAULT_MODEL,
   isLoopbackLlmUrl,
 } from './llm-defaults.js';
@@ -19,13 +19,15 @@ const toModelId = (item) => str(typeof item === 'string' ? item : item?.id).trim
 
 const llmError = (code, message = code) => Object.assign(new Error(message), { code });
 
-// Выбор модели по умолчанию БЕЗ зашитого 404 ID: saved -> GigaChat (Cloud.ru) -> Kimi-K2.6 -> первый доступный ID из /models.
+// Сохранённая модель имеет приоритет над рекомендуемыми моделями живого каталога.
 export function pickDefaultModel(models, savedModel = '') {
   const list = Array.isArray(models) ? models.map(toModelId).filter(Boolean) : [];
   const saved = str(savedModel).trim();
   if (saved && list.includes(saved)) return saved;
-  if (list.includes(CLOUDRU_DEFAULT_MODEL)) return CLOUDRU_DEFAULT_MODEL;
   if (list.includes(GIGAGATEWAY_DEFAULT_MODEL)) return GIGAGATEWAY_DEFAULT_MODEL;
+  const flash = list.find((id) => /deepseek/i.test(id) && /flash/i.test(id));
+  if (flash) return flash;
+  if (list.includes('web-access/moonshotai/Kimi-K2.6')) return 'web-access/moonshotai/Kimi-K2.6';
   return list[0] || '';
 }
 
@@ -61,8 +63,8 @@ export class LlmHealthMonitor {
     const base = deps.db
       ? readLlmConfig(deps.db, deps.env)
       : {
-        base_url: str(deps.baseUrl || deps.env?.MM_LLM_BASE_URL || CLOUDRU_BASE_URL),
-        model: str(deps.model || deps.env?.MM_LLM_MODEL || CLOUDRU_DEFAULT_MODEL),
+        base_url: str(deps.baseUrl || deps.env?.MM_LLM_BASE_URL || DEFAULT_LLM_BASE_URL),
+        model: str(deps.model || deps.env?.MM_LLM_MODEL || DEFAULT_LLM_MODEL),
         timeout_ms: LLM_PROBE_TIMEOUT_MS,
       };
     return {

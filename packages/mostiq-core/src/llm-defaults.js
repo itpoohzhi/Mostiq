@@ -1,13 +1,13 @@
-// SSOT дефолтов LLM: GigaChat через Cloud.ru Evolution Foundation Models (primary) и GigaGateway (пресет).
+// SSOT дефолтов LLM: GigaGateway (основной) и Cloud.ru (явный пресет).
 
 export const CLOUDRU_BASE_URL = 'https://foundation-models.api.cloud.ru/v1';
 export const CLOUDRU_DEFAULT_MODEL = 'GigaChat/GigaChat-4-708B-A41';
 export const GIGAGATEWAY_BASE_URL = 'https://gigagateway.eye.salute.ru/litellm/v1';
-export const GIGAGATEWAY_DEFAULT_MODEL = 'web-access/moonshotai/Kimi-K2.6';
+export const GIGAGATEWAY_DEFAULT_MODEL = 'web-access/deepseek/deepseek-v4.1-flash-1017';
 
-export const DEFAULT_LLM_PROVIDER = 'cloudru';
-export const DEFAULT_LLM_BASE_URL = CLOUDRU_BASE_URL;
-export const DEFAULT_LLM_MODEL = CLOUDRU_DEFAULT_MODEL;
+export const DEFAULT_LLM_PROVIDER = 'gigagateway';
+export const DEFAULT_LLM_BASE_URL = GIGAGATEWAY_BASE_URL;
+export const DEFAULT_LLM_MODEL = GIGAGATEWAY_DEFAULT_MODEL;
 
 // Env-токены строго по провайдеру baseUrl (первая непустая побеждает) — чужой ключ на чужой хост не уходит.
 export const CLOUDRU_ENV_TOKEN_KEYS = Object.freeze(['CLOUDRU_API_KEY', 'MM_LLM_API_KEY']);

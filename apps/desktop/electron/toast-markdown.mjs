@@ -1,3 +1,4 @@
+import { replaceToastEmojis, wrapToastEmojiGlyphs } from './toast-emoji.mjs';
 // Безопасный inline-Markdown для системного тоста: экранирование ДО разметки, 0 сети, allowlist схем (REQ-01, AD-006).
 
 export function str(v) {
@@ -54,26 +55,6 @@ export function shortenDisplayUrl(rawUrl) {
   }
 }
 
-const EMOJI = {
-  '+1': '👍', thumbsup: '👍', thumbup: '👍', like: '👍',
-  '-1': '👎', thumbsdown: '👎',
-  heart: '❤️', love: '❤️',
-  fire: '🔥', flame: '🔥',
-  eyes: '👀', look: '👀',
-  rocket: '🚀', ship: '🚀',
-  white_check_mark: '✅', check: '✅', checkmark: '✅',
-  heavy_check_mark: '✔️', done: '✔️',
-  tada: '🎉', party: '🎉',
-  clap: '👏', applause: '👏',
-  pray: '🙏', thanks: '🙏',
-  thinking_face: '🤔', thinking: '🤔',
-  joy: '😂', lol: '😂',
-  '100': '💯', hundred: '💯',
-  salute: '🫡', saluting_face: '🫡',
-  '146': '146%',
-  x: '❌', no: '❌',
-  warning: '⚠️',
-};
 const FENCE = /```(?:[\w+-]*\r?\n)?([\s\S]*?)(?:```|$)/g;
 const AUTOLINK = /(^|[\s(])((?:https?:\/\/|mailto:)(?:(?!&lt;|&gt;)[^\s<)])*[^\s<).,!?])/gi;
 
@@ -110,26 +91,26 @@ function emphasis(t) {
     .replace(/~~([^~]+)~~/g, '<del>$1</del>')
     .replace(/(^|[^\w*])\*([^*]+)\*(?=[^\w*]|$)/g, '$1<em>$2</em>')
     .replace(/(^|[^\w_])_([^_\n]+)_(?=[^\w_]|$)/g, '$1<em>$2</em>')
-    .replace(/(^|[^\w])@([a-z0-9._-]{1,64})/gi, '$1<span class="toast-mention">@$2</span>')
-    .replace(/(?<![\w:]):([a-z0-9_+-]+):(?![\w:])/gi, (_m, name) => `<span class="toast-emoji">${EMOJI[name.toLowerCase()] ?? `:${name}:`}</span>`);
+    .replace(/(^|[^\w])@([a-z0-9._-]{1,64})/gi, '$1<span class="toast-mention">@$2</span>');
 }
 
 // Вход — уже экранированный текст одной строки. Код и ссылки прячутся в слоты, чтобы разметка не лезла внутрь тегов.
 function inline(escaped) {
   const slots = [];
   const stash = (html) => `\u0000${slots.push(html) - 1}\u0000`;
+  const formatInline = (v) => wrapToastEmojiGlyphs(emphasis(v));
   const link = (href, label) => stash(`<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${label}</a>`);
   let s = escaped.replace(/`([^`\n]+)`/g, (_m, c) => stash(`<code>${c}</code>`));
   s = scanLinks(s, (label, dest, img) => {
     if (img) return `🖼 ${label}`;
     const href = safeToastHref(dest);
-    return href ? link(href, emphasis(label)) : label;
+    return href ? link(href, formatInline(label)) : label;
   });
   s = s.replace(AUTOLINK, (m, lead, raw) => {
     const href = safeToastHref(raw);
     return href ? lead + link(href, escapeHtml(shortenDisplayUrl(href))) : m;
   });
-  s = emphasis(s.replace(/\u0000 [-+] (?=\S)/g, '\u0000 • '));
+  s = formatInline(s.replace(/\u0000 [-+] (?=\S)/g, '\u0000 • '));
   // Восстановление слотов до фиксированной точки; верхняя граница — число слотов + 1 (вложенность не глубже).
   const maxPasses = slots.length + 1;
   for (let n = 0; n < maxPasses && s.includes('\u0000'); n += 1) {
@@ -159,7 +140,7 @@ function renderLine(line) {
 }
 
 export function renderToastInlineMarkdown(value) {
-  const text = str(value).replace(/\u0000/g, '');
+  const text = replaceToastEmojis(str(value)).replace(/\u0000/g, '');
   if (!text) return '';
   const unfenced = text.replace(FENCE, (_m, body) => {
     const first = body.split(/\r?\n/).map((l) => l.trim()).find(Boolean);
@@ -169,7 +150,7 @@ export function renderToastInlineMarkdown(value) {
 }
 
 export function stripToastMarkdown(value) {
-  return scanLinks(str(value), (label, _dest, img) => (img ? `🖼 ${label}` : label))
+  return scanLinks(replaceToastEmojis(str(value)), (label, _dest, img) => (img ? `🖼 ${label}` : label))
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/^\s*>\s?/gm, '')
     .replace(/`([^`]+)`/g, '$1')
@@ -205,7 +186,7 @@ export function dropUnclosedMarkers(value) {
 }
 
 export function sliceToastText(value, max) {
-  const full = str(value);
+  const full = replaceToastEmojis(str(value));
   const cut = sliceCodePoints(full, max);
   return cut === full ? cut : dropUnclosedMarkers(cut);
 }
