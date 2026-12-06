@@ -9,6 +9,7 @@ import type { ExtendedPassport, MmBridge, RequestOptions } from '../api/types';
 import PassportPanel from '../components/PassportPanel';
 import SidePanel from '../components/SidePanel';
 import ThreadChatPanel from '../components/ThreadChatPanel';
+import { LlmTokenContext } from '../components/settings/LlmTokenModal';
 
 const SRC_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BOILERPLATE = 'Обычный тред канала (последнее от Анна)';
@@ -137,8 +138,10 @@ describe('UX-v20 ThreadChatPanel: спокойное offline-состояние'
     await waitFor(() => expect(calls.some((p) => p.startsWith('/chat/sessions/thread/th-1'))).toBe(true));
     view.unmount();
 
-    render(<ThreadChatPanel scopeKind="thread" scopeId="th-1" defaultOpen llmAvailable={false} />);
-    expect(screen.getByTestId('chat-offline-state').textContent).toBe('Чат с моделью отключён — подключите LLM в настройках');
+    const openToken = vi.fn();
+    render(<LlmTokenContext.Provider value={openToken}><ThreadChatPanel scopeKind="thread" scopeId="th-1" defaultOpen llmAvailable={false} llmStatusReason="LLM_TOKEN_MISSING" /></LlmTokenContext.Provider>);
+    fireEvent.click(within(screen.getByTestId('chat-offline-state')).getByRole('button', { name: 'Задать токен LLM' }));
+    expect(openToken).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('chat-open-settings')).toBeNull();
     cleanup();
 

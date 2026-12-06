@@ -9,6 +9,7 @@ import { ChatMessageItem, ChatRichText } from './chat/ChatMessageItem';
 import IceChatComposer from './chat/IceChatComposer';
 import ThreadChatSteps from './chat/ThreadChatSteps';
 import { DotMenu } from './menu/DotMenu';
+import { LlmTokenButton } from './settings/LlmTokenModal';
 
 export interface ThreadChatPanelProps {
   defaultOpen?: boolean;
@@ -251,7 +252,7 @@ export default function ThreadChatPanel({
                   {!llmAvailable ? (
                     <div className="ice-offline-block" data-testid="chat-offline-state">
                       <p className="empty ice-empty-state__title">{offlineReason ? `Чат с моделью отключён — ${offlineReason}` : 'Чат с моделью отключён — подключите LLM в настройках'}</p>
-                      {onOpenSettings && <button type="button" className="ice-inline-link" data-testid="chat-open-settings" onClick={onOpenSettings}>Открыть настройки</button>}
+                      {onOpenSettings ? <button type="button" className="ice-inline-link" data-testid="chat-open-settings" onClick={onOpenSettings}>Открыть настройки</button> : <LlmTokenButton available={llmAvailable} reason={llmStatusReason} />}
                     </div>
                   ) : (
                     <>

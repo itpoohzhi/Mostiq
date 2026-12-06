@@ -61,3 +61,14 @@ test('UX-v20.1: без отдельной проблемы и действия �
   const answered = buildAutoPassport(null, {}, { type: 'O' }, [{ message: 'Готово', user_id: 'me' }]);
   assert.equal(answered.next_step, 'Вы уже ответили — ждём собеседника');
 });
+
+test('UX-v20.1: закреплённый пользовательский title приоритетнее непустого корня', (t) => {
+  const ctx = seededDb(); t.after(() => ctx.close());
+  const first = ctx.db.prepare('SELECT * FROM posts WHERE id = ?').get('p1');
+  assert.ok(first.message.trim());
+  const identity = threadIdentityFields(ctx.db, {
+    t: { id: 'p1', channel_id: 'c_dev' }, first,
+    passport: { title: 'Моё название', title_locked: 1, title_source: 'user' },
+  });
+  assert.equal(identity.title, 'Моё название');
+});

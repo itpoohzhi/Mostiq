@@ -159,7 +159,7 @@ export default function App() {
       onReplyFromFeed={handleReplyFromFeed} pendingReplyTarget={pendingReplyTarget} onConsumePendingReplyTarget={consumePendingReplyTarget} />
   );
   const rightPane = (
-    <SidePanel activeTab={ws.activeRightTab} onTabChange={ws.setActiveRightTab} passport={passport} enriching={session.enriching}
+    <SidePanel onOpenSettings={openSettings} activeTab={ws.activeRightTab} onTabChange={ws.setActiveRightTab} passport={passport} enriching={session.enriching}
       coreReady={coreReady} llmAvailable={llm.llmAvailable} llmStatusReason={llm.llmStatusReason}
       onSavePassport={session.savePassport} onEnrichPassport={session.enrich} onNotice={handleNotice} onOpenThread={session.selectThread} onTagClick={handleTagClick} threadId={selectedId}
       selectedChannel={selectedChannel} navMode={session.navMode} mmUrl={session.mmUrl}

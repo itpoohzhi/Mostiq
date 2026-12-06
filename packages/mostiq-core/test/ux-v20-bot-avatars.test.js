@@ -63,3 +63,21 @@ test('UX-v20.1: человеческий link-unfurl не становится �
   assert.equal(row.is_bot, false);
   assert.equal(row.author_id, 'u_anna');
 });
+
+for (const [propsJson, expectedBot] of [
+  ['{"attachments":[null,{"color":"#d00","title":"[FIRING] cpu"}]}', true],
+  ['{"attachments":[null]}', false],
+]) {
+  test(`UX-v20.1: null во вложениях безопасен, bot=${expectedBot}`, (t) => {
+    const ctx = seededDb(); t.after(() => ctx.close());
+    ctx.db.prepare('UPDATE posts SET message = ?, type = ?, props_json = ? WHERE id = ?')
+      .run('Monitoring event', 'slack_attachment', propsJson, 'p1');
+    let row;
+    assert.doesNotThrow(() => {
+      row = buildInbox(ctx.db, { tab: 'all_threads', source: 'local' }).items.find((item) => item.thread_id === 'p1');
+    });
+    assert.equal(row.is_bot, expectedBot);
+    assert.equal(row.from_webhook, expectedBot);
+    assert.equal(row.author_id, expectedBot ? null : 'u_anna');
+  });
+}

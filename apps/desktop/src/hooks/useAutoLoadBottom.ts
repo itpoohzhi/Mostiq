@@ -16,11 +16,12 @@ export function useAutoLoadBottom({ hasMore = false, loadingMore = false, onLoad
   const stateRef = useRef({ hasMore, loadingMore, onLoadMore });
   stateRef.current = { hasMore, loadingMore, onLoadMore };
   useEffect(() => { firedCount.current = null; consecutive.current = 0; busyRef.current = false; }, [resetKey]);
-  useEffect(() => { firedCount.current = null; consecutive.current = 0; }, [itemCount]);
+  useEffect(() => { firedCount.current = null; }, [itemCount]);
+  useEffect(() => { if (!loadingMore) busyRef.current = false; }, [loadingMore, itemCount, hasMore]);
   useEffect(() => {
     const node = sentinelRef.current;
     if (!enabled || !node) return;
-    // Все поверхности, включая виртуальные списки, сбрасывают лимит при прокрутке.
+    // Уход от нижнего края разрешает новую последовательность автозагрузок.
     let scroll = getScrollElement?.(node);
     if (!getScrollElement) {
       for (let parent = node.parentElement; parent; parent = parent.parentElement) {
@@ -29,7 +30,7 @@ export function useAutoLoadBottom({ hasMore = false, loadingMore = false, onLoad
     }
     const trigger = () => {
       // Внешний маркер треда следует за MessageFeed: проверяем именно его прокрутку.
-      if (scroll && scroll.scrollTop + scroll.clientHeight < scroll.scrollHeight - 1) return;
+      if (scroll && scroll.scrollTop + scroll.clientHeight < scroll.scrollHeight - 24) return;
       const state = stateRef.current;
       if (!state.hasMore || state.loadingMore || busyRef.current || firedCount.current === itemCount || consecutive.current >= 3 || !state.onLoadMore) return;
       busyRef.current = true;
@@ -42,8 +43,9 @@ export function useAutoLoadBottom({ hasMore = false, loadingMore = false, onLoad
       } catch { busyRef.current = false; }
     };
     const checkScroll = () => {
-      consecutive.current = 0; firedCount.current = null;
-      trigger();
+      if (scroll && scroll.scrollTop + scroll.clientHeight < scroll.scrollHeight - 24) {
+        consecutive.current = 0; firedCount.current = null;
+      } else trigger();
     };
     scroll?.addEventListener('scroll', checkScroll, { passive: true });
     if (edgeVisible) trigger();
@@ -53,7 +55,7 @@ export function useAutoLoadBottom({ hasMore = false, loadingMore = false, onLoad
     }
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((entry) => entry.isIntersecting)) trigger();
-      else { consecutive.current = 0; firedCount.current = null; }
+      else { consecutive.current = 0; firedCount.current = null; busyRef.current = false; }
     }, { threshold: 0 });
     observer.observe(node);
     return () => { observer.disconnect(); scroll?.removeEventListener('scroll', checkScroll); };

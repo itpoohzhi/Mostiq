@@ -59,7 +59,7 @@ export function threadIdentityFields(db, { t, channel, meId = '', passport = nul
   const manual = passport && num(passport.title_locked) && str(passport.title);
   const label = usableLabel(channelLabel) || usableLabel(resolveChannelDisplay(db, channel, meId, peerName || '')) || (isDm ? 'Личные сообщения' : 'Канал');
   // Заголовок канального треда — строго из первого (корневого) сообщения, не из последнего ответа.
-  const channelTitle = (passport?.title_source === 'llm' ? str(passport.title) : '') || rootTitleText(first, 160) || str(passport?.title) || usableLabel(t.title) || alertThreadTitle(first, label) || 'Тред без заголовка';
+  const channelTitle = (passport?.title_locked === 1 || passport?.title_source === 'llm' ? str(passport.title) : '') || rootTitleText(first, 160) || str(passport?.title) || usableLabel(t.title) || alertThreadTitle(first, label) || 'Тред без заголовка';
   return {
     is_dm: isDm, peer_user_id: peerId, peer_name: peerName,
     author_id: webhook.from_webhook ? null : authorId || null,

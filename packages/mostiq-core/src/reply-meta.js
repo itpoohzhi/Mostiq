@@ -239,7 +239,7 @@ export function extractWebhookMeta(row) {
   const emptyMessage = !String(row?.message ?? '').trim();
   const isSlackAttachment = emptyMessage && str(row?.type) === 'slack_attachment';
   const hasAttachmentSignal = Boolean(firstAtt && (firstAtt.footer || firstAtt.footer_icon || firstAtt.author_name));
-  const alertMarker = attachments.some((att) => att.color && /\[(?:FIRING|RESOLVED)\]/i.test(`${att.title} ${att.fallback}`));
+  const alertMarker = attachments.some((att) => Boolean(att && typeof att === 'object' && att.color && /\[(?:FIRING|RESOLVED)\]/i.test(`${att.title ?? ''} ${att.fallback ?? ''}`)));
   const isAttachmentAlert = (emptyMessage && (hasAttachmentSignal || isSlackAttachment))
     || (str(row?.type) === 'slack_attachment' && Boolean(str(props.override_username).trim() || fromWebhook || fromBotFlag || alertMarker));
   const isBot = Boolean(row?.is_bot || fromWebhook || fromBotFlag || isTrue(props.is_bot) || isAttachmentAlert);

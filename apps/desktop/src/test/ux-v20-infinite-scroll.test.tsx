@@ -45,7 +45,7 @@ it('fallback без IO срабатывает и не зацикливается
   expect(load).toHaveBeenCalledTimes(1);
 });
 
-it('рост числа записей позволяет непрерывно загрузить больше трёх страниц', () => {
+it('рост числа записей сохраняет лимит трёх страниц до выхода из viewport', () => {
   vi.stubGlobal('IntersectionObserver', Observer);
   const load = vi.fn();
   const view = render(<View load={load} />);
@@ -53,9 +53,9 @@ it('рост числа записей позволяет непрерывно �
     view.rerender(<View load={load} count={count} />);
     act(() => notify(true));
   }
-  expect(load).toHaveBeenCalledTimes(6);
+  expect(load).toHaveBeenCalledTimes(3);
   act(() => { notify(false); notify(true); });
-  expect(load).toHaveBeenCalledTimes(7);
+  expect(load).toHaveBeenCalledTimes(4);
 });
 
 it('внешний маркер треда учитывает реальный нижний край MessageFeed', () => {
@@ -102,13 +102,13 @@ it('ошибка допускает повтор после выхода и вх
   expect(load).toHaveBeenCalledTimes(2);
 });
 
-it('выход и вход в край не дублирует ещё выполняющийся запрос', async () => {
+it('выход и вход в край освобождает зависший запрос', async () => {
   vi.stubGlobal('IntersectionObserver', Observer);
   let finish!: () => void;
   const load = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
   render(<View load={load} />);
   act(() => { notify(true); notify(false); notify(true); });
-  expect(load).toHaveBeenCalledTimes(1);
+  expect(load).toHaveBeenCalledTimes(2);
   await act(async () => finish());
   act(() => notify(true));
   expect(load).toHaveBeenCalledTimes(2);
@@ -133,5 +133,36 @@ it('прокрутка контейнера восстанавливает за�
   expect(load).toHaveBeenCalledTimes(1);
   scroll.scrollTop = 400;
   await act(async () => fireEvent.scroll(scroll));
+  expect(load).toHaveBeenCalledTimes(2);
+});
+
+it('scroll вдали от низа не загружает, у низа загружает один раз', () => {
+  vi.stubGlobal('IntersectionObserver', Observer);
+  const load = vi.fn();
+  function ScrollView() {
+    const ref = useAutoLoadBottom({ hasMore: true, onLoadMore: load });
+    return <div data-testid="container" style={{ overflowY: 'auto' }}><div ref={ref} /></div>;
+  }
+  render(<ScrollView />);
+  const scroll = screen.getByTestId('container');
+  Object.defineProperties(scroll, { clientHeight: { value: 300 }, scrollHeight: { value: 1000 } });
+  fireEvent.scroll(scroll);
+  expect(load).not.toHaveBeenCalled();
+  scroll.scrollTop = 680;
+  fireEvent.scroll(scroll);
+  scroll.scrollTop = 700;
+  fireEvent.scroll(scroll);
+  fireEvent.scroll(scroll);
+  expect(load).toHaveBeenCalledTimes(1);
+});
+
+it('loadingMore=false освобождает зависший promise для следующей страницы', () => {
+  vi.stubGlobal('IntersectionObserver', Observer);
+  const load = vi.fn(() => new Promise<void>(() => {}));
+  const view = render(<View load={load} />);
+  act(() => notify(true));
+  view.rerender(<View load={load} loading />);
+  view.rerender(<View load={load} count={2} />);
+  act(() => notify(true));
   expect(load).toHaveBeenCalledTimes(2);
 });
