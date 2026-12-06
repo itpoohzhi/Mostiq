@@ -164,6 +164,7 @@ export default function App() {
     <SidePanel activeTab={ws.activeRightTab} onTabChange={ws.setActiveRightTab} passport={passport} enriching={session.enriching}
       coreReady={coreReady} llmAvailable={llm.llmAvailable} llmStatusReason={llm.llmStatusReason}
       onSavePassport={session.savePassport} onEnrichPassport={session.enrich} onNotice={handleNotice} onOpenThread={session.selectThread} onTagClick={handleTagClick} threadId={selectedId}
+      selectedChannel={selectedChannel} navMode={session.navMode} mmUrl={session.mmUrl}
       theme={activeTheme} themeStatusText={uiSettings.statusText} onThemeChange={(t) => void uiSettings.setPreset(t)} uiSettings={uiSettings} mentionContext={mentionContext}
       onChannelUpdated={(cfg) => setChannelOverrides((p) => ({ ...p, ...(cfg.channel_id ? { [cfg.channel_id]: cfg } : {}), ...(cfg.channel_name ? { [cfg.channel_name]: cfg } : {}) }))} />
   );

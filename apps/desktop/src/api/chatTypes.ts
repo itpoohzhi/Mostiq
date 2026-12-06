@@ -1,4 +1,4 @@
-export type ChatScopeKind = 'thread' | 'dm';
+export type ChatScopeKind = 'thread' | 'dm' | 'channel' | 'global';
 export type ChatRole = 'user' | 'assistant' | 'system' | 'tool';
 
 export interface ChatSession {

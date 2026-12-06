@@ -1,5 +1,5 @@
 // Electron Main: тонкий оркестратор (окна → windows.mjs, тосты → toast.mjs, IPC/SSE → ipc.mjs).
-import { app, BrowserWindow, ipcMain, Menu, session, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, session, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +13,7 @@ import {
   isAllowedNavigation,
 } from './security.mjs';
 import { createCoreSupervisor } from './core-process.mjs';
-import { hardenSession, createMainWindow } from './windows.mjs';
+import { hardenSession, createMainWindow, resolveAppIconPath } from './windows.mjs';
 import { clearMmPartitionSession, openMmAuthWindow, syncPartitionTokenToCore } from './mm-auth.mjs';
 import { showNotificationToast, shouldNotify, disposeToast } from './toast.mjs';
 import { DEFAULT_TOAST_FONT_SIZE, clampToastFontSize } from './toast-layout.mjs';
@@ -190,7 +190,18 @@ function openMainWindow() {
 }
 
 function bootstrap() {
-  if (process.env.MOSTIQ_HEADLESS_SMOKE === '1') app.dock?.hide?.();
+  const preservedUserData = app.getPath('userData');
+  app.setPath('userData', preservedUserData);
+  app.setName('Giga MostIQ');
+  if (process.env.MOSTIQ_HEADLESS_SMOKE === '1') {
+    app.dock?.hide?.();
+  } else if (process.platform === 'darwin' && app.dock?.setIcon) {
+    const iconPath = resolveAppIconPath(appRoot);
+    if (fs.existsSync(iconPath)) {
+      const img = nativeImage.createFromPath(iconPath);
+      if (!img.isEmpty()) app.dock.setIcon(img);
+    }
+  }
   if (process.platform === 'darwin' && Menu?.buildFromTemplate) {
     Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }]));
   }

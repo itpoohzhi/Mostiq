@@ -10,7 +10,7 @@ import { isLoopbackLlmUrl } from '../src/llm-defaults.js';
 import { readTokenForUrl, tokenFile, tokenUrlFile, writeTokenForUrl } from '../src/llm-token.js';
 import { readLlmTokenWithSource, updateLlmConfig, writeLlmToken } from '../src/llm-settings.js';
 import { LlmHealthMonitor } from '../src/llm-status.js';
-import { getAppSetting } from '../src/notification-settings.js';
+import { getAppSetting, setAppSetting } from '../src/notification-settings.js';
 import { testDb } from './helpers.js';
 
 const CLOUDRU = 'https://foundation-models.api.cloud.ru/v1';
@@ -194,7 +194,7 @@ test('writeLlmToken(""): сбой secretStore.deleteSecret не мешает ч�
 
 // F-001: непривязанный read-only secretStore не перекрывает новый токен другого URL (с updateLlmConfig и без него).
 test('read-only secretStore не перекрывает токен нового URL (updateLlmConfig и прямой writeLlmToken)', async (t) => {
-  const mk = () => { const c = testDb(); t.after(c.close); return { db: c.db, env: {}, platform: 'linux', secretStore: { getSecret: async () => 'tok-A' } }; };
+  const mk = () => { const c = testDb(); t.after(c.close); setAppSetting(c.db, 'llm_settings', { base_url: CLOUDRU }); return { db: c.db, env: {}, platform: 'linux', secretStore: { getSecret: async () => 'tok-A' } }; };
   const deps = mk();
   await updateLlmConfig(deps, { base_url: CLOUDRU });
   await updateLlmConfig(deps, { base_url: GIGA, token: 'tok-B' });

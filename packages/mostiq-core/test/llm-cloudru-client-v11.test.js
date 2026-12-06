@@ -145,7 +145,7 @@ test('F-001: явный baseUrl без сохранённого URL не пол�
 
   // Первый запуск без явного baseUrl и без сохранённого URL: env-токен дефолтного провайдера работает.
   const firstBoot = createLlmClient({
-    db: ctx.db, dataDir: ctx.dir, model: 'm', env: { CLOUDRU_API_KEY: 'boot-tok' }, lookupImpl: publicLookup, tokenDeps: linuxDeps,
+    db: ctx.db, dataDir: ctx.dir, model: 'm', env: { GIGAGATEWAY_API_KEY: 'boot-tok' }, lookupImpl: publicLookup, tokenDeps: linuxDeps,
     fetchImpl: chatResponses([okMsg({ content: 'ok' })], calls),
   });
   await firstBoot.chat({ messages: [] });

@@ -1,7 +1,7 @@
 import { hasLlmToken, writeLlmToken, deleteLlmToken } from './secret-store.js';
 import { safeLlmFetch, assertSafeLlmUrl } from './egress-policy.js';
 import { getAppSetting } from './notification-settings.js';
-import { CLOUDRU_BASE_URL, CLOUDRU_DEFAULT_MODEL } from './llm-defaults.js';
+import { DEFAULT_LLM_BASE_URL as LLM_BASE_URL, DEFAULT_LLM_MODEL as LLM_MODEL } from './llm-defaults.js';
 import { readLlmToken } from './llm-settings.js';
 import { canonicalizeLlmUrl } from './keychain-darwin.js';
 import {
@@ -30,9 +30,9 @@ import { str, num, preview, toStringArray, fail } from './util.js';
 
 const sharedStripCache = createEffortStripCache();
 
-export const DEFAULT_LLM_URL = CLOUDRU_BASE_URL;
+export const DEFAULT_LLM_URL = LLM_BASE_URL;
 export const DEFAULT_LLM_BASE_URL = DEFAULT_LLM_URL;
-export const DEFAULT_LLM_MODEL = CLOUDRU_DEFAULT_MODEL;
+export const DEFAULT_LLM_MODEL = LLM_MODEL;
 export { assertSafeLlmUrl as assertLoopback };
 
 function ensureConfigTable(db) {

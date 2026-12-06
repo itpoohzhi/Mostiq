@@ -1,6 +1,8 @@
 // Окна и политика сессии: жёсткая изоляция рендерера, loopback-only сеть.
 import { BrowserWindow, Menu, session } from 'electron';
+import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   WEB_PREFERENCES,
   DEFAULT_CORE_PORT,
@@ -9,6 +11,10 @@ import {
   isAllowedNavigation,
 } from './security.mjs';
 import { buildContextMenuTemplate, sanitizeSelectionText } from './context-menu.mjs';
+
+export function resolveAppIconPath(appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')) {
+  return path.join(appRoot, 'electron', 'assets', 'app-icon.png');
+}
 
 export function hardenSession(ses = session.defaultSession, { allowedPorts = [DEFAULT_CORE_PORT] } = {}) {
   ses.setSpellCheckerEnabled(false);
@@ -68,6 +74,7 @@ export function createMainWindow({ appRoot, preloadPath, devServerUrl = '', onCl
     height: 860,
     show: false,
     ...(headlessSmoke ? { paintWhenInitiallyHidden: true } : {}),
+    ...(!headlessSmoke && fs.existsSync(resolveAppIconPath(appRoot)) ? { icon: resolveAppIconPath(appRoot) } : {}),
     backgroundColor: '#ffffff',
     webPreferences: {
       ...WEB_PREFERENCES,

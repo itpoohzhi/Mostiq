@@ -10,11 +10,11 @@ import { TopBarProfileMenu } from '../components/status/TopBarProfileMenu';
 import { ChannelRowItem } from '../components/nav/ChannelRows';
 import { ChannelTreeRow } from '../components/nav/ChannelTreeRow';
 import { resetActiveTeamStoreForTests } from '../lib/activeTeam';
-import { APP_BRAND_NAME, BRAND_CORNER_BOTTOM, BRAND_CORNER_TOP } from '../lib/displayBrand';
+import { DISPLAY_BRAND_NAME, DISPLAY_BRAND_SUB } from '../lib/displayBrand';
 
 const READY = { state: 'ready', port: 8787, pid: 1, dataDir: '/tmp/mostiq', restarts: 0 } as const;
 
-describe('UX-v15: TopBar, Giga MostIQ, Profile/Status menu & Channel/DM menus', () => {
+describe('UX-v16: TopBar, GIGA MostIQ МостИк, Profile/Status menu & Channel/DM menus', () => {
   beforeEach(() => {
     resetActiveTeamStoreForTests('');
   });
@@ -24,7 +24,7 @@ describe('UX-v15: TopBar, Giga MostIQ, Profile/Status menu & Channel/DM menus', 
     delete (window as unknown as { mostiq?: unknown }).mostiq;
   });
 
-  it('рендерит компактную эмблему Giga / MostIQ (без Ultra), 0 <button> в header, шестерёнка вызывает onOpenSettings, подгружает /presence/me', async () => {
+  it('рендерит GIGA MostIQ МостИк + лого, 0 <button> в header, шестерёнка вызывает onOpenSettings, подгружает /presence/me', async () => {
     const onOpenSettings = vi.fn();
     window.mmApi = {
       request: vi.fn(async (path: string) => {
@@ -37,14 +37,10 @@ describe('UX-v15: TopBar, Giga MostIQ, Profile/Status menu & Channel/DM menus', 
 
     const { container } = render(<TopBar status={READY} meName="aazhiryakov" onOpenSettings={onOpenSettings} />);
     expect(container.querySelectorAll('header.topbar button')).toHaveLength(0);
-    expect(BRAND_CORNER_TOP).toBe('Giga');
-    expect(BRAND_CORNER_BOTTOM).toBe('MostIQ');
-    expect(APP_BRAND_NAME).toBe('Giga MostIQ');
-    expect(container.querySelector('svg.brand-emblem')).toBeTruthy();
-    const corners = container.querySelector('.brand .brand-corners');
-    expect(corners?.querySelector('.brand-corner-top')?.textContent).toBe('Giga');
-    expect(corners?.querySelector('.brand-corner-bottom')?.textContent).toBe('MostIQ');
-    expect(container.querySelector('.brand')?.textContent ?? '').not.toMatch(/ultra/i);
+    expect(DISPLAY_BRAND_NAME).toBe('GIGA MostIQ');
+    expect(DISPLAY_BRAND_SUB).toBe('МостИк');
+    expect(container.querySelector('.brand')?.textContent).toContain('GIGA MostIQ МостИк');
+    expect(container.querySelector('img.topbar-logo')).toBeTruthy();
 
     fireEvent.click(screen.getByTestId('topbar-settings-gear'));
     fireEvent.keyDown(screen.getByTestId('topbar-settings-gear'), { key: 'Enter' });

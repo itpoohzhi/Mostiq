@@ -103,15 +103,13 @@ async function run() {
     assert.equal(topbarButtons, 0, `Ожидалось 0 <button> в header.topbar, получено: ${topbarButtons}`);
 
     const brandInfo = await page.evaluate(() => ({
-      hasEmblem: Boolean(document.querySelector('header.topbar .brand svg.brand-emblem')),
-      top: document.querySelector('header.topbar .brand .brand-corners .brand-corner-top')?.textContent?.trim() ?? '',
-      bottom: document.querySelector('header.topbar .brand .brand-corners .brand-corner-bottom')?.textContent?.trim() ?? '',
-      full: document.querySelector('header.topbar .brand')?.textContent ?? '',
+      hasLogo: (() => { const img = document.querySelector('header.topbar .brand img.topbar-logo'); return Boolean(img && img.complete && img.naturalWidth > 0); })(),
+      full: document.querySelector('header.topbar .brand')?.textContent?.trim() ?? '',
     }));
-    assert.ok(brandInfo.hasEmblem, 'В шапке отсутствует SVG-эмблема .brand-emblem');
-    assert.equal(brandInfo.top, 'Giga', `Верхний угол бренда должен быть Giga, получено: ${brandInfo.top}`);
-    assert.equal(brandInfo.bottom, 'MostIQ', `Нижний угол бренда должен быть MostIQ, получено: ${brandInfo.bottom}`);
+    assert.ok(brandInfo.hasLogo, 'В шапке отсутствует логотип img.topbar-logo');
+    assert.ok(brandInfo.full.includes('GIGA MostIQ'), `Бренд должен содержать GIGA MostIQ, получено: ${brandInfo.full}`);
     assert.ok(!/ultra/i.test(brandInfo.full), `Бренд не должен содержать Ultra, получено: ${brandInfo.full}`);
+    assert.ok(brandInfo.full.includes('МостИк'), `Бренд должен содержать МостИк, получено: ${brandInfo.full}`);
 
     await page.locator('[data-testid="topbar-settings-gear"]').click();
     await page.waitForSelector('[data-testid="settings-modal"]', { state: 'visible', timeout: 5_000 });

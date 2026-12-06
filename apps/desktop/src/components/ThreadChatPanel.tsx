@@ -16,17 +16,18 @@ export interface ThreadChatPanelProps {
   scopeKind: ChatScopeKind;
   scopeId: string | null;
   channelId?: string | null;
+  scopeLabel?: string | null;
   llmAvailable?: boolean;
   llmStatusReason?: string | null;
   onSelectThread?: (threadId: string) => void;
   onNotice?: (message: string) => void;
 }
 
-const QUICK_PROMPTS = [
-  'Кратко суть треда',
-  'Задачи и ответственные',
-  'Черновик ответа',
-] as const;
+const SCOPE_LABELS: Record<ChatScopeKind, string> = {
+  thread: 'Чат с моделью по треду', dm: 'Чат с моделью по диалогу',
+  channel: 'Чат с моделью по каналу', global: 'Чат с моделью по workspace',
+};
+const QUICK_PROMPTS = ['Кратко суть треда', 'Задачи и ответственные', 'Черновик ответа'] as const;
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -57,9 +58,10 @@ function mergeTurn(previous: ChatActiveTurn | null, incoming: ChatActiveTurn): C
 }
 
 export default function ThreadChatPanel({
-  defaultOpen = false, scopeKind, scopeId, channelId = null,
+  defaultOpen = false, scopeKind, scopeId: rawScopeId, channelId = null, scopeLabel = null,
   llmAvailable = true, llmStatusReason = null, onSelectThread, onNotice,
 }: ThreadChatPanelProps) {
+  const scopeId = rawScopeId ?? (scopeKind === 'global' ? 'workspace' : null);
   const [open, setOpen] = useState(() => defaultOpen || (typeof window === 'undefined' ? true : window.innerHeight >= 640));
   const [activeTurn, setActiveTurn] = useState<ChatActiveTurn | null>(null);
   useEffect(() => { if (defaultOpen) setOpen(true); }, [defaultOpen]);
@@ -205,7 +207,8 @@ export default function ThreadChatPanel({
           onClick={() => setOpen((v) => !v)}
         >
           <span aria-hidden="true">{open ? '▾' : '▸'}</span>{' '}
-          <span>{scopeKind === 'dm' ? 'Чат с моделью по диалогу' : 'Чат с моделью по треду'}</span>
+          <span style={{ whiteSpace: 'nowrap' }}>{SCOPE_LABELS[scopeKind]}</span>
+          {scopeLabel && <span className="muted-text" data-testid="chat-scope-label" title={scopeLabel} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{scopeLabel}</span>}
         </button>
         {scopeId && (
           <DotMenu

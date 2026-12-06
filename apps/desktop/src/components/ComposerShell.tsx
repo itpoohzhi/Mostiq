@@ -7,6 +7,7 @@ import { applyMarkdownAction, insertMarkdownLink, type MarkdownFormatAction } fr
 import { ReplyTargetChip } from './composer/ReplyTargetChip';
 import { useMmSend } from './composer/useMmSend';
 import { useQuoteInsert } from './composer/useQuoteInsert';
+import '../styles/agent-chat.css';
 import './composer/composer.css';
 
 export interface ComposerReplyTarget {
@@ -95,7 +96,7 @@ export function ComposerShell({
   const statusMsg = sendError || sendNotice || extraStatus;
 
   return (
-    <section className="composer-shell draft-composer" data-testid="draft-composer" aria-label="Локальный черновик ответа">
+    <section className="composer-shell draft-composer ice-composer" data-testid="draft-composer" aria-label="Локальный черновик ответа">
       {replyTarget && onClearReplyTarget && (
         <ReplyTargetChip author={replyTarget.author} excerpt={replyTarget.excerpt} onClear={onClearReplyTarget} />
       )}
@@ -142,7 +143,20 @@ export function ComposerShell({
             </span>
           )}
         </div>
-        <span className="composer-hint" data-testid="composer-enter-hint">Enter — отправить · Shift+Enter — перенос</span>
+        <div className="composer-actions-right">
+          <span className="composer-hint" data-testid="composer-enter-hint">Enter — отправить · Shift+Enter — перенос</span>
+          <button
+            type="button"
+            className="ice-send-btn"
+            data-testid="composer-send-btn"
+            aria-label="Отправить сообщение"
+            title="Отправить (Enter)"
+            disabled={disabled || sendDisabled || sending || value.trim().length === 0}
+            onClick={() => void sendNow()}
+          >
+            <span aria-hidden="true">↑</span>
+          </button>
+        </div>
       </div>
       <p className="draft-composer__status" role="status" aria-live="polite" data-testid="mm-send-status">
         {statusMsg}
