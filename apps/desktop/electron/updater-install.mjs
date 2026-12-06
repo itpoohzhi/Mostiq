@@ -30,7 +30,7 @@ if open -a "$target"; then
   done
 fi
 # Процесс без сигнала готовности останавливается перед откатом.
-pids=$(NEEDLE="$target/Contents/MacOS/Giga MostIQ" ps -ax -o pid=,command= | awk '
+pids=$(ps -ax -o pid=,command= | NEEDLE="$target/Contents/MacOS/Giga MostIQ" awk '
   { pid=$1; sub(/^[[:space:]]*[0-9]+[[:space:]]+/, ""); n=ENVIRON["NEEDLE"];
     if ($0 == n || index($0, n " ") == 1) print pid }
 ')

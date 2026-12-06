@@ -144,7 +144,7 @@ test('updater removes temp dir on failed download and markHealthy prunes stale d
   assert.deepEqual(fs.readdirSync(updatesDir).filter((n) => n.startsWith('download-')), []);
 });
 
-test('updater rollback script matches exact target path with regex metacharacters without pkill -f', () => {
+test('updater rollback script matches exact target path with regex metacharacters without pkill -f', (t) => {
   const target = '/Applications/MostIQ (Test)+[1].app';
   const { command, args } = buildInstallCommand({ parentPid: 999, target, replacement: `${target}.update-999`, healthPath: '/tmp/health' });
   assert.equal(command, '/bin/sh');
@@ -156,8 +156,8 @@ test('updater rollback script matches exact target path with regex metacharacter
   assert.match(script, /ps -ax -o pid=,command=/);
   assert.match(script, /awk/);
   assert.match(script, /while \[ "\$w" -lt 10 \]/);
-  const awkBody = script.match(/awk '([\s\S]*?)'/)?.[1];
-  assert.ok(awkBody);
+  const pipeline = script.match(/^pids=\$\([\s\S]*?^'\)/m)?.[0];
+  assert.ok(pipeline);
   const psOutput = [
     '  101 /Applications/MostIQ (Test)+[1].app/Contents/MacOS/Giga MostIQ',
     '  102 /Applications/MostIQ (Test)+[1].app/Contents/MacOS/Giga MostIQ --flag',
@@ -165,9 +165,13 @@ test('updater rollback script matches exact target path with regex metacharacter
     '  104 /Applications/MostIQ (Test)+[1].app.prev/Contents/MacOS/Giga MostIQ',
     '  105 /usr/bin/vim /Applications/MostIQ (Test)+[1].app/Contents/MacOS/Giga MostIQ',
   ].join('\n') + '\n';
-  const matched = execFileSync('awk', [awkBody], {
-    input: psOutput,
-    env: { ...process.env, NEEDLE: `${target}/Contents/MacOS/Giga MostIQ` },
+  const binDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mostiq-upd-ps-'));
+  t.after(() => fs.rmSync(binDir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(binDir, 'ps'), `#!/bin/sh\ncat <<'PS_OUTPUT'\n${psOutput}PS_OUTPUT\n`, { mode: 0o755 });
+  const env = { ...process.env, PATH: `${binDir}:${process.env.PATH}` };
+  delete env.NEEDLE;
+  const matched = execFileSync('/bin/sh', ['-c', `target="$1"\n${pipeline}\nprintf '%s\\n' "$pids"`, 'updater-test', target], {
+    env,
     encoding: 'utf8',
   }).trim().split('\n').filter(Boolean);
   assert.deepEqual(matched, ['101', '102']);
