@@ -2,6 +2,7 @@
 // Ни одного write-пункта Mattermost (Edit/Delete/Reactions/Forward/MM-Pin/Report) — даже disabled.
 // Пермалинк строится строго через buildSafePermalink(mmUrl, post.id); props.permalink игнорируется.
 import type { ThreadMessage } from '../../api';
+import { getCachedTodoForPost, togglePostTodo } from '../../api/todo';
 import type { MenuActionItem, MenuSeparatorItem } from './MenuSurface';
 import {
   appendReplyQuoteToDraft, applyThreadTriageWithUndo, buildSafePermalink,
@@ -16,6 +17,7 @@ export interface PostMenuContext {
   threadId: string;
   mmUrl?: string;
   pinned?: boolean;
+  isTodo?: boolean;
   status?: string;
   onReload?: () => void;
   onNotice?: (message: string) => void;
@@ -23,6 +25,7 @@ export interface PostMenuContext {
   onReplyToPost?: (message: ThreadMessage) => void;
   onOpenReactionPicker?: (message: ThreadMessage) => void;
   onOpenThread?: (threadId: string) => void;
+  onToggleTodo?: (message: ThreadMessage) => void;
 }
 
 const NO_MM_REASON = 'URL Mattermost не настроен или небезопасен';
@@ -90,10 +93,27 @@ function buildCopyAndLinkItems(ctx: PostMenuContext, permalink: string): PostMen
   ];
 }
 
-/** G3: post-level локального хранилища в ядре нет — пункты только объясняют ограничение. */
+function buildPostTodoItem(ctx: PostMenuContext): PostMenuItem {
+  const inTodo = ctx.isTodo ?? Boolean(getCachedTodoForPost(ctx.message.id));
+  return {
+    id: 'save-message',
+    testId: 'post-menu-todo',
+    label: inTodo ? 'Убрать из ToDo' : 'Добавить в ToDo',
+    onSelect: () => {
+      if (ctx.onToggleTodo) { ctx.onToggleTodo(ctx.message); return; }
+      void togglePostTodo(ctx.message.id)
+        .then((res) => {
+          ctx.onNotice?.(res.inTodo ? 'Добавлено в ToDo' : 'Убрано из ToDo');
+          ctx.onReload?.();
+        })
+        .catch(() => ctx.onNotice?.('Не удалось обновить ToDo'));
+    },
+  };
+}
+
+/** G3: post-level локального скрытия/unread в ядре нет — пункты только объясняют ограничение. */
 function buildUnsupportedItems(): PostMenuEntry[] {
   return [
-    { id: 'save-message', label: 'Сохранить сообщение', disabled: true, ariaDisabled: true, reason: G3_REASON, nextStep: G3_NEXT_STEP || undefined },
     { id: 'hide-message', label: 'Скрыть сообщение', disabled: true, ariaDisabled: true, reason: G3_REASON, nextStep: G3_NEXT_STEP || undefined },
     { id: 'local-unread-post', label: 'Локально непрочитанное (пост)', disabled: true, ariaDisabled: true, reason: G3_REASON, nextStep: G3_NEXT_STEP || undefined },
   ];
@@ -104,6 +124,7 @@ export function buildPostMenuItems(ctx: PostMenuContext): PostMenuEntry[] {
   const [copyText, copyMarkdown, copyLink, openMm] = buildCopyAndLinkItems(ctx, permalink);
   return [
     buildQuoteItem(ctx),
+    buildPostTodoItem(ctx),
     {
       id: 'post-react-menu', label: 'Реакция…', keepOpen: true,
       disabled: !ctx.onOpenReactionPicker,

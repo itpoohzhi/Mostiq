@@ -10,6 +10,8 @@ export type SearchHitItem = SearchHit & SearchHitExtra & {
   visited?: boolean;
   is_visited?: boolean;
   post_id?: string;
+  matched_by?: Array<'fts' | 'vector'>;
+  rrf_score?: number;
 };
 
 interface Props {
@@ -136,7 +138,7 @@ function SearchWorkspaceView({
           <p className="empty">Совпадений не найдено. Уточните запрос или отключите фильтр.</p>
         </div>
       )}
-      {ready && !llmDisabled && <SearchLlmPanel info={llmInfo} pendingInput={llmPendingInput} />}
+      {ready && (!llmDisabled || llmInfo.status === 'semantic_only') && <SearchLlmPanel info={llmInfo} pendingInput={llmPendingInput} />}
       <div className="search-results">
         {groups.map(([threadId, group]) => (
           <SearchResultCard

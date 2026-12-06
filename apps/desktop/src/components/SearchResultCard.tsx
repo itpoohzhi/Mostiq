@@ -120,15 +120,28 @@ function HitAuthor({ hit }: { hit: SearchHitItem }) {
   );
 }
 
+function resolveMatchBadge(hit: SearchHitItem): string | null {
+  const by = Array.isArray(hit.matched_by) ? hit.matched_by : [];
+  if (by.includes('fts') && by.includes('vector')) return 'Текст + Смысл';
+  if (by.includes('vector')) return 'Смысл';
+  if (by.includes('fts')) return 'Текст';
+  if (hit.match_kind === 'hybrid') return 'Текст + Смысл';
+  if (hit.match_kind === 'semantic') return 'Смысл';
+  if (hit.match_kind === 'phrase' || hit.match_kind === 'all_terms' || hit.match_kind === 'expanded' || hit.match_kind === 'thread_meta') return 'Текст';
+  return null;
+}
+
 function HitHead({ hit, visited }: { hit: SearchHitItem; visited: boolean }) {
   const date = hit.ts > 0 ? new Date(hit.ts) : null;
   const validDate = date && !Number.isNaN(date.getTime()) ? date : null;
+  const matchBadge = resolveMatchBadge(hit);
   const hasAuthor = Boolean(hit.is_bot || hit.author || hit.author_username || hit.hydrate_state === 'unresolved');
-  if (!hasAuthor && !validDate && !visited) return null;
+  if (!hasAuthor && !validDate && !visited && !matchBadge && typeof hit.is_root !== 'boolean') return null;
   return (
     <span className="search-hit__head">
       <HitAuthor hit={hit} />
       <span className="search-hit__meta-right">
+        {matchBadge && <span className="search-hit__kind" data-testid="search-match-badge">{matchBadge}</span>}
         {typeof hit.is_root === 'boolean' && (
           <span className="search-hit__kind" data-testid="search-hit-kind">{hit.is_root ? 'Тема' : 'Ответ'}</span>
         )}

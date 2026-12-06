@@ -8,6 +8,7 @@ import {
 import SettingsAccordion from './SettingsAccordion';
 import { DotMenu } from '../menu/DotMenu';
 import { IndexerStatusLine } from './IndexerStatusLine';
+import { SemanticIndexSettings, type SemanticIndexStatus } from './SemanticIndexSettings';
 
 export interface IndexerAndHomeSettingsProps {
   llmAvailable?: boolean;
@@ -124,6 +125,11 @@ export default function IndexerAndHomeSettings({ llmAvailable = true, onNotice }
             <DotMenu items={[{ id: 'indexer-run', label: 'Запустить', disabled: indexerBusy, onSelect: () => void onRunIndexer() }, { id: 'indexer-stop', label: 'Остановить', disabled: indexerBusy, onSelect: () => void onStopIndexer() }, { id: 'indexer-maintain', label: 'Оптимизировать', disabled: indexerBusy, onSelect: () => void onMaintainIndexer() }]} label="Действия индексации" testId="indexer-menu" menuTestId="indexer-menu-surface" />
           </div>
           <IndexerStatusLine enabled={enabled} status={status} />
+          <SemanticIndexSettings
+            semantic={(status as (IndexerStatus & { semantic?: SemanticIndexStatus | null }) | null)?.semantic ?? null}
+            onUpdated={(semantic) => setStatus((prev) => (prev ? { ...prev, semantic } as IndexerStatus : prev))}
+            onNotice={onNotice}
+          />
           {indexerMsg && <p className="settings-status" data-testid="indexer-msg">{indexerMsg}</p>}
           {indexerErr && <p role="alert" className="error" data-testid="indexer-error">{indexerErr}</p>}
         </section>

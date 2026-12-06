@@ -211,12 +211,15 @@ function checkUx19Ratchet(failures) {
     || !/\.toast-nav \{[^}]*flex-direction:\s*column/.test(css)) failures.push('R-TOAST-01: title and metadata must wrap independently');
   const tabs = readRel('apps/desktop/src/api/types.ts').match(/export const TABS[^=]*= \[([\s\S]*?)\];/)?.[1] ?? '';
   const keys = [...tabs.matchAll(/key: '([^']+)'/g)].map((match) => match[1]);
-  if (keys.join(',') !== 'threads,mentions,active,pinned') failures.push('R-NAV-01: invalid inbox tabs');
+  if (keys.join(',') !== 'threads,mentions,active,todo') failures.push('R-NAV-01: invalid inbox tabs');
   const model = readRel('apps/desktop/src/components/nav/navTabsModel.ts');
   if (!model.includes("DEFAULT_UI_TAB: TabKey = 'mentions'")) failures.push('R-NAV-01: mentions must be the default');
   const toolbar = readRel('apps/desktop/src/components/composer/composer.css');
   if (!/\.composer-toolbar\s*\{[^}]*min-height: 40px/.test(toolbar)
     || !/\.composer-tool-btn\s*\{[^}]*min-width: 36px;[^}]*height: 36px/.test(toolbar)) failures.push('R-COMPOSER-01: formatting controls too small');
+  for (const rel of walkFiles('packages/mostiq-core/src', (p) => /(?:^|\/)(?:schema-semantic|semantic-[^/]+)\.js$/.test(p))) {
+    if (/\bposts_fts\b/.test(stripComments(readRel(rel)))) failures.push(`R-IDX-01: ${rel} must not reference posts_fts`);
+  }
 }
 
 function runWithTests() {
