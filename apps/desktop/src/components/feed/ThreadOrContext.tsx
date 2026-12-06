@@ -134,6 +134,7 @@ export default function ThreadOrContext(props: ThreadOrContextProps) {
       <MessageFeed
         messages={detail?.messages ?? []} threadId={selectedId} meUserId={props.meUserId}
         highlightMessageId={props.targetMessageId} scrollNonce={props.scrollNonce} totalPosts={detail?.total_posts}
+        hasMoreAfter={detail?.has_more_after} onLoadAfter={props.onLoadAfter}
         hasMoreBefore={detail?.has_more_before} loadingMore={props.loadingMore} canMarkReply={props.canMarkReply}
         pinned={Boolean(selectedThread?.pinned)} threadStatus={props.threadStatus} onTriageThread={props.onTriage}
         onConnectMm={props.onConnectMm} onMarkAnswered={() => props.onTriage('answered')}

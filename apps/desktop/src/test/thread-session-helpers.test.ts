@@ -48,6 +48,17 @@ describe('buildThreadsInboxPath (REQ-08, W0-11)', () => {
     expect(local.get('offset')).toBe('40');
     expect(local.get('limit')).toBe('500');
   });
+
+  it('UX-v19 REQ-06: crt_tab не теряется в all_threads — /inbox?tab=threads&source=local&crt_tab=…', () => {
+    for (const crtTab of ['unreads', 'favorites'] as const) {
+      const q = buildPath({ mode: 'all_threads', crtTab, teamId: 't1' });
+      expect(q.get('tab')).toBe('threads');
+      expect(q.get('source')).toBe('local');
+      expect(q.get('crt_tab')).toBe(crtTab);
+      expect(q.get('cursor')).toBeNull();
+    }
+    expect(buildPath({ mode: 'all_threads', crtTab: 'all' }).get('crt_tab')).toBeNull();
+  });
 });
 
 describe('parseThreadsPage unread_total / tab_counts (REQ-07, W0-11)', () => {

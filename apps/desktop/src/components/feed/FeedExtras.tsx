@@ -15,12 +15,14 @@ export const UnreadDivider = memo(function UnreadDivider({ label = 'Новые �
 export interface JumpToBottomPillProps {
   visible: boolean;
   unreadCount?: number;
+  direction?: 'down' | 'up';
   onClick: () => void;
 }
 
 export const JumpToBottomPill = memo(function JumpToBottomPill({
   visible,
   unreadCount = 0,
+  direction = 'down',
   onClick,
 }: JumpToBottomPillProps) {
   if (!visible) return null;
@@ -31,7 +33,7 @@ export const JumpToBottomPill = memo(function JumpToBottomPill({
       data-testid="jump-to-bottom-pill"
       onClick={onClick}
     >
-      ↓ К новым{unreadCount > 0 ? ` (${unreadCount})` : ''}
+      {direction === 'up' ? '↑' : '↓'} К новым{unreadCount > 0 ? ` (${unreadCount})` : ''}
     </button>
   );
 });

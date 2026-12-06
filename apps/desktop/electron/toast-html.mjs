@@ -1,9 +1,6 @@
 import { toastAttachmentText } from './toast-media.mjs';
 // Нормализация и безопасная HTML-генерация системного тоста (0 сети, escapeHtml, CSP-safe). Markdown — в toast-markdown.mjs.
 import {
-  CLOSE_PAD_RIGHT,
-  CLOSE_PAD_TOP,
-  CLOSE_SIZE,
   DEFAULT_TOAST_FONT_SIZE,
   computeToastLayout,
 } from './toast-layout.mjs';
@@ -18,62 +15,8 @@ const MAX_AVATAR_DATA_URL_LEN = 512 * 1024 + 64;
 const SAFE_AVATAR_DATA_URL = /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/;
 const BOT_AVATAR_SVG = '<svg class="toast-avatar-bot" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01M9 16h6"/></svg>';
 
-export const TOAST_BASE_CSS = `
-html, body { margin: 0; height: 100%; overflow: hidden; }
-body {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
-  padding: 12px ${CLOSE_PAD_RIGHT + CLOSE_SIZE + 8}px 12px 14px;
-  background: var(--toast-bg);
-  color: var(--toast-fg);
-  font: var(--toast-font);
-  border-left: 4px solid var(--toast-accent);
-  user-select: none;
-  cursor: default;
-}
-body.toast-silent { border-left-color: var(--toast-accent-silent); }
-.toast-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 16px; margin-bottom: 2px; }
-.reason { color: var(--toast-accent); font-size: 10px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.reason-alert { color: var(--toast-accent-alert); }
-.toast-close {
-  position: absolute;
-  top: ${CLOSE_PAD_TOP}px;
-  right: ${CLOSE_PAD_RIGHT}px;
-  width: ${CLOSE_SIZE}px;
-  height: ${CLOSE_SIZE}px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 4px;
-  color: var(--toast-close-fg);
-  font-size: 14px;
-  line-height: 1;
-  font-weight: 600;
-}
-.toast-header { height: 34px; display: flex; align-items: center; gap: 8px; margin-bottom: 4px; min-width: 0; }
-.toast-avatar { width: 32px; height: 32px; flex: 0 0 32px; border-radius: 50%; overflow: hidden; display: flex; align-items: center; justify-content: center; background: var(--toast-avatar-bg); color: var(--toast-avatar-fg); font-size: 12px; font-weight: 700; }
-.toast-avatar-img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.toast-avatar-bot { width: 18px; height: 18px; display: block; }
-.toast-avatar-initials { line-height: 1; letter-spacing: 0.02em; }
-.title { flex: 1 1 auto; min-width: 0; color: var(--toast-fg); font-size: 13px; font-weight: 600; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.toast-nav { height: var(--toast-nav-h, 24px); display: flex; align-items: center; gap: 6px; margin-bottom: 6px; min-width: 0; }
-.toast-channel-pill { width: var(--toast-channel-w); flex: 0 0 auto; height: var(--toast-nav-h, 24px); line-height: calc(var(--toast-nav-h, 24px) - 2px); box-sizing: border-box; padding: 0 10px; border-radius: 999px; border: 1px solid var(--toast-pill-border); background: var(--toast-pill-bg); color: var(--toast-pill-fg); font-size: 11.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.toast-thread-pill { flex: 1 1 auto; min-width: 0; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--toast-thread-fg); }
-.text { color: var(--toast-fg); font-size: var(--toast-font-size, 15px); font-weight: 400; line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.text code, .title code, .toast-thread-pill code { font-family: var(--toast-mono); font-size: 11.5px; padding: 0 4px; border-radius: 4px; background: var(--toast-code-bg); overflow-wrap: anywhere; }
-.text a, .title a, .toast-thread-pill a { color: var(--toast-link); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; pointer-events: none; }
-.text strong, .title strong, .toast-thread-pill strong { font-weight: 600; color: var(--toast-strong-fg); }
-.text em, .title em, .toast-thread-pill em { font-style: italic; }
-.text del, .title del, .toast-thread-pill del { color: var(--toast-muted); }
-.toast-quote { font-style: italic; color: var(--toast-muted); }
-.toast-mention { font-weight: 600; color: var(--toast-fg); }
-.toast-emoji { font-family: inherit; }
-.attachments { color: var(--toast-muted); font-size: 11px; height: 16px; line-height: 16px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.toast-bottom { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: auto; padding-top: 4px; }
-.extra, .toast-time { flex-shrink: 0; color: var(--toast-muted); font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-`;
+import { TOAST_BASE_CSS } from './toast-css.mjs';
+export { TOAST_BASE_CSS } from './toast-css.mjs';
 
 function safeId(value) {
   const s = str(value).trim();
@@ -249,7 +192,7 @@ export function resolveToastRenderLayout(payload, { fontSize = DEFAULT_TOAST_FON
   const { channelLabel, hasAttachments } = resolveDisplayParts(p);
   const hasChannel = Boolean(channelLabel);
   const channelTextLen = hasChannel ? Array.from(channelLabel).length : 0;
-  return computeToastLayout({ fontSize, hasChannel, channelTextLen, hasAttachments });
+  return computeToastLayout({ fontSize, hasChannel, channelTextLen, hasThread: Boolean(p.thread_title), hasAttachments });
 }
 
 export function renderToastHtml(raw, themeCss = '', { now = Date.now(), fontSize = DEFAULT_TOAST_FONT_SIZE, avatarDataUrl = '' } = {}) {
@@ -266,8 +209,8 @@ export function renderToastHtml(raw, themeCss = '', { now = Date.now(), fontSize
     ? "default-src 'none'; img-src data:; style-src 'unsafe-inline'"
     : "default-src 'none'; style-src 'unsafe-inline'";
   const navParts = [
-    channelLabel ? `<div class="toast-channel-pill">${escapeHtml(channelLabel)}</div>` : '',
-    p.thread_title ? `<div class="toast-thread-pill">${renderToastInlineMarkdown(p.thread_title)}</div>` : '',
+    channelLabel ? `<div class="toast-channel-row" data-action="open-channel" data-testid="toast-channel-row">${escapeHtml(channelLabel)}</div>` : '',
+    p.thread_title ? `<div class="toast-thread-row" data-testid="toast-thread-row">${renderToastInlineMarkdown(p.thread_title)}</div>` : '',
   ].join('');
   const navHtml = navParts ? `<div class="toast-nav">${navParts}</div>` : '';
   const bottom = [
@@ -278,6 +221,7 @@ export function renderToastHtml(raw, themeCss = '', { now = Date.now(), fontSize
   const bodyVars = [
     `--toast-font-size:${layout.fontSize}px`,
     `--toast-nav-h:${layout.navHeight}px`,
+    `--toast-header-h:${layout.headerHeight}px`,
     ...(layout.channelRect ? [`--toast-channel-w:${layout.channelRect.width}px`] : []),
   ].join(';');
   const bodyClass = p.play_sound === false ? ' class="toast-silent"' : '';
@@ -286,7 +230,7 @@ export function renderToastHtml(raw, themeCss = '', { now = Date.now(), fontSize
     + `<style>${themeCss}${TOAST_BASE_CSS}</style></head><body${bodyClass} style="${bodyVars}">`
     + `<div class="toast-close" aria-hidden="true">×</div>`
     + `<div class="toast-top"><div class="reason${isAlert ? ' reason-alert' : ''}">${escapeHtml(p.reason_label)}</div></div>`
-    + `<div class="toast-header"><div class="toast-avatar">${avatarInner}</div><div class="title">${renderToastInlineMarkdown(heading)}</div></div>`
+    + `<div class="toast-header"><div class="toast-avatar">${avatarInner}</div><div class="title" data-testid="toast-title">${renderToastInlineMarkdown(heading)}</div></div>`
     + navHtml
     + `<div class="text">${renderToastInlineMarkdown(textContent)}</div>`
     + attHtml

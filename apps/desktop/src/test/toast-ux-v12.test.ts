@@ -54,20 +54,20 @@ describe('UX-v12 REQ-02: геометрия, масштаб шрифта и ра
     expect(layoutMod.clampToastFontSize(30)).toBe(22);
     expect(layoutMod.clampToastFontSize(Number.NaN)).toBe(15);
     expect(layoutMod.clampToastFontSize(null)).toBe(15);
-    expect(layoutMod.computeToastHeight(12)).toBe(193);
-    expect(layoutMod.computeToastHeight(15)).toBe(205);
-    expect(layoutMod.computeToastHeight(22)).toBe(234);
-    expect(layoutMod.computeToastHeight(12, { hasAttachments: true })).toBe(211);
-    expect(layoutMod.computeToastHeight(15, { hasAttachments: true })).toBe(223);
-    expect(layoutMod.computeToastHeight(22, { hasAttachments: true })).toBe(252);
+    expect(layoutMod.computeToastHeight(12)).toBe(147);
+    expect(layoutMod.computeToastHeight(15)).toBe(165);
+    expect(layoutMod.computeToastHeight(22)).toBe(211);
+    expect(layoutMod.computeToastHeight(12, { hasAttachments: true })).toBe(165);
+    expect(layoutMod.computeToastHeight(15, { hasAttachments: true })).toBe(183);
+    expect(layoutMod.computeToastHeight(22, { hasAttachments: true })).toBe(229);
   });
 
   it('computeToastLayout и hitTestToastTarget различают close, channel и thread', () => {
     const withCh = layoutMod.computeToastLayout({ fontSize: 16, hasChannel: true, channelTextLen: 12 });
-    expect(withCh.channelRect).toEqual({ x: 18, y: 68, width: 130, height: 24 });
+    expect(withCh.channelRect).toEqual({ x: 18, y: 74, width: 326, height: 20 });
     expect(layoutMod.hitTestToastTarget({ x: withCh.closeRect.x + 2, y: withCh.closeRect.y + 2 }, withCh)).toBe('close');
     expect(layoutMod.hitTestToastTarget({ x: 24, y: 74 }, withCh)).toBe('channel');
-    expect(layoutMod.hitTestToastTarget({ x: 240, y: 74 }, withCh)).toBe('thread');
+    expect(layoutMod.hitTestToastTarget({ x: 240, y: 74 }, withCh)).toBe('channel');
     expect(layoutMod.hitTestToastTarget({ x: 50, y: 120 }, withCh)).toBe('thread');
 
     const noCh = layoutMod.computeToastLayout({ hasChannel: false });
@@ -75,13 +75,13 @@ describe('UX-v12 REQ-02: геометрия, масштаб шрифта и ра
     expect(layoutMod.hitTestToastTarget({ x: 24, y: 74 }, noCh)).toBe('thread');
   });
 
-  it('renderToastHtml рендерит .toast-channel-pill и .toast-thread-pill с точным --toast-channel-w', () => {
+  it('renderToastHtml рендерит .toast-channel-row и .toast-thread-row с точным --toast-channel-w', () => {
     const payload = { author_name: 'Иван', channel_name: 'backend', thread_title: 'Релиз `v12`', body: 'Привет' };
     const expectedLayout = htmlMod.resolveToastRenderLayout(payload, { fontSize: 18 });
     const html = htmlMod.renderToastHtml(payload, '', { fontSize: 18 });
     const doc = parse(html);
-    expect(doc.querySelector('.toast-channel-pill')?.textContent).toBe('#backend');
-    expect(doc.querySelector('.toast-thread-pill')?.innerHTML).toBe('Релиз <code>v12</code>');
+    expect(doc.querySelector('.toast-channel-row')?.textContent).toBe('#backend');
+    expect(doc.querySelector('.toast-thread-row')?.innerHTML).toBe('Релиз <code>v12</code>');
     expect(doc.body.getAttribute('style')).toContain(`--toast-font-size:18px`);
     expect(doc.body.getAttribute('style')).toContain(`--toast-channel-w:${expectedLayout.channelRect!.width}px`);
     expect(htmlMod.formatToastChannelLabel('ЛС')).toBe('ЛС');
@@ -129,7 +129,7 @@ describe('UX-v12 REQ-03: Markdown (***bold italic***, CRLF fence, 37 эмодз�
     });
     const doc = parse(html);
     expect(doc.querySelector('.title strong')?.textContent).toBe('Алиса');
-    expect(doc.querySelector('.toast-thread-pill strong em')?.textContent).toBe('Срочно');
+    expect(doc.querySelector('.toast-thread-row strong em')?.textContent).toBe('Срочно');
     expect(doc.querySelector('.text')?.textContent).toContain('🚀');
   });
 });
@@ -242,7 +242,7 @@ describe('UX-v12 REQ-10: клики по каналу/треду, настрой
     }, { win: mainWin, client: mockClient });
     await pending;
     expect(mockClient.requestBinary).toHaveBeenCalledWith('/users/u_9/avatar');
-    expect(mockWin.setSize).toHaveBeenCalledWith(layoutMod.TOAST_WIDTH, layoutMod.computeToastHeight(19), false);
+    expect(mockWin.setSize).toHaveBeenCalledWith(layoutMod.TOAST_WIDTH, htmlMod.resolveToastRenderLayout({ user_id: 'u_9', channel_id: 'ch_9', channel_name: 'backend', body: 'Тест' }, { fontSize: 19 }).height, false);
     const loadedUrl = decodeURIComponent(String(mockWin.loadURL.mock.calls.at(-1)?.[0] ?? ''));
     expect(loadedUrl).toContain('data:image/png;base64,iVBORw0KGgo=');
     expect(loadedUrl).toContain('--toast-font-size:19px');

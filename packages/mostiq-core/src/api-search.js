@@ -1,7 +1,8 @@
 // GET /api/v1/search: FTS (llm=0, мгновенно) и FTS + LLM-ассистент (llm=1) с гидратацией авторов и структурным llm_error.
 import { enrichSearchResult } from './inbox.js';
 import { search } from './search.js';
-import { assistSearchWithExpansion, redactMessage } from './search-assist.js';
+import { redactMessage } from './search-assist.js';
+import { searchWithLlmRetrieval, FTS_LLM_FIELDS } from './search-llm-retrieval.js';
 import { missingUserIds, flattenHits } from './search-context.js';
 import { ensureMissingUsersInDb } from './mm-user-hydrate.js';
 import { createLlmClient } from './llm.js';
@@ -68,7 +69,7 @@ async function resolveLlm(deps) {
   return { ...base, client };
 }
 
-const offFields = { llm_status: 'off', llm_answer: null, llm_error: null, llm_latency_ms: null, llm_model: null, expanded_query: null };
+const offFields = FTS_LLM_FIELDS;
 
 export function registerSearchRoutes(deps) {
   const { db } = deps;
@@ -88,14 +89,18 @@ export function registerSearchRoutes(deps) {
           llm = { ...offFields, llm_status: 'disabled', llm_error: { code: reason, message: REASON_TEXT[reason] } };
         } else {
           try {
-            const out = await assistSearchWithExpansion({
+            const out = await searchWithLlmRetrieval({
               db, query: q, searchResult: res, client, searchFn: search, channelId, timeoutMs,
+              hydrate: (groups) => hydrateAuthors(deps, groups),
               fastMode: cfg.llm_fast_mode, reasoningEffort: cfg.effective_search_reasoning_effort, signal: req?.signal,
             });
             res = out;
-            llm = { llm_status: out.llm_status, llm_answer: out.llm_answer ?? null, llm_error: out.llm_error ?? null,
+            llm = { llm_status: out.llm_status, llm_mode: out.llm_mode, llm_answer: out.llm_answer ?? null, llm_error: out.llm_error ?? null,
               llm_latency_ms: out.llm_latency_ms ?? null, llm_model: out.llm_model ?? client?.model ?? cfg.model,
-              expanded_query: out.expanded_query ?? null, llm_fast_mode: out.llm_fast_mode };
+              expanded_query: out.expanded_query ?? null, llm_fast_mode: out.llm_fast_mode, llm_queries: out.llm_queries ?? [],
+              llm_candidates_count: out.llm_candidates_count ?? 0, llm_selected_count: out.llm_selected_count ?? 0,
+              ...(out.llm_note ? { llm_note: out.llm_note } : {}),
+              ...(out.llm_dropped_unknown_ids ? { llm_dropped_unknown_ids: out.llm_dropped_unknown_ids } : {}) };
           } catch (err) {
             // 500 из-за LLM невозможен: любая неожиданная ошибка превращается в fallback + llm_error.
             llm = { ...offFields, llm_status: 'fallback', llm_error: { code: 'LLM_NETWORK', message: redactMessage(err?.message) } };

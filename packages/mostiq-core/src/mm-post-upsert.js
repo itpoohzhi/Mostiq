@@ -3,6 +3,7 @@ import { syncPostReactionsSnapshot } from './reactions-store.js';
 import { str, num, lower, jsonText, preview } from './util.js';
 import { dropUnclosedMarkers } from './notification-dto.js';
 import { computeActivityAt } from './crt-eligibility.js';
+import { decrementUnreadForDeletedPost, safeMeUserId, shouldCountUnread } from './read-watermark.js';
 
 function parseRawPost(rawPost) {
   if (!rawPost) return null;
@@ -211,7 +212,8 @@ function updateExistingPost(db, existing, post, now) {
   return { inserted: false, updated: changed, deduplicated: !changed, post_id: post.id, thread_id: existing.thread_id, channel_id: existing.channel_id || post.channel_id, seq: num(existing.seq, 0) };
 }
 
-function upsertNormalizedPost(db, post, { incrementUnread = true, meId = '', now = Date.now() } = {}) {
+function upsertNormalizedPost(db, post, { incrementUnread = true, meId: meIdOpt = '', now = Date.now() } = {}) {
+  const meId = str(meIdOpt) || safeMeUserId(db);
   return runInSavepoint(db, 'mm_post_upsert', () => {
     const existing = db.prepare('SELECT seq, thread_id, channel_id, message, props_json, file_ids_json, update_at FROM posts WHERE id = ?').get(post.id);
     if (existing) return updateExistingPost(db, existing, post, now);
@@ -222,7 +224,8 @@ function upsertNormalizedPost(db, post, { incrementUnread = true, meId = '', now
       post.id, post.thread_id, post.channel_id, post.user_id, post.create_at, post.update_at,
       post.message, post.message_lower, post.type, post.props_json, post.file_ids_json,
     );
-    const unreadDelta = incrementUnread && (!meId || post.user_id !== meId) ? 1 : 0;
+    // RC-2: свои посты и посты не новее local_read_at (тред/канал) никогда не считаются непрочитанными.
+    const unreadDelta = incrementUnread && shouldCountUnread(db, post, { meId, now }) ? 1 : 0;
     upsertThreadOnNewPost(db, post, { unreadDelta, now, meId });
     return { inserted: true, updated: false, deduplicated: false, post_id: post.id, thread_id: post.thread_id, channel_id: post.channel_id, seq: num(res.lastInsertRowid, 0) };
   });
@@ -268,9 +271,10 @@ export function deleteMmPost(db, postOrId, { now = Date.now() } = {}) {
   const postId = str(raw?.id || raw?.post_id || (!raw && typeof postOrId === 'string' ? postOrId : '')).trim();
   if (!postId) return { deleted: false, post_id: '', thread_id: '', channel_id: '' };
   return runInSavepoint(db, 'mm_post_delete', () => {
-    const existing = db.prepare('SELECT id, thread_id, channel_id FROM posts WHERE id = ?').get(postId);
+    const existing = db.prepare('SELECT id, thread_id, channel_id, user_id, create_at FROM posts WHERE id = ?').get(postId);
     if (!existing) return { deleted: false, post_id: postId, thread_id: '', channel_id: '' };
     db.prepare('DELETE FROM posts WHERE id = ?').run(postId);
+    decrementUnreadForDeletedPost(db, existing, { meId: safeMeUserId(db) });
     const agg = db.prepare('SELECT COUNT(*) AS c, COALESCE(MAX(create_at), 0) AS last_at FROM posts WHERE thread_id = ?').get(existing.thread_id);
     db.prepare('UPDATE threads SET reply_count = ?, last_post_at = CASE WHEN ? > 0 THEN ? ELSE last_post_at END, updated_at = MAX(updated_at, ?) WHERE id = ?')
       .run(Math.max(0, num(agg?.c, 0) - 1), num(agg?.last_at, 0), num(agg?.last_at, 0), now, existing.thread_id);
@@ -278,11 +282,4 @@ export function deleteMmPost(db, postOrId, { now = Date.now() } = {}) {
   });
 }
 
-export function markChannelViewed(db, channelId, { now = Date.now() } = {}) {
-  const cid = str(channelId).trim();
-  if (!cid) return { ok: false, channel_id: '', updated_threads: 0 };
-  const res = db.prepare('UPDATE threads SET unread_count = 0, updated_at = MAX(updated_at, ?) WHERE channel_id = ? AND unread_count > 0').run(now, cid);
-  const crt = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'mm_crt_threads'").get()
-    ? db.prepare('UPDATE mm_crt_threads SET unread = 0, unread_replies = 0, unread_mentions = 0, updated_at = MAX(updated_at, ?) WHERE channel_id = ? AND (unread <> 0 OR unread_replies <> 0 OR unread_mentions <> 0)').run(now, cid) : null;
-  return { ok: true, channel_id: cid, updated_threads: num(res.changes, 0), updated_crt: num(crt?.changes, 0) };
-}
+export { markChannelViewed } from './read-watermark.js'; // UX-v19: watermark local_read_at вместо разового обнуления

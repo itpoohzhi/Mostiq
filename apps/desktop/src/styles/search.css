@@ -3,9 +3,12 @@
 .search-controls { flex-direction: row; flex-wrap: wrap; align-items: center; }
 .search-input { flex: 1 1 260px; font-size: 14px; }
 .search-fast-badge { background: var(--badge-done-bg); color: var(--badge-done-fg); }
-.search-results { display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--space-2); }
-.search-group h3 { margin: 0 0 var(--space-1); font-size: 13px; color: var(--accent-text); }
+.search-results { display: flex; flex-direction: column; gap: 12px; margin-top: var(--space-2); }
+/* Заголовок треда — высококонтрастный, отдельно от нейтрального чипа канала и янтарной подсветки слов. */
+.search-group h3 { margin: 0 0 var(--space-1); font-size: 13px; color: var(--text-primary); }
 .search-group ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+/* Тонкий разделитель между несколькими хитами одного треда. */
+.search-group-card ul > li + li { padding-top: var(--space-1); border-top: 1px solid var(--border-subtle); }
 
 /* Corner Anchoring: общий стиль кнопок группы не должен перебивать раскладку .search-hit (0,2,0 > 0,1,1). */
 .search-group button:not(.search-hit) { width: 100%; text-align: left; display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
@@ -18,11 +21,16 @@
   text-align: left;
 }
 
+/* Приподнятая карточка группы: чёткое отделение от соседних карточек. */
 .search-group-card {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   min-width: 0;
+  padding: 12px 14px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-card);
 }
 
 /* Corner Anchoring: заголовок — слева сверху, бейджи — справа сверху. */
@@ -37,6 +45,8 @@
   margin: 0;
   min-width: 0;
   overflow-wrap: anywhere;
+  color: var(--text-primary);
+  font-weight: 600;
 }
 
 .search-group-meta {
@@ -61,9 +71,10 @@
   line-height: 20px;
 }
 
+/* Канал/ЛС — нейтральный чип (не акцент), чтобы не конкурировать с заголовком и подсветкой. */
 .search-place-badge {
-  color: var(--accent-text);
-  background: color-mix(in srgb, var(--accent-text) 10%, transparent);
+  color: var(--text-secondary);
+  background: var(--surface-secondary);
 }
 
 .search-hit {
@@ -145,9 +156,23 @@
   overflow-wrap: anywhere;
 }
 
-mark.search-mark {
-  background: var(--accent-soft-bg);
-  color: var(--accent-text);
+/* Сниппет до 4 строк: единственный потомок-контейнер .search-hit__flow сохраняет инлайновую раскладку подсветки. */
+.search-hit-snippet {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+  line-height: 1.48;
+}
+
+.search-hit__flow { display: block; }
+
+/* Нетемная янтарная подсветка слов (WCAG AAA, токены --search-mark-* заданы во всех темах). */
+mark.search-mark,
+.search-hit__body mark {
+  background: var(--search-mark-bg);
+  color: var(--search-mark-fg);
+  box-shadow: inset 0 -2px 0 var(--search-mark-border);
   border-radius: 3px;
   padding: 0 2px;
   font-weight: 600;

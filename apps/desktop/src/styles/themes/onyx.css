@@ -157,6 +157,11 @@
   /* Radii, shadows & typography */
   --radius-control: 4px;
   --radius-card: 8px;
+
+  /* Search keyword highlight (non-theme warm amber on dark, WCAG AAA >= 7:1) */
+  --search-mark-bg: #4A3500;
+  --search-mark-fg: #FFD666;
+  --search-mark-border: #C89020;
   --radius-modal: 8px;
   --radius-pill: 12px;
   --shadow-card: none;

@@ -254,7 +254,8 @@ export async function syncMmReadOnly(db, dataDir, { fetchImpl = globalThis.fetch
       const orderIds = Array.isArray(postData?.order) ? [...postData.order].reverse() : Object.keys(postMap);
       const posts = orderIds.map((id) => postMap[id]).filter(Boolean).sort((a, b) => num(a.create_at) - num(b.create_at));
       // Идемпотентный upsert постов/тредов/FTS вынесен в mm-post-upsert.js (общий с WS и backfill).
-      const batch = upsertMmPostsBatch(db, posts, { meId: str(me?.id) });
+      // RC-2: исторический sync/реконнект никогда не раздувает unread (счётчик ведёт только live WS).
+      const batch = upsertMmPostsBatch(db, posts, { meId: str(me?.id), incrementUnread: false });
       postsSynced += num(batch.inserted, 0);
     }
     await syncTeamCategoriesRo(db, str(team.id), { mmUrl, token, fetchImpl });

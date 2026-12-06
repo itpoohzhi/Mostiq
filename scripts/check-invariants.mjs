@@ -9,7 +9,7 @@ const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist']);
 // Точечные потолки LOC: исключения вверх и UX-храповики вниз.
 const LOC_ALLOWLIST = new Map([
-  ['apps/desktop/src/api/types.ts', 330],
+  ['apps/desktop/src/api/types.ts', 300],
   ['packages/mostiq-core/src/api-presence.js', 305],
   ['apps/desktop/src/components/chat/IceChatComposer.tsx', 200],
 ]);
@@ -20,6 +20,9 @@ const CSS_LOC_CAPS = new Map([
   ['apps/desktop/src/styles/agent-chat.css', 260],
 ]);
 const GUARDED_CSS = [
+  'apps/desktop/electron/toast-css.mjs',
+  'apps/desktop/src/components/composer/composer.css',
+  'apps/desktop/src/styles/attachments.css',
   'apps/desktop/src/styles/indexer-pill.css',
   'apps/desktop/src/side-panel.css',
   'apps/desktop/src/styles/topbar-profile.css',
@@ -181,12 +184,31 @@ function checkCoreReadOnly(failures) {
   }
 }
 
+// R-TOAST-01 / R-NAV-01 / R-FEED-JUMP-01 / R-COMPOSER-01.
+function checkUx19Ratchet(failures) {
+  const rules = ['R-TOAST-01', 'R-NAV-01', 'R-UNREAD-01', 'R-CRT-01', 'R-SEARCH-LLM-01', 'R-FEED-JUMP-01', 'R-COMPOSER-01'];
+  for (const rule of rules) if (!readRel('AGENTS.md').includes(rule)) failures.push(`Missing ratchet ${rule}`);
+  const css = readRel('apps/desktop/electron/toast-css.mjs').replace(/\$\{[^}]+\}/g, '0');
+  if (!/\.title \{[^}]*-webkit-line-clamp:\s*2[^}]*white-space:\s*normal/.test(css)
+    || !/\.toast-nav \{[^}]*flex-direction:\s*column/.test(css)) failures.push('R-TOAST-01: title and metadata must wrap independently');
+  const tabs = readRel('apps/desktop/src/api/types.ts').match(/export const TABS[^=]*= \[([\s\S]*?)\];/)?.[1] ?? '';
+  const keys = [...tabs.matchAll(/key: '([^']+)'/g)].map((match) => match[1]);
+  if (keys.join(',') !== 'threads,mentions,active,pinned') failures.push('R-NAV-01: invalid inbox tabs');
+  const model = readRel('apps/desktop/src/components/nav/navTabsModel.ts');
+  if (!model.includes("DEFAULT_UI_TAB: TabKey = 'mentions'")) failures.push('R-NAV-01: mentions must be the default');
+  const toolbar = readRel('apps/desktop/src/components/composer/composer.css');
+  if (!/\.composer-toolbar\s*\{[^}]*min-height: 40px/.test(toolbar)
+    || !/\.composer-tool-btn\s*\{[^}]*min-width: 36px;[^}]*height: 36px/.test(toolbar)) failures.push('R-COMPOSER-01: formatting controls too small');
+}
+
 function runWithTests() {
   const steps = [
-    ['node', ['--test', 'packages/mostiq-core/test/inbox-focus-ro.test.js']],
-    ['npx', ['--prefix', 'apps/desktop', 'vitest', 'run',
+    ['node', ['--test', 'packages/mostiq-core/test/inbox-focus-ro.test.js', 'apps/desktop/electron/test/toast-layout-v19.test.mjs']],
+    ['npx', ['--prefix', 'apps/desktop', 'vitest', 'run', '--root', 'apps/desktop',
       'src/test/topbar-team-auth.test.tsx',
       'src/test/toast-security.test.ts',
+      'src/test/ux-v19-nav.test.tsx',
+      'src/test/ux-v19-feed-jump-and-toolbar.test.tsx',
       'src/test/style-gates-v10.test.ts',
       'src/styles/zones-rules.test.ts',
     ]],
@@ -203,6 +225,7 @@ const failures = [];
 checkLoc(failures);
 checkAntiButtonAndTopbar(failures);
 checkGuardedCss(failures);
+checkUx19Ratchet(failures);
 checkBrandRatchet(failures);
 checkSearchComposition(failures);
 checkCoreReadOnly(failures);

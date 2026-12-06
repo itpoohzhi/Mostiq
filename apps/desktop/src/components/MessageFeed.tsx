@@ -21,6 +21,8 @@ export interface MessageFeedProps {
   scrollNonce?: number;
   totalPosts?: number;
   hasMoreBefore?: boolean;
+  hasMoreAfter?: boolean;
+  onLoadAfter?: () => void;
   loadingMore?: boolean;
   canMarkReply?: boolean;
   mmUrl?: string;
@@ -72,7 +74,7 @@ function useLocalUndo(onUndoNotice?: UndoNoticeFn) {
 
 export default function MessageFeed({
   messages, threadId = null, meUserId = null, highlightMessageId = null, scrollNonce = 0, totalPosts,
-  hasMoreBefore = false, loadingMore = false, mmUrl = '', pinned = false, threadStatus, density, feedStyle, mentionContext,
+  hasMoreAfter = false, onLoadAfter, hasMoreBefore = false, loadingMore = false, mmUrl = '', pinned = false, threadStatus, density, feedStyle, mentionContext,
   channelFeed = false, onQuoteToDraft, onReplyToPost, onOpenReactionPicker, onOpenThread, onJumpToMessage, onTriageThread, onMarkAnswered, onMarkNoReply, onLoadMore, onReload, onNotice, onUndoNotice, onConnectMm, onScrolledChange,
 }: MessageFeedProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -87,6 +89,13 @@ export default function MessageFeed({
   });
   const stickyDay = useStickyFeedDay(scrollRef, items, virtualItems);
   const scrollAnchor = useScrollAnchor(scrollRef);
+  const { checkPosition } = scrollAnchor;
+  useEffect(() => {
+    const frame = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(checkPosition) : null;
+    if (frame === null) checkPosition();
+    return () => { if (frame !== null) cancelAnimationFrame(frame); };
+  }, [checkPosition, threadId, items.length, totalSize, highlightMessageId, scrollNonce]);
+  const showJumpToBottom = (!scrollAnchor.atBottom || Boolean(hasMoreAfter)) && items.length > 0;
   const { undo, emitUndo, triggerUndo } = useLocalUndo(onUndoNotice);
   useEffect(() => { setJumpTargetId(null); setReactionPickerPostId(null); }, [threadId, highlightMessageId, scrollNonce]);
   const handleJump = useCallback((targetId: string) => {
@@ -126,7 +135,7 @@ export default function MessageFeed({
         </div>
       )}
       {undo && (<div className="toast" role="status" data-testid="msg-undo-toast" style={UNDO_TOAST_STYLE}><span className="toast__body">{undo.message}</span><button type="button" className="btn-secondary" data-testid="msg-undo-btn" onClick={triggerUndo}>Отменить</button></div>)}
-      <JumpToBottomPill visible={!scrollAnchor.atBottom && items.length > 0} onClick={scrollAnchor.scrollToBottom} />
+      <JumpToBottomPill visible={showJumpToBottom} onClick={() => { scrollAnchor.scrollToBottom(); if (hasMoreAfter) onLoadAfter?.(); }} />
     </div>
   );
 }

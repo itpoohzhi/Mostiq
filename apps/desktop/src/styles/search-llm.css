@@ -55,6 +55,37 @@
   color: var(--accent-text);
 }
 
+/* UX-v19: бейдж «LLM-поиск по базе» и запросы плана как компактные read-only чипы. */
+.search-llm__badge--retrieval {
+  color: var(--text-primary);
+  background: var(--surface-secondary);
+  font-weight: 600;
+}
+
+.search-llm__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.search-llm__chip {
+  max-width: 100%;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--surface-secondary);
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: default;
+}
+
 .search-llm__body {
   min-width: 0;
   overflow-wrap: anywhere;

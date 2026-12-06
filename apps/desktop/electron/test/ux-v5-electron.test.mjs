@@ -12,13 +12,8 @@ const dataUrl = (src) => `data:text/javascript;base64,${Buffer.from(src, 'utf8')
 
 // Electron недоступен в node-тестах: подменяем только electron-зависимые импорты, логика остаётся настоящей.
 async function loadToastModule() {
-  try {
-    const src = read('toast.mjs')
-      .replace(/^import[^\n]*from 'electron';$/m, 'const BrowserWindow = class {}; const screen = { getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 0, width: 1440, height: 900 } }), getCursorScreenPoint: () => ({ x: 0, y: 0 }) };')
-      .replace(/^import[^\n]*from '\.\/security\.mjs';$/m, 'const WEB_PREFERENCES = {};')
-      .replace(/^import[^\n]*from '\.\/windows\.mjs';$/m, 'const guardContents = () => {};');
-    return await import(dataUrl(src));
-  } catch { return null; }
+  const mod = await import('../toast-html.mjs');
+  return { ...mod, buildToastHtml: mod.renderToastHtml };
 }
 
 async function loadNavigateModule() {
@@ -102,10 +97,10 @@ test('normalizeToastPayload: reason_label, вложения и click.post_id', a
   const toast = await loadToastModule();
   if (!toast) { t.skip('toast.mjs недоступен для изолированной загрузки'); return; }
   const base = { channel_name: 'devops_support', thread_title: 'Инцидент', author_name: 'Сергей Сафронов', body: 'текст сообщения', thread_id: 'th1', channel_id: 'ch1', post_id: 'p1' };
-  assert.equal(toast.normalizeToastPayload({ ...base, reason: 'alert_channel' }).reason_label, 'ALERT');
+  assert.equal(toast.normalizeToastPayload({ ...base, reason: 'alert_channel' }).reason_label, 'АЛЕРТ');
   assert.equal(toast.normalizeToastPayload({ ...base, reason: 'mention_override' }).reason_label, '@упоминание');
-  assert.equal(toast.normalizeToastPayload({ ...base, reason: 'dm' }).reason_label, 'ЛС');
-  assert.equal(toast.normalizeToastPayload({ ...base, reason: 'default_silent' }).reason_label, 'тред');
+  assert.equal(toast.normalizeToastPayload({ ...base, reason: 'dm' }).reason_label, 'devops_support');
+  assert.equal(toast.normalizeToastPayload({ ...base, reason: 'default_silent' }).reason_label, 'СООБЩЕНИЕ');
   const att = toast.normalizeToastPayload({ ...base, attachments: [{ name: 'log.txt' }, 'trace.zip'] });
   assert.equal(att.attachments_line, 'log.txt, trace.zip');
   assert.equal(toast.normalizeToastPayload({ ...base, attachment_count: 3 }).attachments_line, 'Вложения: 3');
@@ -113,7 +108,7 @@ test('normalizeToastPayload: reason_label, вложения и click.post_id', a
   assert.deepEqual(click, { kind: 'thread', thread_id: 'th1', channel_id: 'ch1', post_id: 'p1' });
   const bad = toast.normalizeToastPayload({ ...base, post_id: 'bad id' }).click;
   assert.equal(bad.post_id, undefined);
-  assert.equal(toast.normalizeToastPayload({ ...base, is_dm: true, channel_name: '' }).channel_name, 'ЛС');
+  assert.equal(toast.normalizeToastPayload({ ...base, is_dm: true, channel_name: '' }).channel_name, '');
 });
 
 test('buildToastHtml: экранирование, CSP, бейдж причины и вложения', async (t) => {
@@ -162,10 +157,12 @@ test('handleToastNavigate: валидный post_id пробрасывается
 
 test('исходники сохраняют инварианты тоста, меню и активации окна', () => {
   const toastSrc = read('toast.mjs');
-  assert.ok(toastSrc.includes('const TOAST_HEIGHT = 148;'));
-  assert.ok(toastSrc.includes('toastWin.showInactive();'));
-  assert.ok(toastSrc.includes("default-src 'none'; style-src 'unsafe-inline'"));
-  assert.ok(toastSrc.includes('function escapeHtml('));
+  assert.ok(toastSrc.includes("from './toast-layout.mjs'"));
+  assert.match(toastSrc, /(?:win|toastWin)\.showInactive\(\);/);
+  assert.ok(read('toast-html.mjs').includes("default-src 'none'; style-src 'unsafe-inline'"));
+  assert.ok(read('toast-markdown.mjs').includes('function escapeHtml('));
+  assert.match(read('toast-css.mjs'), /-webkit-line-clamp: 2/);
+  assert.doesNotMatch(read('toast-css.mjs'), /#[0-9a-f]{3,8}\b|rgba?\(/i);
   const windowsSrc = read('windows.mjs');
   assert.ok(windowsSrc.includes('buildContextMenuTemplate'));
   assert.ok(windowsSrc.includes("type: 'ui.quote_selection'"));

@@ -6,6 +6,10 @@ import { extractWebhookMeta } from './reply-meta.js';
 import { resolveChannelDisplay } from './passport-auto.js';
 import { readMeUserId } from './identity.js';
 
+// Окно сниппета (UX-v19): ~320 символов вместо ~200, чтобы карточка показывала до 4 строк текста.
+export const CONTEXT_BEFORE = 110;
+export const CONTEXT_AFTER = 210;
+
 function boundary(text, index, direction) {
   if (index > 0 && index < text.length
     && /[\uD800-\uDBFF]/.test(text[index - 1]) && /[\uDC00-\uDFFF]/.test(text[index])) {
@@ -55,13 +59,41 @@ export function buildContextSnippet(message, query) {
   // При изменении длины регистра не используем смещённые индексы.
   const sameLength = folded.length === normalized.length;
   const [anchor, anchorLength] = sameLength ? findAnchor(folded, q) : [0, q.length];
-  const from = boundary(normalized, Math.max(0, anchor - 70), -1);
-  const to = boundary(normalized, Math.min(normalized.length, anchor + anchorLength + 130), 1);
+  const from = boundary(normalized, Math.max(0, anchor - CONTEXT_BEFORE), -1);
+  const to = boundary(normalized, Math.min(normalized.length, anchor + anchorLength + CONTEXT_AFTER), 1);
   const context = `${from ? '…' : ''}${normalized.slice(from, to)}${to < normalized.length ? '…' : ''}`;
   return {
     context,
     context_ranges: q && sameLength ? rangesFor(context, q) : [],
   };
+}
+
+function mergeRangeList(ranges) {
+  const sorted = [...ranges].sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+  const out = [];
+  for (const [start, end] of sorted) {
+    const last = out[out.length - 1];
+    if (last && start <= last[1]) last[1] = Math.max(last[1], end);
+    else out.push([start, end]);
+  }
+  return out;
+}
+
+/** Сниппет для нескольких терминов (запрос + LLM-запросы): окно у первого найденного, подсветка всех. */
+export function buildMultiContextSnippet(message, terms) {
+  const list = [...new Set((terms || []).map((t) => str(t).replace(/\s+/g, ' ').trim()).filter(Boolean))];
+  const normalized = str(message).replace(/\s+/g, ' ').trim();
+  if (!normalized || !list.length) return buildContextSnippet(message, list[0] || '');
+  const folded = normalized.toLowerCase();
+  const anchorTerm = list.find((t) => folded.includes(t.toLowerCase()))
+    || list.find((t) => t.toLowerCase().split(/\s+/).some((w) => w.length >= 3 && folded.includes(w)))
+    || list[0];
+  const base = buildContextSnippet(message, anchorTerm);
+  if (!base.context || base.context.toLowerCase().length !== base.context.length) return base;
+  const lowered = base.context.toLowerCase();
+  const ranges = list.flatMap((term) => rangesFor(base.context, term)
+    .filter(([a, b]) => !/\s/.test(term) || b - a >= 3 || lowered.includes(term.toLowerCase())));
+  return { context: base.context, context_ranges: mergeRangeList(ranges) };
 }
 
 // Урезанные схемы (тесты, старые БД) без meta/app_settings не должны ронять поиск.
@@ -196,6 +228,7 @@ export function flattenHits(groups) {
       hits.push({
         post_id: m.post_id, thread_id: g.thread_id, channel_id: g.channel_id, seq: m.seq, user_id: m.user_id,
         create_at: m.create_at, context: m.context ?? '', match_kind: m.match_kind || 'phrase',
+        ...(m.llm_selected ? { llm_selected: true, llm_rank: m.llm_rank, llm_reason: m.llm_reason || '' } : {}),
         channel_display_name: g.channel_display_name || '', channel_type: g.channel_type || null,
         is_root: Boolean(m.is_root),
         author: {

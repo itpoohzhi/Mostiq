@@ -208,7 +208,7 @@ function route(call: MockCall, state: MockState): unknown {
   if (call.path.startsWith('/mm/session')) return { mm_url: 'https://mm.example.test', has_session: true, status: 'connected' };
   if (call.path.startsWith('/me')) return state.me;
   if (call.path.startsWith('/users')) return { users: [] };
-  if (call.path.startsWith('/inbox')) return { threads: state.threads };
+  if (call.path.startsWith('/inbox')) return { threads: state.threads, generated_at: 1, counters: {} }; // форма реального Core: вкладки уже отфильтрованы на сервере
   if (call.path.startsWith('/search/visited')) return { ok: true, visited: [] };
   if (call.path.startsWith('/search')) return { hits: state.hits, llm_fast_mode: call.path.includes('llm=1'), llm_latency_ms: call.path.includes('llm=1') ? 42 : 3 };
   if (call.path.startsWith('/notifications')) return { notifications: state.notifications };

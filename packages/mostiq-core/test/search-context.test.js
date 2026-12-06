@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { buildContextSnippet, enrichSearchGroups } from '../src/search-context.js';
+import { buildContextSnippet, buildMultiContextSnippet, enrichSearchGroups } from '../src/search-context.js';
 
 function fixture() {
   const db = new DatabaseSync(':memory:');
@@ -47,11 +47,31 @@ test('в длинном сообщении окно строится вокру�
   assert.deepEqual(result.context_ranges.map((range) => result.context.slice(...range)), ['кот', 'собака']);
 });
 
-test('окно обрезается с многоточиями без разрыва суррогатных пар', () => {
-  const result = buildContextSnippet(`${'a'.repeat(80)}😀${'b'.repeat(69)}TARGET${'c'.repeat(150)}`, 'target');
+test('окно обрезается с многоточиями без разрыва суррогатных пар (UX-v19: -110/+210)', () => {
+  // Эмодзи занимает индексы 109–110; левая граница окна (anchor − 110 = 110) попадает в середину пары.
+  const result = buildContextSnippet(`${'a'.repeat(109)}😀${'b'.repeat(109)}TARGET${'c'.repeat(300)}`, 'target');
   assert.ok(result.context.startsWith('…😀'));
   assert.ok(result.context.endsWith('…'));
   assert.equal(result.context.slice(...result.context_ranges[0]), 'TARGET');
+});
+
+test('UX-v19: окно ≈ 320 символов вокруг якоря (≈ +1 строка текста)', () => {
+  const result = buildContextSnippet(`${'a'.repeat(400)}TARGET${'c'.repeat(400)}`, 'target');
+  // 110 слева + 6 якорь + 210 справа + два многоточия.
+  assert.equal(result.context.length, 110 + 6 + 210 + 2);
+  assert.ok(result.context.length > 300 && result.context.length <= 330);
+  const short = buildContextSnippet(`${'a'.repeat(100)}TARGET${'c'.repeat(200)}`, 'target');
+  assert.equal(short.context.startsWith('…'), false, 'до границы 110 слева многоточия нет');
+  assert.equal(short.context.endsWith('…'), false, 'до границы 210 справа многоточия нет');
+});
+
+test('UX-v19: мультитермный сниппет подсвечивает q и LLM-запросы, окно — у первого найденного', () => {
+  const text = `Релиз прошёл. ${'x'.repeat(300)} Деплой на прод завтра`;
+  const result = buildMultiContextSnippet(text, ['выкладка', 'деплой', 'прод']);
+  assert.ok(result.context.includes('Деплой'));
+  assert.deepEqual(result.context_ranges.map((r) => result.context.slice(...r).toLowerCase()), ['деплой', 'прод']);
+  assert.deepEqual(buildMultiContextSnippet('', ['x']), { context: '', context_ranges: [] });
+  assert.deepEqual(buildMultiContextSnippet('Текст', []).context_ranges, []);
 });
 
 test('пользователь, публичный канал и известное число ответов', () => {

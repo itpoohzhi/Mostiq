@@ -39,8 +39,8 @@ describe('toast-html (REQ-07)', () => {
     expect(html).toContain('<div class="extra">Ответов: 6</div>');
     expect(html).toContain('Анна &lt;script&gt;');
     expect(html).toContain('<div class="toast-nav">');
-    expect(html).toContain('<div class="toast-channel-pill">#ops &amp; dev</div>');
-    expect(html).toContain('<div class="toast-thread-pill">Инцидент &quot;42&quot;</div>');
+    expect(html).toContain('<div class="toast-channel-row" data-action="open-channel" data-testid="toast-channel-row">#ops &amp; dev</div>');
+    expect(html).toContain('<div class="toast-thread-row" data-testid="toast-thread-row">Инцидент &quot;42&quot;</div>');
     expect(html).not.toContain('<script>');
     expect(html).not.toContain('<img ');
   });
@@ -78,8 +78,8 @@ describe('toast-html (REQ-07)', () => {
       message: '# Заголовок\n- пункт _важный_',
       created_at: now,
     }, '', { now });
-    expect(html).toContain('<div class="toast-channel-pill">#GD-WebAccess-alerts</div>');
-    expect(html).toContain('<div class="toast-thread-pill"><strong>[FIRING]</strong> <code>WebAccess</code></div>');
+    expect(html).toContain('<div class="toast-channel-row" data-action="open-channel" data-testid="toast-channel-row">#GD-WebAccess-alerts</div>');
+    expect(html).toContain('<div class="toast-thread-row" data-testid="toast-thread-row"><strong>[FIRING]</strong> <code>WebAccess</code></div>');
     expect(html).toContain('<strong>Заголовок</strong><br>• пункт <em>важный</em>');
   });
 });
@@ -119,13 +119,14 @@ describe('toast-html REQ-01 v10: анатомия и CSS (T-GUI-01.1/01.3/01.4, 
     expect(TOAST_BASE_CSS).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/i);
   });
 
-  it('01.4: CSS .title nowrap+ellipsis, .text line-clamp 3, .text a pointer-events:none', () => {
+  it('01.4: CSS .title переносится в две строки, .text line-clamp 3, .text a pointer-events:none', () => {
     const rule = (sel: string) => {
       const m = TOAST_BASE_CSS.match(new RegExp(`(?:^|\\n)${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`));
       return m?.[1] ?? '';
     };
-    expect(rule('.title')).toMatch(/white-space:\s*nowrap/);
-    expect(rule('.title')).toMatch(/text-overflow:\s*ellipsis/);
+    expect(rule('.title')).toMatch(/white-space:\s*normal/);
+    expect(rule('.title')).toMatch(/-webkit-line-clamp:\s*2/);
+    expect(rule('.toast-nav')).toMatch(/flex-direction:\s*column/);
     expect(rule('.text')).toMatch(/-webkit-line-clamp:\s*3/);
     expect(TOAST_BASE_CSS).toMatch(/\.text a[^{]*\{[^}]*pointer-events:\s*none/);
   });

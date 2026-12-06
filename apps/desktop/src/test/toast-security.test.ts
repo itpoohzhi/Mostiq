@@ -268,9 +268,9 @@ describe('W20 main.mjs toast onClick -> ui.navigate_thread и side-panel.css', (
     expect(toast.normalizeToastPayload({ default_silent: true, reason: 'mention', play_sound: true, thread_id: 'th_1' }).play_sound).toBe(true);
     const html = toast.buildToastHtml(silent);
     expect(html).toContain('class="toast-silent"');
-    expect(html).toContain('<div class="toast-nav"><div class="toast-channel-pill">#eng &lt;b/&gt;</div><div class="toast-thread-pill">Деплой</div></div>');
+    expect(html).toContain('<div class="toast-nav"><div class="toast-channel-row" data-action="open-channel" data-testid="toast-channel-row">#eng &lt;b/&gt;</div><div class="toast-thread-row" data-testid="toast-thread-row">Деплой</div></div>');
     expect(html).toContain('<div class="toast-close" aria-hidden="true">×</div>');
-    expect(html).toContain('<div class="title">Alice &lt;script&gt;</div>');
+    expect(html).toContain('<div class="title" data-testid="toast-title">Alice &lt;script&gt;</div>');
     expect(html).toContain('<div class="text">Текст &lt;img src=x onerror=alert(1)&gt;</div>');
     expect(html).not.toContain('<script>');
   });

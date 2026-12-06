@@ -1,5 +1,5 @@
 // AD-002 (REQ-02, REQ-07): чистая модель NavTabs без DOM/React.
-// «Каналы» — элемент №0, затем TABS (включая «Треды»), затем разделитель и «Поиск».
+// Порядок: Лента | Каналы | Треды | @Упоминания | Активные | Закреплённые | Поиск.
 // Покрывается unit-тестами без моков DOM; константы ширины используются и в NavTabs.tsx.
 import { TABS, type TabKey } from '../../api/types';
 import type { NavMode } from '../../hooks/useThreadSession';
@@ -25,7 +25,17 @@ export interface BuildNavItemsArgs {
   onOpenFeed?: () => void;
 }
 
-/** Порядок: Каналы (№0) -> TABS (первый с разделителем) -> Поиск (с разделителем). */
+export const DEFAULT_UI_TAB: TabKey = 'mentions';
+export const DEFAULT_THREADS_MODE = 'all_threads' as const;
+export const DEFAULT_CRT_TAB = 'all' as const;
+export function normalizeThreadsMode(raw?: string | null): 'all_threads' | 'crt' {
+  return raw === 'crt' ? 'crt' : DEFAULT_THREADS_MODE;
+}
+export function normalizeUiTab(raw?: string | null): TabKey {
+  return TABS.find((tab) => tab.key === raw)?.key ?? DEFAULT_UI_TAB;
+}
+
+/** Порядок: Лента -> Каналы -> TABS -> Поиск. */
 export function buildNavItems(args: BuildNavItemsArgs): NavItem[] {
   const { value, navMode, onChange, onToggleChannels, onOpenSearch } = args;
   const hasChannels = Boolean(onToggleChannels);

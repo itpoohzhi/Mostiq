@@ -53,7 +53,9 @@ export function upsertThread(db, t, now) {
     ON CONFLICT(id) DO UPDATE SET channel_id=excluded.channel_id,
       author_id=COALESCE(NULLIF(excluded.author_id,''), threads.author_id),
       title=COALESCE(NULLIF(excluded.title,''), threads.title),
-      unread_count=excluded.unread_count, mentions_count=excluded.mentions_count,
+      unread_count=CASE WHEN MAX(threads.local_read_at, COALESCE((SELECT c.local_read_at FROM channels c WHERE c.id = threads.channel_id), 0)) >= MAX(threads.last_post_at, excluded.last_post_at)
+        AND MAX(threads.local_read_at, COALESCE((SELECT c.local_read_at FROM channels c WHERE c.id = threads.channel_id), 0)) > 0
+        THEN 0 ELSE excluded.unread_count END, mentions_count=excluded.mentions_count,
       is_following=excluded.is_following, raw_json=excluded.raw_json, updated_at=excluded.updated_at`)
     .run(t.id, t.channel_id, t.root_post_id, t.author_id, t.title, t.reply_count, t.participants_json,
       t.first_post_at, t.last_post_at, t.unread_count, t.mentions_count, t.is_following, t.raw_json, now);
