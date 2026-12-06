@@ -9,8 +9,8 @@ export async function validateUpdateApp(appPath, version) {
   const read = async (key) => (await exec('/usr/libexec/PlistBuddy', ['-c', `Print :${key}`, plist], { shell: false })).stdout.trim();
   if (await read('CFBundleIdentifier') !== 'ru.sberdevices.giga-mostiq'
     || await read('CFBundleShortVersionString') !== version) throw new Error('Неверная идентичность обновления');
-  await exec('codesign', ['--verify', '--deep', '--strict', appPath], { shell: false });
-  await exec('xattr', ['-dr', 'com.apple.quarantine', appPath], { shell: false });
+  await exec('/usr/bin/codesign', ['--verify', '--deep', '--strict', appPath], { shell: false });
+  await exec('/usr/bin/xattr', ['-dr', 'com.apple.quarantine', appPath], { shell: false });
 }
 
 // Все пути передаются позиционными аргументами, без подстановки в shell-код.
@@ -64,7 +64,7 @@ export async function installUpdate({ app, shell, zipPath, newAppPath, healthPat
     if (fs.existsSync(`${target}.prev`)) throw new Error('Сохранена предыдущая версия');
     // Перенос в целевой каталог заранее обеспечивает rename на том же томе.
     const staged = `${target}.update-${process.pid}`;
-    await exec('ditto', [newAppPath, staged], { shell: false });
+    await exec('/usr/bin/ditto', [newAppPath, staged], { shell: false });
     const { command, args } = buildInstallCommand({ parentPid: process.pid, target, replacement: staged, healthPath });
     const child = spawn(command, args, { detached: true, stdio: 'ignore', shell: false });
     await new Promise((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });

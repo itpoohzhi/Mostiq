@@ -20,11 +20,14 @@ if (!process.argv.includes('--publish') || process.argv.includes('--dry-run')) {
   const token = process.env.GITLAB_TOKEN || execFileSync(glab, ['config', 'get', 'token', '--host', 'gl.eye.sbdv.ru'],
     { shell: false, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
   if (!token || /[\r\n]/.test(token)) throw new Error('Требуется GitLab token');
-  const caPath = path.join(os.homedir(), '.config/sber-vpn/ru-trusted-ca.pem');
-  const ca = fs.existsSync(caPath) ? [...tls.rootCertificates, fs.readFileSync(caPath, 'utf8')] : undefined;
+  const caFiles = [process.env.MM_LLM_CA_FILE, process.env.SSL_CERT_FILE, process.env.NODE_EXTRA_CA_CERTS,
+    path.join(os.homedir(), '.config/sber-vpn/ru-trusted-ca.pem')].filter(Boolean);
+  const extras = caFiles.flatMap((f) => { try { const p = fs.readFileSync(f, 'utf8').trim(); return p ? [p] : []; } catch { return []; } });
+  const ca = extras.length ? [...new Set([...tls.rootCertificates, ...extras])] : undefined;
+  const agent = new https.Agent({ keepAlive: false, ...(ca ? { ca } : {}) });
   const request = (method, endpoint, body, contentType = 'application/octet-stream') => new Promise((resolve, reject) => {
     const req = https.request(`https://gl.eye.sbdv.ru/api/v4/projects/689/${endpoint}`, {
-      method, ca, headers: { 'PRIVATE-TOKEN': token, 'Content-Type': contentType, 'Content-Length': body?.length || 0 },
+      method, agent, headers: { 'PRIVATE-TOKEN': token, 'Content-Type': contentType, 'Content-Length': body?.length || 0 },
     }, (res) => {
       res.resume();
       res.on('end', () => resolve(res.statusCode));

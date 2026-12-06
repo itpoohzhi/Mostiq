@@ -172,7 +172,9 @@ const updateSubscription = (channel, listener) => {
   return () => ipcRenderer.removeListener(channel, handler);
 };
 contextBridge.exposeInMainWorld('mostiqDesktop', Object.freeze({
-  checkUpdate: () => ipcRenderer.invoke('update:check'),
+  checkUpdate: (opts) => (opts && typeof opts === 'object' && typeof opts.manual === 'boolean'
+    ? ipcRenderer.invoke('update:check', { manual: opts.manual })
+    : ipcRenderer.invoke('update:check')),
   downloadUpdate: () => ipcRenderer.invoke('update:download'),
   installUpdate: () => ipcRenderer.invoke('update:install'),
   setGitlabToken: (payload) => {
@@ -180,6 +182,8 @@ contextBridge.exposeInMainWorld('mostiqDesktop', Object.freeze({
       !(typeof payload.token === 'string' || payload.fromGlab === true)) return Promise.reject(new TypeError('Некорректный токен'));
     return ipcRenderer.invoke('update:set-token', payload.fromGlab === true ? { fromGlab: true } : { token: payload.token });
   },
+  getCustomMenus: () => ipcRenderer.invoke('customMenus:get'),
+  saveCustomMenus: (config) => ipcRenderer.invoke('customMenus:save', config),
   onUpdateStatus: (listener) => updateSubscription('update:status', listener),
   onUpdateProgress: (listener) => updateSubscription('update:progress', listener),
   onUpdateReady: (listener) => updateSubscription('update:ready', listener),
